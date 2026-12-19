@@ -1,0 +1,25 @@
+"use client";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { LessonOrchestrator, type LessonState } from "@/lib/orchestrator/lesson";
+
+const Ctx = createContext<LessonOrchestrator | null>(null);
+
+export function LessonProvider({ children }: { children: React.ReactNode }) {
+  const [orch] = useState(() => new LessonOrchestrator());
+  useEffect(() => {
+    void orch.init();
+    if (typeof window !== "undefined") (window as unknown as { __lesson?: LessonOrchestrator }).__lesson = orch;
+  }, [orch]);
+  return <Ctx.Provider value={orch}>{children}</Ctx.Provider>;
+}
+
+export function useOrchestrator(): LessonOrchestrator {
+  const o = useContext(Ctx);
+  if (!o) throw new Error("useOrchestrator must be used inside LessonProvider");
+  return o;
+}
+
+export function useLesson(): LessonState {
+  const o = useOrchestrator();
+  return useSyncExternalStore(o.subscribe, o.getState, o.getState);
+}

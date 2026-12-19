@@ -1,0 +1,99 @@
+// Shared domain types for AI Virtual Teacher.
+
+export type MaterialStatus = "empty" | "uploading" | "extracting" | "indexing" | "ready" | "error";
+
+export interface Slide {
+  index: number; // 0-based
+  title: string;
+  bullets: string[];
+  notes: string;
+  isTitleSlide: boolean;
+}
+
+export interface TextbookPage {
+  page: number; // 1-based, matches the PDF page number
+  heading: string;
+  text: string;
+}
+
+export interface MaterialMeta {
+  status: MaterialStatus;
+  fileName: string;
+  source: "sample" | "upload";
+  error?: string;
+  /** Human-readable processing step, e.g. "Extracting text from page 4 of 9". */
+  detail?: string;
+  progress: number; // 0..1
+}
+
+export interface TextbookMaterial extends MaterialMeta {
+  pages: TextbookPage[];
+  pageCount: number;
+  chunkCount: number;
+  /** Object URL or public URL used by the PDF viewer. */
+  url?: string;
+}
+
+export interface DeckMaterial extends MaterialMeta {
+  slides: Slide[];
+}
+
+/** A reference shown next to AI output. Only ever created from content that was actually retrieved. */
+export type SourceRef =
+  | { kind: "slide"; slide: number; part: "content" | "notes" }
+  | { kind: "textbook"; page: number; heading: string; snippet: string; score: number };
+
+export type SegmentKind = "intro" | "concept" | "note" | "example" | "question" | "recap" | "further" | "closing";
+
+export interface Segment {
+  id: string;
+  kind: SegmentKind;
+  text: string;
+  sources: SourceRef[];
+  /** Slide bullet this segment elaborates, used to highlight it on the slide. */
+  bulletIndex?: number;
+}
+
+export interface Explanation {
+  slide: number;
+  segments: Segment[];
+  /** Text streamed so far while the explanation is being generated. */
+  streamedChars: number;
+  complete: boolean;
+  checkQuestion?: { text: string; reference?: { sentence: string; page: number; heading: string } };
+  generatedAt: number;
+}
+
+export type LessonStatus = "idle" | "preparing" | "teaching" | "paused" | "answering";
+
+export type FeedKind = "system" | "check" | "student" | "answer" | "further";
+
+export interface FeedItem {
+  id: string;
+  kind: FeedKind;
+  slide: number;
+  text: string;
+  author?: string;
+  streaming?: boolean;
+  sources?: SourceRef[];
+  at: number;
+}
+
+export type Language = "en" | "es" | "fr";
+export type Difficulty = "beginner" | "intermediate" | "advanced";
+
+export interface Settings {
+  rate: number; // 0.5..2
+  volume: number; // 0..1
+  voiceURI: string | null;
+  language: Language;
+  difficulty: Difficulty;
+  waitSeconds: number;
+}
+
+export interface PrepStep {
+  id: "analyse" | "retrieve" | "generate";
+  label: string;
+  state: "pending" | "active" | "done";
+  detail?: string;
+}

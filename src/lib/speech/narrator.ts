@@ -1,0 +1,357 @@
+// Narration engine. Plays a list of text segments sentence by sentence and tracks the exact
+// playback position (segment + character), so it can pause, resume, change speed or volume
+// and be interrupted by a question without losing its place or regenerating any text.
+//
+// Backends:
+//  - BrowserSpeechBackend: the Web Speech API (speechSynthesis), when the browser has voices.
+//  - SimulatedSpeechBackend: a silent, timed word-by-word playback for browsers without voices.
+// A cloud TTS service can be added as another backend (e.g. audio elements per sentence,
+// where speed and volume change live via playbackRate and volume).
+
+export interface SpeakOptions {
+  rate: number;
+  volume: number;
+  voice: SpeechSynthesisVoice | null;
+  lang: string;
+}
+
+export interface UtteranceHandle {
+  cancel(): void;
+  /** Backends that can change speed or volume mid-utterance implement these. */
+  setRate?(rate: number): void;
+  setVolume?(volume: number): void;
+}
+
+export interface SpeechBackend {
+  readonly kind: "browser" | "simulated";
+  speak(text: string, opts: SpeakOptions, cb: { onBoundary(charIndex: number): void; onEnd(): void }): UtteranceHandle;
+}
+
+export class BrowserSpeechBackend implements SpeechBackend {
+  readonly kind = "browser" as const;
+  speak(text: string, opts: SpeakOptions, cb: { onBoundary(i: number): void; onEnd(): void }): UtteranceHandle {
+    const synth = window.speechSynthesis;
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = opts.rate;
+    u.volume = opts.volume;
+    u.lang = opts.voice?.lang ?? opts.lang;
+    if (opts.voice) u.voice = opts.voice;
+    let live = true;
+    u.onboundary = (e) => live && e.name !== "sentence" && cb.onBoundary(e.charIndex);
+    u.onend = () => live && ((live = false), cb.onEnd());
+    u.onerror = (e) => {
+      if (!live) return;
+      live = false;
+      if (e.error !== "interrupted" && e.error !== "canceled") cb.onEnd();
+    };
+    // Chrome can drop an utterance queued in the same tick as cancel(); defer slightly.
+    const t = setTimeout(() => live && synth.speak(u), 60);
+    return {
+      cancel() {
+        live = false;
+        clearTimeout(t);
+        synth.cancel();
+      },
+    };
+  }
+}
+
+export class SimulatedSpeechBackend implements SpeechBackend {
+  readonly kind = "simulated" as const;
+  speak(text: string, opts: SpeakOptions, cb: { onBoundary(i: number): void; onEnd(): void }): UtteranceHandle {
+    const words: { index: number; len: number }[] = [];
+    const re = /\S+/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) words.push({ index: m.index, len: m[0].length });
+    let rate = opts.rate;
+    let i = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const step = () => {
+      if (i >= words.length) {
+        timer = null;
+        cb.onEnd();
+        return;
+      }
+      const w = words[i++];
+      cb.onBoundary(w.index);
+      // ~165 words per minute at 1x, longer words take a little longer.
+      const ms = (60000 / 165 / rate) * (0.65 + Math.min(w.len, 12) * 0.055) + (/[.,;:!?]$/.test(text.slice(w.index, w.index + w.len)) ? 160 / rate : 0);
+      timer = setTimeout(step, ms);
+    };
+    timer = setTimeout(step, 40);
+    return {
+      cancel() {
+        if (timer) clearTimeout(timer);
+        timer = null;
+      },
+      setRate(r: number) {
+        rate = r; // applies from the next word, playback continues uninterrupted
+      },
+      setVolume() {
+        /* silent backend */
+      },
+    };
+  }
+}
+
+export type JobState = "playing" | "paused" | "suspended";
+export type JobResult = "done" | "cancelled";
+
+interface Job {
+  id: number;
+  tag: string;
+  segments: string[];
+  seg: number;
+  char: number;
+  state: JobState;
+  resolve: (r: JobResult) => void;
+}
+
+export interface NarrationProgress {
+  jobId: number;
+  tag: string;
+  seg: number;
+  char: number;
+  state: JobState;
+  /** Number of jobs waiting underneath the active one (e.g. a lesson interrupted by a question). */
+  depth: number;
+}
+
+const CHARS_PER_SECOND = 14; // used to estimate position when a voice reports no word boundaries
+
+function sentenceEnd(text: string, from: number): number {
+  const re = /[.!?]["”')\]]*(?=\s|$)/g;
+  re.lastIndex = from + 1;
+  const m = re.exec(text);
+  return m ? m.index + m[0].length : text.length;
+}
+
+function snapToWordStart(text: string, pos: number): number {
+  let p = Math.max(0, Math.min(pos, text.length));
+  while (p > 0 && /\S/.test(text[p - 1])) p--;
+  return p;
+}
+
+export class Narrator {
+  private backend: SpeechBackend;
+  private stack: Job[] = [];
+  private nextId = 1;
+  private utter: { job: Job; start: number; end: number; handle: UtteranceHandle; startedAt: number; boundary: number | null } | null = null;
+  private listeners = new Set<(p: NarrationProgress | null) => void>();
+  private opts: SpeakOptions = { rate: 1, volume: 0.8, voice: null, lang: "en" };
+
+  constructor(backend: SpeechBackend) {
+    this.backend = backend;
+  }
+
+  get backendKind() {
+    return this.backend.kind;
+  }
+
+  setBackend(backend: SpeechBackend) {
+    if (backend.kind === this.backend.kind) return;
+    const top = this.top;
+    const wasPlaying = top?.state === "playing";
+    if (wasPlaying) this.halt();
+    this.backend = backend;
+    if (wasPlaying) this.startUtterance();
+  }
+
+  subscribe(fn: (p: NarrationProgress | null) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private get top(): Job | undefined {
+    return this.stack[this.stack.length - 1];
+  }
+
+  private emit() {
+    const top = this.top;
+    const p = top ? { jobId: top.id, tag: top.tag, seg: top.seg, char: top.char, state: top.state, depth: this.stack.length - 1 } : null;
+    this.listeners.forEach((l) => l(p));
+  }
+
+  /** Starts a new narration on top of any current one. The current one is suspended at its exact position. */
+  play(segments: string[], tag: string, autoplay = true): { id: number; done: Promise<JobResult> } {
+    if (this.top?.state === "playing") {
+      this.halt();
+      this.top.state = "suspended";
+    } else if (this.top) {
+      this.top.state = "suspended";
+    }
+    let resolve!: (r: JobResult) => void;
+    const done = new Promise<JobResult>((r) => (resolve = r));
+    const job: Job = { id: this.nextId++, tag, segments, seg: 0, char: 0, state: autoplay ? "playing" : "paused", resolve };
+    this.stack.push(job);
+    if (autoplay) this.startUtterance();
+    this.emit();
+    return { id: job.id, done };
+  }
+
+  get activeTag(): string | null {
+    return this.top?.tag ?? null;
+  }
+
+  get activeState(): JobState | null {
+    return this.top?.state ?? null;
+  }
+
+  pause() {
+    const top = this.top;
+    if (!top || top.state !== "playing") return;
+    this.halt();
+    top.state = "paused";
+    this.emit();
+  }
+
+  /** Continues the top narration from where it stopped. */
+  resume() {
+    const top = this.top;
+    if (!top || top.state === "playing") return;
+    top.state = "playing";
+    this.startUtterance();
+    this.emit();
+  }
+
+  /** Restart the top narration from a given position (used by "Repeat explanation"). */
+  seek(seg: number, char = 0) {
+    const top = this.top;
+    if (!top) return;
+    const wasPlaying = top.state === "playing";
+    if (wasPlaying) this.halt();
+    top.seg = Math.max(0, Math.min(seg, top.segments.length - 1));
+    top.char = char;
+    if (wasPlaying) this.startUtterance();
+    this.emit();
+  }
+
+  cancelTop() {
+    const top = this.top;
+    if (!top) return;
+    if (top.state === "playing") this.halt();
+    this.stack.pop();
+    top.resolve("cancelled");
+    this.emit();
+  }
+
+  cancelAll() {
+    this.halt();
+    const jobs = this.stack.splice(0);
+    jobs.reverse().forEach((j) => j.resolve("cancelled"));
+    this.emit();
+  }
+
+  setRate(rate: number) {
+    this.opts.rate = rate;
+    this.applyLive((h) => h.setRate?.(rate), !!this.utter?.handle.setRate);
+  }
+
+  setVolume(volume: number) {
+    this.opts.volume = volume;
+    this.applyLive((h) => h.setVolume?.(volume), !!this.utter?.handle.setVolume);
+  }
+
+  setVoice(voice: SpeechSynthesisVoice | null, lang: string) {
+    this.opts.voice = voice;
+    this.opts.lang = lang;
+    this.applyLive(() => undefined, false);
+  }
+
+  /** Apply a setting without losing the playback position. */
+  private applyLive(live: (h: UtteranceHandle) => void, supported: boolean) {
+    if (!this.utter) return;
+    if (supported) {
+      live(this.utter.handle);
+      return;
+    }
+    // speechSynthesis cannot change an utterance in flight: stop at the current word and
+    // continue from that same word with the new setting. The text is never regenerated.
+    this.halt();
+    this.startUtterance();
+  }
+
+  /** Stops audio and records the exact position reached in the current job. */
+  private halt() {
+    const u = this.utter;
+    if (!u) return;
+    this.utter = null;
+    u.handle.cancel();
+    const text = u.job.segments[u.job.seg] ?? "";
+    let pos: number;
+    if (u.boundary !== null) pos = u.start + u.boundary;
+    else pos = u.start + Math.floor(((performance.now() - u.startedAt) / 1000) * CHARS_PER_SECOND * this.opts.rate);
+    u.job.char = snapToWordStart(text, Math.min(pos, u.end));
+  }
+
+  private startUtterance() {
+    const job = this.top;
+    if (!job || job.state !== "playing") return;
+    // Skip empty segments / trailing whitespace.
+    while (job.seg < job.segments.length && job.char >= job.segments[job.seg].trimEnd().length) {
+      job.seg++;
+      job.char = 0;
+    }
+    if (job.seg >= job.segments.length) {
+      this.finish(job);
+      return;
+    }
+    const text = job.segments[job.seg];
+    while (job.char < text.length && /\s/.test(text[job.char])) job.char++;
+    const start = job.char;
+    const end = sentenceEnd(text, start);
+    const chunk = text.slice(start, end);
+    const u = {
+      job,
+      start,
+      end,
+      startedAt: performance.now(),
+      boundary: null as number | null,
+      handle: null as unknown as UtteranceHandle,
+    };
+    this.utter = u;
+    u.handle = this.backend.speak(chunk, this.opts, {
+      onBoundary: (i) => {
+        if (this.utter !== u) return;
+        u.boundary = i;
+        job.char = start + i;
+        this.emit();
+      },
+      onEnd: () => {
+        if (this.utter !== u) return;
+        this.utter = null;
+        job.char = end;
+        if (job.char >= text.trimEnd().length) {
+          job.seg++;
+          job.char = 0;
+        }
+        this.emit();
+        this.startUtterance();
+      },
+    });
+    this.emit();
+  }
+
+  private finish(job: Job) {
+    const idx = this.stack.indexOf(job);
+    if (idx >= 0) this.stack.splice(idx, 1);
+    job.resolve("done");
+    // A narration that was interrupted underneath stays suspended until explicitly resumed.
+    this.emit();
+  }
+}
+
+export function loadVoices(timeoutMs = 1500): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return Promise.resolve([]);
+  const synth = window.speechSynthesis;
+  const now = synth.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    const done = () => {
+      synth.removeEventListener("voiceschanged", done);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener("voiceschanged", done);
+    setTimeout(done, timeoutMs);
+  });
+}
