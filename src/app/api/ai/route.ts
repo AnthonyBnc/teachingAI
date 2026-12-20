@@ -69,7 +69,48 @@ function describe(e: unknown): { status: number; message: string } {
   if (status === 401 || status === 403) return { status, message: "The Gemini API key was rejected or lacks access to this model." };
   if (status === 404) return { status, message: `Gemini model "${MODEL}" was not found. Set GEMINI_MODEL to a model your key can use.` };
   if (status === 429) return { status, message: "Gemini rate limit or quota reached. Try again shortly." };
-  return { status: status >= 400 ? status : 502, message: "The Gemini request failed." };
+  const reason = geminiReason(raw, e);
+  const code = typeof err.status === "number" ? `Gemini error ${err.status}` : "Gemini request failed";
+  return { status: status >= 400 ? status : 502, message: reason ? `${code}: ${reason}` : `${code}.` };
+}
+
+/**
+ * Pulls Gemini's own explanation out of an SDK error (often JSON nested inside JSON), so the
+ * coordinator can see why a request failed. Anything that looks like an API key is removed.
+ */
+function geminiReason(raw: string, e: unknown): string {
+  let msg = "";
+  let cur: unknown = raw;
+  for (let depth = 0; depth < 4 && typeof cur === "string"; depth++) {
+    try {
+      const j = JSON.parse(cur) as { error?: { message?: unknown } | string; message?: unknown };
+      const next = typeof j.error === "object" ? j.error?.message : (j.error ?? j.message);
+      if (typeof next !== "string") break;
+      msg = next;
+      cur = next;
+    } catch {
+      break;
+    }
+  }
+  if (!msg) {
+    const all = [...raw.matchAll(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/g)];
+    msg = all.length ? all[all.length - 1][1] : raw.startsWith("{") ? "" : raw;
+  }
+  // Network failures carry the real cause underneath ("fetch failed" -> ECONNRESET, ENOTFOUND, ...).
+  const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
+  if (/fetch failed/i.test(msg) && cause) msg = `${msg} (${cause.code ?? cause.message ?? "network error"})`;
+  return msg
+    .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[key]")
+    .replace(/key=[^&\s"]+/gi, "key=[key]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
+/** Temporary server-side problems at Google (overloaded, internal error, timeout). */
+function isTransient(e: unknown): boolean {
+  const st = (e as { status?: number }).status;
+  return st === 500 || st === 502 || st === 503 || st === 504;
 }
 
 export async function POST(request: Request) {
@@ -111,7 +152,15 @@ export async function POST(request: Request) {
       if (level) config.thinkingConfig = { thinkingLevel: level };
       else delete config.thinkingConfig;
       try {
-        ({ it: iterator, head: first } = await open());
+        try {
+          ({ it: iterator, head: first } = await open());
+        } catch (e) {
+          if (!isTransient(e) || request.signal.aborted) throw e;
+          // Gemini is briefly overloaded or had an internal error: one quick retry.
+          console.info(`[api/ai] ${MODEL} returned ${(e as { status?: number }).status}; retrying once`);
+          await new Promise((r) => setTimeout(r, 700));
+          ({ it: iterator, head: first } = await open());
+        }
         break;
       } catch (e) {
         // Some models don't accept every thinking level: remember it and try the next one.
