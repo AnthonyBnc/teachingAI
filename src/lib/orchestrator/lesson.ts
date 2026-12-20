@@ -23,6 +23,7 @@ import { looksLikeQuestion, SimulatedTeachingModel, type ModelEvent, type Teachi
 import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
+import { listenOnce, speechRecognitionSupported, type Listener } from "@/lib/speech/listener";
 import { BrowserSpeechBackend, loadVoices, Narrator, SimulatedSpeechBackend, type JobState, type NarrationProgress } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
@@ -75,6 +76,8 @@ export interface LessonState {
   textbookSnippet: string | null;
   centerTab: "slides" | "textbook";
   demo: { active: boolean; draft: string; step: string };
+  /** Spoken student question being captured by the microphone. */
+  listening: { active: boolean; interim: string; error: string | null; supported: boolean };
 }
 
 class Cancelled extends Error {
@@ -120,6 +123,7 @@ function initialState(): LessonState {
     textbookSnippet: null,
     centerTab: "slides",
     demo: { active: false, draft: "", step: "" },
+    listening: { active: false, interim: "", error: null, supported: false },
   };
 }
 
@@ -172,6 +176,7 @@ export class LessonOrchestrator {
   private computeStatus(): LessonStatus {
     const s = this.state;
     if (s.answering) return "answering";
+    if (s.listening.active) return "listening";
     if (s.paused || s.resumeCountdown !== null) return s.running || s.narration.state ? "paused" : "idle";
     if (s.phase === "prepare") return "preparing";
     if (s.running || this.sideBusy > 0) return "teaching";
@@ -183,6 +188,7 @@ export class LessonOrchestrator {
     if (this.initialised) return;
     this.initialised = true;
     this.ticker = setInterval(() => this.tick(), 250);
+    this.set({ listening: { ...this.state.listening, supported: speechRecognitionSupported() } });
     void this.loadSampleMaterials();
     const voices = await loadVoices();
     this.browserVoices = voices;
@@ -382,9 +388,12 @@ export class LessonOrchestrator {
     this.demoRun++;
     this.genAbort?.abort();
     this.answerAbort?.abort();
+    this.listener?.abort();
+    this.listener = null;
     this.narrator.cancelAll();
     this.sideBusy = 0;
     this.set({
+      listening: { ...this.state.listening, active: false, interim: "" },
       running: false,
       paused: false,
       answering: false,
@@ -535,6 +544,63 @@ export class LessonOrchestrator {
     this.set({ textbookPage: Math.max(1, Math.min(page, this.state.textbook.pageCount || 1)), textbookSnippet: null });
   }
 
+  // ---------------------------------------------------------------- spoken questions
+  private listener: Listener | null = null;
+  private resumeAfterListening = false;
+
+  /** Student pressed the microphone: pause the instructor at the current word and listen. */
+  startListening() {
+    if (this.state.listening.active) return;
+    if (!this.state.listening.supported) {
+      this.set({ listening: { ...this.state.listening, error: "This browser can't recognise speech. Use Chrome, Edge or Safari, or type the question." } });
+      return;
+    }
+    this.resumeAfterListening = this.narrator.activeState === "playing";
+    this.narrator.pause();
+    const lang = this.pickVoice(this.state.settings.language)?.lang ?? LANGUAGE_LABELS[this.state.settings.language].bcp47;
+    this.listener = listenOnce(lang, {
+      onInterim: (interim) => this.set({ listening: { ...this.state.listening, interim } }),
+      onFinal: (text) => {
+        this.resumeAfterListening = false; // the answer flow takes over, then offers to resume
+        this.finishListening();
+        this.askQuestion(text, "Student (spoken)");
+      },
+      onError: (error) => this.set({ listening: { ...this.state.listening, error } }),
+      onEnd: () => this.finishListening(),
+    });
+    this.set({
+      listening: { ...this.state.listening, active: true, interim: "", error: null },
+      resumeCountdown: null,
+      activity: "Listening to a student's question",
+    });
+  }
+
+  /** Stop recording and submit what was heard so far. */
+  stopListening() {
+    this.listener?.stop();
+  }
+
+  /** Discard the recording. */
+  cancelListening() {
+    this.listener?.abort();
+    this.finishListening();
+  }
+
+  private finishListening() {
+    if (!this.state.listening.active) return;
+    this.listener = null;
+    this.set({ listening: { ...this.state.listening, active: false, interim: "" } });
+    if (this.resumeAfterListening && !this.state.paused && !this.state.answering) {
+      this.resumeAfterListening = false;
+      this.narrator.resume();
+    }
+    if (!this.state.answering) this.set({ activity: this.activityForPhase() });
+  }
+
+  clearListeningError() {
+    this.set({ listening: { ...this.state.listening, error: null } });
+  }
+
   noteTyping() {
     this.typingUntil = performance.now() + 2500;
   }
@@ -543,7 +609,7 @@ export class LessonOrchestrator {
   private tick() {
     const s = this.state;
     const typing = performance.now() < this.typingUntil;
-    if (s.resumeCountdown !== null && !s.paused && !s.answering && !typing) {
+    if (s.resumeCountdown !== null && !s.paused && !s.answering && !s.listening.active && !typing) {
       const next = Math.max(0, s.resumeCountdown - 0.25);
       if (next === 0) {
         this.set({ resumeCountdown: null });
@@ -555,7 +621,7 @@ export class LessonOrchestrator {
 
   private runnable() {
     const s = this.state;
-    return !s.paused && !s.answering && s.resumeCountdown === null && this.sideBusy === 0;
+    return !s.paused && !s.answering && !s.listening.active && s.resumeCountdown === null && this.sideBusy === 0;
   }
 
   /** Waits while paused / answering / side narration; throws if this run was cancelled. */

@@ -1,16 +1,18 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, CornerDownLeft, GraduationCap, HelpCircle, Info, Pause, Play, Radio, SendHorizontal, Sparkles, User, Waypoints } from "lucide-react";
+import { Bot, CornerDownLeft, GraduationCap, HelpCircle, Info, Mic, Pause, Play, Radio, SendHorizontal, Sparkles, Square, User, Waypoints, X } from "lucide-react";
 import type { FeedItem, LessonStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator } from "./lesson-context";
 import { NarratedText, SectionLabel, SourceChips } from "./common";
 import { Button } from "./ui/button";
+import { Tip } from "./ui/tooltip";
 
 export const STATUS_META: Record<LessonStatus, { label: string; dot: string; pill: string }> = {
   idle: { label: "Idle", dot: "bg-slate-400", pill: "bg-slate-400/10 text-slate-300 ring-slate-400/20" },
   preparing: { label: "Preparing", dot: "bg-amber-400 animate-pulse", pill: "bg-amber-400/10 text-amber-200 ring-amber-400/25" },
   teaching: { label: "Teaching", dot: "bg-emerald-400 animate-pulse", pill: "bg-emerald-400/10 text-emerald-200 ring-emerald-400/25" },
+  listening: { label: "Listening", dot: "bg-teal-400 animate-pulse", pill: "bg-teal-400/10 text-teal-200 ring-teal-400/25" },
   paused: { label: "Paused", dot: "bg-sky-400", pill: "bg-sky-400/10 text-sky-200 ring-sky-400/25" },
   answering: { label: "Answering Question", dot: "bg-violet-400 animate-pulse", pill: "bg-violet-400/10 text-violet-200 ring-violet-400/25" },
 };
@@ -217,7 +219,7 @@ function FeedRow({ item }: { item: FeedItem }) {
       <div className="feed-enter flex justify-end">
         <div className="max-w-[88%]">
           <div className="mb-0.5 flex items-center justify-end gap-1 text-[10px] text-teal-300/80">
-            <User className="h-3 w-3" /> {item.author ?? "Student"} · slide {item.slide + 1} · {time}
+            {item.author?.includes("spoken") ? <Mic className="h-3 w-3" /> : <User className="h-3 w-3" />} {item.author ?? "Student"} · slide {item.slide + 1} · {time}
           </div>
           <div className="rounded-2xl rounded-tr-sm border border-teal-400/20 bg-teal-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-teal-50">{item.text}</div>
         </div>
@@ -263,9 +265,19 @@ function QuestionInput() {
     orch.askQuestion(value);
     setValue("");
   };
+  const listening = s.listening.active;
   return (
     <div className="shrink-0 border-t border-white/[0.06] p-3">
-      {s.textbook.source === "sample" && !value && !demoTyping && (
+      {listening && <ListeningPanel />}
+      {s.listening.error && !listening && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] px-2.5 py-1.5 text-[11px] text-rose-200">
+          <span className="flex-1">{s.listening.error}</span>
+          <button onClick={() => orch.clearListeningError()} className="cursor-pointer text-rose-300/70 hover:text-rose-100" aria-label="Dismiss">
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+      {s.textbook.source === "sample" && !value && !demoTyping && !listening && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {SAMPLE_QUESTIONS.map((q) => (
             <button
@@ -301,13 +313,61 @@ function QuestionInput() {
             aria-label="Student question"
           />
         </div>
+        <Tip
+          content={
+            s.listening.supported
+              ? "Ask by voice. The instructor pauses and listens; the question is sent when you stop speaking. In Chrome and Edge, audio is processed by the browser's online speech service."
+              : "Voice questions need a browser with speech recognition (Chrome, Edge or Safari)."
+          }
+        >
+          <Button
+            size="icon"
+            variant="secondary"
+            onClick={() => (listening ? orch.stopListening() : orch.startListening())}
+            disabled={!ready || demoTyping || s.answering}
+            aria-label={listening ? "Stop listening" : "Ask by voice"}
+            className={cn("h-8 w-8", listening && "border-teal-400/50 bg-teal-400/15 text-teal-200", !s.listening.supported && "opacity-50")}
+          >
+            <Mic className="!h-3.5 !w-3.5" />
+          </Button>
+        </Tip>
         <Button size="icon" variant="primary" onClick={submit} disabled={!value.trim() || !ready} aria-label="Send question" className="h-8 w-8 bg-gradient-to-b from-teal-400 to-teal-600 shadow-none hover:from-teal-300 hover:to-teal-500">
           <SendHorizontal className="!h-3.5 !w-3.5" />
         </Button>
       </div>
       <div className="mt-1.5 flex items-center gap-1 text-[10px] text-slate-600">
-        <CornerDownLeft className="h-2.5 w-2.5" /> Enter to send. Asking pauses the lesson; the instructor answers from the slides and textbook.
+        <CornerDownLeft className="h-2.5 w-2.5" /> Enter to send, or tap the mic to ask aloud. The instructor pauses and answers from the slides and textbook.
       </div>
+    </div>
+  );
+}
+
+function ListeningPanel() {
+  const s = useLesson();
+  const orch = useOrchestrator();
+  return (
+    <div className="feed-enter mb-2 rounded-xl border border-teal-400/30 bg-teal-400/[0.07] p-2.5">
+      <div className="flex items-center gap-2.5">
+        <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+          <span className="ring-pulse absolute inset-0 rounded-full bg-teal-400/40" />
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-teal-500 text-white">
+            <Mic className="h-4 w-4" />
+          </span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[12px] font-medium text-teal-100">Listening… the instructor has paused</div>
+          <div className="text-[10.5px] text-teal-200/60">Speak your question. It is sent when you stop talking.</div>
+        </div>
+        <Button size="sm" variant="success" onClick={() => orch.stopListening()}>
+          <Square className="!h-3 !w-3" /> Done
+        </Button>
+        <Button size="iconSm" variant="ghost" onClick={() => orch.cancelListening()} aria-label="Cancel voice question">
+          <X className="!h-3.5 !w-3.5" />
+        </Button>
+      </div>
+      <p className={cn("mt-2 min-h-[20px] rounded-lg bg-black/20 px-2.5 py-1.5 text-[12.5px]", s.listening.interim ? "text-slate-100" : "text-slate-500")}>
+        {s.listening.interim || "Waiting for speech…"}
+      </p>
     </div>
   );
 }

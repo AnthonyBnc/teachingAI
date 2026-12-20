@@ -77,8 +77,9 @@ function quote(s: string): string {
 }
 
 function looksLikeStatement(bullet: string): boolean {
-  const words = bullet.split(/\s+/);
-  return words.length > 4 || /\b(is|are|was|were|take|takes|convert|converts|make|makes|absorb|absorbs|produce|produces|provide|provides|remove|removes|sets|drives|reduce)\b/i.test(bullet);
+  // A bullet reads as a sentence only if it has a verb; long noun phrases ("Carbon fixation by
+  // the enzyme RuBisCO") are introduced as topics instead.
+  return /\b(is|are|was|were|has|have|can|will|take|takes|convert|converts|make|makes|absorb|absorbs|reflect|reflects|produce|produces|provide|provides|remove|removes|set|sets|drive|drives|reduce|reduces|use|uses|need|needs|cause|causes|occur|occurs|release|releases|store|stores|depend|depends|contain|contains|control|controls|form|forms|help|helps|allow|allows|require|requires|increase|increases|decrease|decreases)\b/i.test(bullet);
 }
 
 const VERB_START = /^(takes?|provides?|produces?|removes?|makes?|converts?|absorbs?|occurs?|uses?|requires?|happens?|helps?|allows?|contains?|releases?|stores?|depends?|drives?|creates?|forms?|controls?|supports?)\b/i;
@@ -131,6 +132,11 @@ export function bulletAsSentence(bullet: string, slide: Slide, proper: Set<strin
     return ensurePeriod(`${subj} ${verb}`);
   }
   return ensurePeriod(lowerFirst(bullet));
+}
+
+function linkToSlide(P: (typeof PHRASES)[Language], slide: Slide, bullet: string, proper: Set<string>): string {
+  if (looksLikeStatement(bullet) || VERB_START.test(bullet)) return ensurePeriod(P.fromSlide(slide.index + 1, bulletAsSentence(bullet, slide, proper)));
+  return ensurePeriod(P.fromSlidePoint(slide.index + 1, prose(slide.title, proper), lowerFirst(bullet.replace(/[.]$/, ""))));
 }
 
 function isFormula(bullet: string): boolean {
@@ -326,7 +332,10 @@ export class SimulatedTeachingModel implements TeachingModel {
     let bestBullet: { slide: Slide; bullet: string; score: number } | null = null;
     for (const s of ordered) {
       for (const b of s.bullets) {
-        const score = [...new Set(tokenize(b))].filter((t) => qTerms.has(t)).length + (s.index === slide.index ? 0.5 : 0);
+        // A bullet is read in the context of its slide title ("Carbon fixation by RuBisCO" on "The Calvin Cycle").
+        const own = new Set(tokenize(b));
+        const titleHits = [...new Set(tokenize(s.title))].filter((t) => qTerms.has(t) && !own.has(t)).length;
+        const score = [...own].filter((t) => qTerms.has(t)).length + titleHits * 0.75 + (s.index === slide.index ? 0.5 : 0);
         if (score >= 1.5 && (!bestBullet || score > bestBullet.score)) bestBullet = { slide: s, bullet: b, score };
       }
     }
@@ -338,13 +347,13 @@ export class SimulatedTeachingModel implements TeachingModel {
       const quoted = [main, extra].filter(Boolean) as ScoredSentence[];
       segments.push(seg("concept", `${opener} ${P.textbookSays(main.page)} ${quoted.map((h) => quote(h.sentence)).join(" ")}`, quoted.map(bookRef)));
       if (bestBullet) {
-        segments.push(seg("recap", ensurePeriod(P.fromSlide(bestBullet.slide.index + 1, bulletAsSentence(bestBullet.bullet, bestBullet.slide, properWords(ctx.slides)))), [slideRef(bestBullet.slide.index)]));
+        segments.push(seg("recap", linkToSlide(P, bestBullet.slide, bestBullet.bullet, properWords(ctx.slides)), [slideRef(bestBullet.slide.index)]));
       }
       const note = noteSegment(slide, ctx.language);
       if (note && /misconception/i.test(slide.notes) && tokenize(slide.notes).some((t) => qTerms.has(t))) segments.push(note);
     } else {
       segments.push(seg("concept", P.notCovered, []));
-      if (bestBullet) segments.push(seg("recap", ensurePeriod(P.fromSlide(bestBullet.slide.index + 1, bulletAsSentence(bestBullet.bullet, bestBullet.slide, properWords(ctx.slides)))), [slideRef(bestBullet.slide.index)]));
+      if (bestBullet) segments.push(seg("recap", linkToSlide(P, bestBullet.slide, bestBullet.bullet, properWords(ctx.slides)), [slideRef(bestBullet.slide.index)]));
     }
     if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));
     yield* streamPlan(segments, signal, 16);

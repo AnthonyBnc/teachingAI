@@ -2,6 +2,7 @@
 // framing is translated; slide and textbook content stays in the language of the source files.
 // A connected LLM would translate everything.
 import type { Language } from "@/lib/types";
+import { lowerFirst } from "@/lib/utils";
 
 type Dict = {
   welcome: (title: string, subtitle: string, book: string) => string;
@@ -26,6 +27,7 @@ type Dict = {
   furtherIntro: string;
   goodQuestion: string[];
   fromSlide: (n: number, text: string) => string;
+  fromSlidePoint: (n: number, title: string, point: string) => string;
   notCovered: string;
   notCoveredSlide: (title: string) => string;
   resumeOffer: string;
@@ -43,7 +45,7 @@ const en: Dict = {
   transitionQ: (t) => `Now let's answer the question: ${t}`,
   begin: (t) => `Let's begin with ${t}.`,
   ordinals: ["First,", "Next,", "Then,", "Also,", "Finally,"],
-  nounLead: (o, x) => `${o} let's consider ${x.toLowerCase()}.`,
+  nounLead: (o, x) => `${o} let's consider ${lowerFirst(x)}.`,
   agenda: (items) => `Here's our plan: ${items.join(", ")}.`,
   textbookSays: (p) => `The textbook explains this on page ${p}:`,
   slideNoteWarn: "One thing to watch out for:",
@@ -60,6 +62,7 @@ const en: Dict = {
   furtherIntro: "Let me go a little deeper on this.",
   goodQuestion: ["Good question.", "Great question.", "That's a useful question."],
   fromSlide: (n, t) => `On slide ${n} we saw that ${t}`,
+  fromSlidePoint: (n, title, pt) => `This connects to slide ${n}, ${title}, where we covered ${pt}`,
   notCovered: "That goes beyond what our textbook and slides cover, so I can't give you a sourced answer. It's a good one to look up or discuss with your coordinator.",
   notCoveredSlide: (t) => `What I can say is how it relates to our current slide, ${t}.`,
   resumeOffer: "Shall we continue with the lesson?",
@@ -78,7 +81,7 @@ const es: Dict = {
   transitionQ: (t) => `Ahora respondamos a la pregunta: ${t}`,
   begin: (t) => `Empecemos con ${t}.`,
   ordinals: ["Primero,", "Después,", "Luego,", "Además,", "Por último,"],
-  nounLead: (o, x) => `${o} consideremos: ${x.toLowerCase()}.`,
+  nounLead: (o, x) => `${o} consideremos: ${lowerFirst(x)}.`,
   agenda: (items) => `Este es nuestro plan: ${items.join(", ")}.`,
   textbookSays: (p) => `El libro de texto lo explica en la página ${p}:`,
   slideNoteWarn: "Algo a tener en cuenta:",
@@ -95,6 +98,7 @@ const es: Dict = {
   furtherIntro: "Profundicemos un poco más.",
   goodQuestion: ["Buena pregunta.", "Excelente pregunta."],
   fromSlide: (n, t) => `En la diapositiva ${n} vimos que ${t}`,
+  fromSlidePoint: (n, title, pt) => `Esto se relaciona con la diapositiva ${n}, ${title}, donde vimos: ${pt}`,
   notCovered: "Eso va más allá de lo que cubren el libro y las diapositivas, así que no puedo darte una respuesta con fuentes.",
   notCoveredSlide: (t) => `Lo que sí puedo decir es cómo se relaciona con la diapositiva actual, ${t}.`,
   resumeOffer: "¿Continuamos con la lección?",
@@ -113,7 +117,7 @@ const fr: Dict = {
   transitionQ: (t) => `Répondons maintenant à la question : ${t}`,
   begin: (t) => `Commençons par ${t}.`,
   ordinals: ["D'abord,", "Ensuite,", "Puis,", "De plus,", "Enfin,"],
-  nounLead: (o, x) => `${o} considérons : ${x.toLowerCase()}.`,
+  nounLead: (o, x) => `${o} considérons : ${lowerFirst(x)}.`,
   agenda: (items) => `Voici notre plan : ${items.join(", ")}.`,
   textbookSays: (p) => `Le manuel l'explique à la page ${p} :`,
   slideNoteWarn: "Attention à ce point :",
@@ -130,6 +134,7 @@ const fr: Dict = {
   furtherIntro: "Allons un peu plus loin.",
   goodQuestion: ["Bonne question.", "Excellente question."],
   fromSlide: (n, t) => `Sur la diapositive ${n}, nous avons vu que ${t}`,
+  fromSlidePoint: (n, title, pt) => `Cela rejoint la diapositive ${n}, ${title}, où nous avons vu : ${pt}`,
   notCovered: "Cela dépasse ce que couvrent le manuel et les diapositives, je ne peux donc pas donner de réponse sourcée.",
   notCoveredSlide: (t) => `Je peux toutefois expliquer le lien avec la diapositive actuelle, ${t}.`,
   resumeOffer: "On reprend la leçon ?",

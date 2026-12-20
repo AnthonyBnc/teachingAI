@@ -64,7 +64,7 @@ export interface Explanation {
   generatedAt: number;
 }
 
-export type LessonStatus = "idle" | "preparing" | "teaching" | "paused" | "answering";
+export type LessonStatus = "idle" | "preparing" | "teaching" | "paused" | "listening" | "answering";
 
 export type FeedKind = "system" | "check" | "student" | "answer" | "further";
 
