@@ -8,3 +8,6 @@ public/pdf.worker.min.mjs
 __pycache__
 public/pdfjs/
 .env
+/test-results/
+/playwright-report/
+/blob-report/

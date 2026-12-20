@@ -1,0 +1,116 @@
+import { expect, test } from "@playwright/test";
+import { aiRequests, ask, cites, lastFeed, lesson, openApp, state, stubGemini, until } from "./helpers";
+
+// The Gemini client, parser and orchestration, against a stubbed /api/ai (no key, no network).
+
+test("teaches from Gemini's streamed explanation and drops invalid citations", async ({ page }) => {
+  await stubGemini(page);
+  const { errors } = await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await expect(page.getByText(/Gemini \(stub-model\)/).first()).toBeVisible();
+
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.narration.tag === "lesson"`);
+  const s = await state(page);
+  const ex = s.explanations[3];
+  expect(ex.segments.map((x) => x.kind)).toEqual(["intro", "concept", "question"]);
+  expect(ex.segments[1].bulletIndex).toBe(0);
+  const pages = cites(ex.segments[1].sources).filter((c) => c.startsWith("page"));
+  expect(pages).not.toContain("page 99");
+  expect(pages.length).toBe(1);
+  expect(ex.checkQuestion?.text).toBe("What is the main idea of slide 4?");
+
+  const [req] = await aiRequests(page);
+  expect(req.task).toBe("explain");
+  expect(req.slide.number).toBe(4);
+  expect(req.passages.length).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test("starts speaking an answer before Gemini has finished writing it", async ({ page }) => {
+  await stubGemini(page, { firstChunkMs: 600, chunkSize: 10, chunkDelayMs: 120 });
+  await openApp(page);
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 4);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.narration.tag === "lesson"`, 90_000);
+
+  const asked = await page.evaluate(() => performance.now());
+  await ask(page, "What does RuBisCO do?");
+  await page.waitForFunction(() => (window as any).__lesson.getState().narration.tag === "answer", null, { polling: 20 });
+  const speaking = await page.evaluate(() => performance.now());
+  await until(page, `s.resumeCountdown !== null`);
+  const answerReq = (await aiRequests(page)).find((r) => r.task === "answer");
+  expect(answerReq.endedAt).not.toBeNull();
+  expect(speaking).toBeLessThan(answerReq.endedAt); // speech began mid-stream
+  expect(speaking - asked).toBeLessThan(3000);
+});
+
+test("sends the conversation and open check question, and handles an assessment", async ({ page }) => {
+  await stubGemini(page);
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.phase === "wait"`, 90_000);
+
+  await ask(page, "Why does this happen?");
+  await until(page, `s.resumeCountdown !== null`);
+  await ask(page, "because of the light");
+  await until(page, `s.feed.filter(f => f.kind === "answer").length === 2 && s.resumeCountdown !== null`);
+
+  const answers = (await aiRequests(page)).filter((r) => r.task === "answer");
+  expect(answers.map((r) => r.history.length)).toEqual([0, 1]);
+  expect(answers[1].openCheck).toBe("What is the main idea of slide 4?");
+  const s = await state(page);
+  expect(lastFeed(s, "answer").text).toMatch(/Exactly right/);
+  expect(s.openCheck).toBeNull();
+});
+
+test("prepares the next slide while the current one plays, and redoes it after a language change", async ({ page }) => {
+  test.setTimeout(180_000);
+  await stubGemini(page, { firstChunkMs: 2500 });
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 1);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.slideIndex === 1 && s.phase === "narrate"`, 60_000);
+
+  // Slide 3 is requested while slide 2 is still being narrated.
+  await page.waitForFunction(() => (window as any).__aiRequests.some((r: any) => r.slide.number === 3), null, { timeout: 10_000 });
+  expect((await state(page)).slideIndex).toBe(1);
+
+  await lesson(page, "setLanguage", "es");
+  await page.waitForFunction(() => (window as any).__aiRequests.some((r: any) => r.slide.number === 3 && r.language === "es"), null, { timeout: 10_000 });
+
+  await until(page, `s.slideIndex === 2 && s.phase === "narrate"`, 90_000);
+  const s = await state(page);
+  expect(s.prepSteps.find((p) => p.id === "generate")?.detail).toMatch(/advance|previous slide/);
+  expect(s.explanations[2].segments[0].text).toMatch(/^\[es\]/);
+});
+
+test("falls back to the simulated instructor when Gemini fails, and says so", async ({ page }) => {
+  await stubGemini(page, { status: 503, error: "Gemini is overloaded right now (high demand at Google). Try again shortly." });
+  await openApp(page);
+  await until(page, `s.model.engine === "gemini"`);
+  await ask(page, "Where does the oxygen released by plants come from?");
+  await until(page, `s.feed.some(f => f.kind === "answer") && !s.answering`);
+  const s = await state(page);
+  expect(lastFeed(s, "answer").text).toMatch(/water/i); // simulated, grounded answer
+  expect(s.feed.some((f) => f.kind === "system" && /overloaded/.test(f.text))).toBe(true);
+  expect(s.model.engine).toBe("gemini"); // a temporary failure doesn't switch engines
+});
+
+test("the coordinator can switch between Gemini and the simulated instructor", async ({ page }) => {
+  await stubGemini(page);
+  await openApp(page);
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "setAiEngine", "simulated");
+  let s = await state(page);
+  expect(s.model.engine).toBe("simulated");
+  expect(s.model.label).toMatch(/Simulated/);
+  await lesson(page, "setAiEngine", "gemini");
+  s = await state(page);
+  expect(s.model.engine).toBe("gemini");
+});

@@ -10,9 +10,12 @@ import type { AiRequest, AiStatus } from "@/lib/ai/protocol";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+// Settings are read per request (not at import) so they can be changed by tests and are
+// always what the environment says.
+const env = (name: string) => process.env[name]?.trim() || "";
+const mainModel = () => env("GEMINI_MODEL") || "gemini-3.8-flash";
 /** Optional second model, tried when the main one is overloaded, failing or too slow. */
-const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || "";
+const fallbackModel = () => env("GEMINI_FALLBACK_MODEL");
 
 /**
  * A live lesson can't wait minutes for a reply. If Gemini hasn't started answering in time, or
@@ -22,12 +25,10 @@ const seconds = (name: string, def: number) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? v * 1000 : def;
 };
-const FIRST_TEXT_MS: Record<AiRequest["task"], number> = {
-  answer: seconds("GEMINI_ANSWER_TIMEOUT_SECONDS", 10_000),
-  explain: seconds("GEMINI_TIMEOUT_SECONDS", 20_000),
-  further: seconds("GEMINI_TIMEOUT_SECONDS", 20_000),
-};
-const STALL_MS = 15_000; // longest gap allowed between chunks once text is flowing
+const firstTextMs = (task: AiRequest["task"]) =>
+  task === "answer" ? seconds("GEMINI_ANSWER_TIMEOUT_SECONDS", 10_000) : seconds("GEMINI_TIMEOUT_SECONDS", 20_000);
+/** Longest gap allowed between chunks once text is flowing. */
+const stallMs = () => seconds("GEMINI_STALL_SECONDS", 15_000);
 const TOTAL_MS: Record<AiRequest["task"], number> = { answer: 45_000, explain: 90_000, further: 60_000 };
 
 class GeminiTimeout extends Error {
@@ -68,7 +69,7 @@ function gemini(): GoogleGenAI | null {
 }
 
 export function GET() {
-  const status: AiStatus = { configured: !!process.env.GEMINI_API_KEY?.trim(), provider: "gemini", model: MODEL };
+  const status: AiStatus = { configured: !!process.env.GEMINI_API_KEY?.trim(), provider: "gemini", model: mainModel() };
   return Response.json(status, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -87,7 +88,7 @@ function isValid(req: unknown): req is AiRequest {
 }
 
 /** Turns SDK errors into short messages that never include the key or the request. */
-function describe(e: unknown, model = MODEL): { status: number; message: string } {
+function describe(e: unknown, model = mainModel()): { status: number; message: string } {
   const err = e as { status?: number; message?: string };
   const status = typeof err.status === "number" ? err.status : 502;
   const raw = String(err.message ?? e);
@@ -176,9 +177,9 @@ async function openStream(ai: GoogleGenAI, model: string, req: AiRequest, base: 
     const onClient = () => abort.abort();
     clientSignal.addEventListener("abort", onClient, { once: true });
     const timer = setTimeout(() => {
-      timeout = `Gemini (${model}) didn't start answering within ${Math.round(FIRST_TEXT_MS[req.task] / 1000)} s; it may be overloaded.`;
+      timeout = `Gemini (${model}) didn't start answering within ${Math.round(firstTextMs(req.task) / 1000)} s; it may be overloaded.`;
       abort.abort();
-    }, FIRST_TEXT_MS[req.task]);
+    }, firstTextMs(req.task));
     const config: GenerateContentConfig = { ...base, abortSignal: abort.signal };
     if (level) config.thinkingConfig = { thinkingLevel: level };
     try {
@@ -224,6 +225,8 @@ export async function POST(request: Request) {
 
   // Main model (with one quick retry if Google reports a temporary problem), then the optional
   // fallback model.
+  const MODEL = mainModel();
+  const FALLBACK_MODEL = fallbackModel();
   const plan = [MODEL, MODEL, ...(FALLBACK_MODEL && FALLBACK_MODEL !== MODEL ? [FALLBACK_MODEL] : [])];
   let opened: Opened | null = null;
   let lastError: unknown = null;
@@ -264,7 +267,7 @@ export async function POST(request: Request) {
         stall = setTimeout(() => {
           reason = "Gemini stopped sending text mid-reply.";
           abort.abort();
-        }, STALL_MS);
+        }, stallMs());
       };
       const total = setTimeout(() => {
         reason = "Gemini took too long to finish this reply.";

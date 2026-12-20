@@ -38,6 +38,18 @@ For a production server, build first (`npm run build`, then `npm start`). Restar
 
 **Keep the key secret.** It is read only by the server route `src/app/api/ai/route.ts` and never reaches the browser. `.env.local` is git-ignored; don't commit it, and don't deploy this demo publicly without adding authentication, since anyone who can open the page can spend your Gemini quota.
 
+## Tests
+
+```bash
+npm test            # unit tests, then end-to-end tests
+npm run test:unit   # fast: stream parser, narrator, /api/ai route with a mocked Gemini
+npm run test:e2e    # builds the app, starts it on port 3123 and drives it in Chromium
+```
+
+The first time on a new machine, install the browser with `npx playwright install chromium`.
+
+The end-to-end tests run with `GEMINI_API_KEY` forced empty, so they never call (or bill) the real Gemini API. Gemini is covered by a stubbed `/api/ai` in the browser and a mocked Gemini API in the route tests: streaming, citation validation, speaking while streaming, next-slide prefetch, fallbacks, timeouts and thinking-level handling.
+
 ## What to try
 
 1. **Start Lesson.** The AI analyses the slide, retrieves textbook passages (listed in the left sidebar), streams an explanation, then narrates it with live captions and word highlighting. The bullet being discussed is highlighted on the slide.
