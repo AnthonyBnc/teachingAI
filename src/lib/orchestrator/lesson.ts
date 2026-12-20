@@ -140,6 +140,17 @@ function initialState(): LessonState {
 
 const sleepRaw = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+interface Prefetch {
+  slide: number;
+  /** Settings the explanation was generated for; it is discarded if they change. */
+  key: string;
+  abort: AbortController;
+  events: ModelEvent[];
+  done: boolean;
+  error: unknown;
+  wake: (() => void) | null;
+}
+
 export class LessonOrchestrator {
   private state: LessonState = initialState();
   private listeners = new Set<() => void>();
@@ -152,6 +163,8 @@ export class LessonOrchestrator {
   private runId = 0;
   private genAbort: AbortController | null = null;
   private answerAbort: AbortController | null = null;
+  /** The next slide's explanation, generated in the background while the current slide plays. */
+  private prefetch: Prefetch | null = null;
   private used = new Set<string>();
   private jobSegments = new Map<number, string[]>();
   private jobTexts = new Map<number, string[]>();
@@ -241,6 +254,7 @@ export class LessonOrchestrator {
     if (engine === "gemini" && !this.geminiModel) return;
     this.model = engine === "gemini" ? this.geminiModel! : this.simulatedModel;
     this.set({ model: { ...this.state.model, engine, label: this.model.label, simulated: this.model.simulated, lastError: null } });
+    this.refreshPrefetch();
     if (log) {
       this.pushFeed({
         kind: "system",
@@ -317,6 +331,7 @@ export class LessonOrchestrator {
 
   private resetTeaching() {
     this.stop(false);
+    this.dropPrefetch();
     this.used.clear();
     this.postedChecks.clear();
     this.needsRecap.clear();
@@ -640,6 +655,7 @@ export class LessonOrchestrator {
       this.narrator.setVoice(v, v.lang);
     }
     this.set({ settings: { ...this.state.settings, language, voiceURI } });
+    this.refreshPrefetch();
     this.pushFeed({
       kind: "system",
       slide: this.state.slideIndex,
@@ -655,6 +671,7 @@ export class LessonOrchestrator {
     if (difficulty === this.state.settings.difficulty) return;
     const waitSeconds = difficulty === "beginner" ? 10 : difficulty === "advanced" ? 6 : 8;
     this.set({ settings: { ...this.state.settings, difficulty, waitSeconds } });
+    this.refreshPrefetch();
     this.pushFeed({ kind: "system", slide: this.state.slideIndex, text: `Difficulty set to ${difficulty}. Applies from the next explanation.` });
   }
 
@@ -792,6 +809,96 @@ export class LessonOrchestrator {
   }
 
   // ---------------------------------------------------------------- the teaching loop
+  private retrieveFor(i: number) {
+    const slide = this.slides[i];
+    const prevTitle = this.slides[i - 1]?.title ?? "";
+    return this.retriever!.search(`${slide.title} ${slide.title} ${slide.bullets.join(" ")} ${slide.notes} ${prevTitle}`, 4);
+  }
+
+  private genKey() {
+    return `${this.state.model.engine}|${this.state.settings.language}|${this.state.settings.difficulty}`;
+  }
+
+  private dropPrefetch() {
+    this.prefetch?.abort.abort();
+    this.prefetch = null;
+  }
+
+  /** After a settings change, discard the background explanation and, mid-lesson, start it again. */
+  private refreshPrefetch() {
+    this.dropPrefetch();
+    const { running, phase, slideIndex } = this.state;
+    if (running && (phase === "narrate" || phase === "wait" || phase === "decide")) this.startPrefetch(slideIndex + 1);
+  }
+
+  /**
+   * Starts generating slide i's explanation in the background, so it is ready (or well under way)
+   * when the lesson reaches it. Only used with a real model, where generation takes seconds.
+   */
+  private startPrefetch(i: number) {
+    if (this.model.simulated || !this.retriever || i >= this.slides.length || this.state.explanations[i]?.complete) return;
+    if (this.prefetch?.slide === i && this.prefetch.key === this.genKey()) return;
+    this.dropPrefetch();
+    const pf: Prefetch = { slide: i, key: this.genKey(), abort: new AbortController(), events: [], done: false, error: null, wake: null };
+    this.prefetch = pf;
+    const notify = () => {
+      const w = pf.wake;
+      pf.wake = null;
+      w?.();
+    };
+    void (async () => {
+      try {
+        const stream = this.model.explainSlide(
+          {
+            slide: this.slides[i],
+            slides: this.slides,
+            retrieved: this.retrieveFor(i),
+            retriever: this.retriever!,
+            textbookName: this.textbookTitle(),
+            language: this.state.settings.language,
+            difficulty: this.state.settings.difficulty,
+            used: this.used,
+          },
+          pf.abort.signal,
+        );
+        for await (const ev of stream) {
+          pf.events.push(ev);
+          notify();
+        }
+      } catch (e) {
+        pf.error = e;
+      } finally {
+        pf.done = true;
+        notify();
+      }
+    })();
+  }
+
+  /** Takes over a background explanation for slide i if one matches the current settings. */
+  private adoptPrefetch(i: number): Prefetch | null {
+    const pf = this.prefetch;
+    if (!pf || pf.slide !== i) return null;
+    this.prefetch = null;
+    if (pf.key !== this.genKey() || (pf.done && pf.error)) {
+      pf.abort.abort();
+      return null;
+    }
+    return pf;
+  }
+
+  /** Replays what the background generation produced so far, then follows it live. */
+  private async *drainPrefetch(pf: Prefetch): AsyncGenerator<ModelEvent> {
+    let n = 0;
+    for (;;) {
+      while (n < pf.events.length) yield pf.events[n++];
+      if (pf.done) {
+        if (pf.error) throw pf.error;
+        return;
+      }
+      await new Promise<void>((r) => (pf.wake = r));
+    }
+  }
+
   private async run(from: number) {
     const token = ++this.runId;
     try {
@@ -832,16 +939,20 @@ export class LessonOrchestrator {
     await this.checkpoint(token);
     this.set({ activity: this.activityForPhase() });
 
+    // An explanation prepared in the background while the previous slide played skips the
+    // visible preparation pauses.
+    const ready = this.state.explanations[i]?.complete ? null : this.adoptPrefetch(i);
+    const quick = !!ready;
+
     // 1. Analyse the slide
     setStep("analyse", { state: "active", detail: `"${slide.title}" with ${slide.bullets.length} points${slide.notes ? " and speaker notes" : ""}` });
-    await this.wait(650, token);
+    await this.wait(quick ? 150 : 650, token);
     setStep("analyse", { state: "done" });
 
     // 2. Retrieve supporting passages from the textbook
     setStep("retrieve", { state: "active", detail: "Searching the textbook index" });
-    const prevTitle = this.slides[i - 1]?.title ?? "";
-    const retrieved = retriever.search(`${slide.title} ${slide.title} ${slide.bullets.join(" ")} ${slide.notes} ${prevTitle}`, 4);
-    await this.wait(700, token);
+    const retrieved = this.retrieveFor(i);
+    await this.wait(quick ? 150 : 700, token);
     const pages = Array.from(new Set(retrieved.map((r) => r.page)));
     this.set({ retrieved: retrieved.map((r) => ({ page: r.page, heading: r.heading, score: r.score })) });
     setStep("retrieve", { state: "done", detail: retrieved.length ? `${retrieved.length} passages from page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}` : "No matching passages; slide content only" });
@@ -852,16 +963,18 @@ export class LessonOrchestrator {
       setStep("generate", { state: "done", detail: "Reusing the explanation generated earlier" });
       await this.wait(400, token);
     } else {
-      setStep("generate", { state: "active", detail: "Streaming" });
+      setStep("generate", { state: "active", detail: ready ? (ready.done ? "Prepared while the previous slide was playing" : "Finishing the explanation started during the previous slide") : "Streaming" });
       ex = { slide: i, segments: [], streamedChars: 0, complete: false, generatedAt: Date.now() };
       this.set({ explanations: { ...this.state.explanations, [i]: ex } });
-      this.genAbort = new AbortController();
+      this.genAbort = ready ? ready.abort : new AbortController();
       const segs: Segment[] = [];
       try {
-        const stream = this.model.explainSlide(
-          { slide, slides: this.slides, retrieved, retriever, textbookName: this.textbookTitle(), language: this.state.settings.language, difficulty: this.state.settings.difficulty, used: this.used },
-          this.genAbort.signal,
-        );
+        const stream = ready
+          ? this.drainPrefetch(ready)
+          : this.model.explainSlide(
+              { slide, slides: this.slides, retrieved, retriever, textbookName: this.textbookTitle(), language: this.state.settings.language, difficulty: this.state.settings.difficulty, used: this.used },
+              this.genAbort.signal,
+            );
         for await (const ev of stream) {
           if (token !== this.runId) throw new Cancelled();
           this.applyEvent(ev, i, segs);
@@ -872,12 +985,13 @@ export class LessonOrchestrator {
       }
       ex = { ...this.state.explanations[i], complete: true };
       this.set({ explanations: { ...this.state.explanations, [i]: ex } });
-      setStep("generate", { state: "done", detail: `${ex.segments.length} teaching segments` });
+      setStep("generate", { state: "done", detail: `${ex.segments.length} teaching segments${ready ? ", prepared in advance" : ""}` });
     }
-    await this.wait(250, token);
+    await this.wait(quick ? 100 : 250, token);
 
-    // 4. Narrate
+    // 4. Narrate, and meanwhile prepare the next slide.
     this.set({ phase: "narrate" });
+    this.startPrefetch(i + 1);
     this.set({ activity: this.activityForPhase() });
     const narrated = ex.segments.filter((s) => s.kind !== "further");
     const r = await this.speak(narrated, "lesson");
