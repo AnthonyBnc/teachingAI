@@ -21,6 +21,8 @@ GEMINI_API_KEY=your-key-here
 # optional
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_THINKING_LEVEL=LOW
+# used when the main model is overloaded or slow (any other model your key can use)
+GEMINI_FALLBACK_MODEL=
 GEMINI_ANSWER_THINKING_LEVEL=MINIMAL
 ```
 
@@ -82,6 +84,7 @@ The orchestrator owns all state and exposes `subscribe` / `getState`; the UI rea
    Answers to student questions are read aloud while they are still streaming: the narrator speaks each sentence as soon as it is complete, so the instructor usually starts talking within a second or two of Gemini's first words instead of waiting for the whole answer. Answers use minimal thinking and are asked to lead with the direct answer.
    While a slide is being narrated, the next slide's explanation is generated in the background, so the next slide usually starts almost immediately. Changing the language, difficulty or AI engine discards it and starts again with the new settings. (The simulated instructor doesn't prefetch; its visible preparation steps are part of the demo.)
 5. Sources are validated: a `page N` citation is kept only if page N was among the passages sent; slide numbers must exist.
+   When Google reports the model is overloaded (503 "high demand"), the server retries once, then tries `GEMINI_FALLBACK_MODEL` if you set one. Requests that don't start answering within 10 s (answers) or 20 s (slides), or stop sending text mid-reply, are abandoned rather than stalling the lesson.
 6. If the call fails before any output (bad key, quota, network), `FallbackTeachingModel` uses the simulated instructor for that response and the feed explains why. A rejected key or unknown model switches the session to simulated mode until you re-select Gemini.
 
 To change the teaching style, edit `src/lib/ai/prompts.ts`. To use a different LLM provider, change the route; the browser side only depends on the streamed segment format.

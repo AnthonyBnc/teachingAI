@@ -11,6 +11,32 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+/** Optional second model, tried when the main one is overloaded, failing or too slow. */
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || "";
+
+/**
+ * A live lesson can't wait minutes for a reply. If Gemini hasn't started answering in time, or
+ * stops sending text mid-reply, the request is abandoned (the browser then falls back).
+ */
+const seconds = (name: string, def: number) => {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v * 1000 : def;
+};
+const FIRST_TEXT_MS: Record<AiRequest["task"], number> = {
+  answer: seconds("GEMINI_ANSWER_TIMEOUT_SECONDS", 10_000),
+  explain: seconds("GEMINI_TIMEOUT_SECONDS", 20_000),
+  further: seconds("GEMINI_TIMEOUT_SECONDS", 20_000),
+};
+const STALL_MS = 15_000; // longest gap allowed between chunks once text is flowing
+const TOTAL_MS: Record<AiRequest["task"], number> = { answer: 45_000, explain: 90_000, further: 60_000 };
+
+class GeminiTimeout extends Error {
+  status = 504;
+  constructor(message: string) {
+    super(message);
+    this.name = "GeminiTimeout";
+  }
+}
 const MAX_BODY = 200_000; // bytes
 
 /**
@@ -18,7 +44,7 @@ const MAX_BODY = 200_000; // bytes
  * start speaking quickly; slide explanations use LOW.
  * GEMINI_ANSWER_THINKING_LEVEL / GEMINI_THINKING_LEVEL override these (OFF sends no setting).
  */
-function thinkingLevels(task: AiRequest["task"]): (ThinkingLevel | null)[] {
+function thinkingLevels(task: AiRequest["task"], model: string): (ThinkingLevel | null)[] {
   const fallback = task === "answer" ? "MINIMAL" : "LOW";
   const env = task === "answer" ? (process.env.GEMINI_ANSWER_THINKING_LEVEL ?? process.env.GEMINI_THINKING_LEVEL) : process.env.GEMINI_THINKING_LEVEL;
   const level = (env?.trim() || fallback).toUpperCase();
@@ -27,11 +53,11 @@ function thinkingLevels(task: AiRequest["task"]): (ThinkingLevel | null)[] {
   if (!value) return [null];
   // If the model rejects a level, step down to the next lowest it may accept, then to no setting.
   const order = ["MINIMAL", "LOW"].includes(level) ? [value, ThinkingLevel.LOW] : [value];
-  return [...new Set(order), null].filter((l) => l === null || !rejectedLevels.has(l));
+  return [...new Set(order), null].filter((l) => l === null || !rejectedLevels.has(`${model}:${l}`));
 }
 
-/** Thinking levels this model has rejected, remembered so later requests don't pay for a retry. */
-const rejectedLevels = new Set<ThinkingLevel>();
+/** Thinking levels a model has rejected, remembered so later requests don't pay for a retry. */
+const rejectedLevels = new Set<string>();
 
 let client: GoogleGenAI | null = null;
 function gemini(): GoogleGenAI | null {
@@ -61,14 +87,16 @@ function isValid(req: unknown): req is AiRequest {
 }
 
 /** Turns SDK errors into short messages that never include the key or the request. */
-function describe(e: unknown): { status: number; message: string } {
+function describe(e: unknown, model = MODEL): { status: number; message: string } {
   const err = e as { status?: number; message?: string };
   const status = typeof err.status === "number" ? err.status : 502;
   const raw = String(err.message ?? e);
   if (status === 400 && /api key/i.test(raw)) return { status: 401, message: "The Gemini API key was rejected. Check GEMINI_API_KEY." };
   if (status === 401 || status === 403) return { status, message: "The Gemini API key was rejected or lacks access to this model." };
-  if (status === 404) return { status, message: `Gemini model "${MODEL}" was not found. Set GEMINI_MODEL to a model your key can use.` };
+  if (e instanceof GeminiTimeout) return { status, message: e.message };
+  if (status === 404) return { status, message: `Gemini model "${model}" was not found. Set GEMINI_MODEL to a model your key can use.` };
   if (status === 429) return { status, message: "Gemini rate limit or quota reached. Try again shortly." };
+  if (status === 503) return { status, message: "Gemini is overloaded right now (high demand at Google). Try again shortly." };
   const reason = geminiReason(raw, e);
   const code = typeof err.status === "number" ? `Gemini error ${err.status}` : "Gemini request failed";
   return { status: status >= 400 ? status : 502, message: reason ? `${code}: ${reason}` : `${code}.` };
@@ -109,8 +137,68 @@ function geminiReason(raw: string, e: unknown): string {
 
 /** Temporary server-side problems at Google (overloaded, internal error, timeout). */
 function isTransient(e: unknown): boolean {
+  if (e instanceof GeminiTimeout) return false; // waiting again would only double the delay
   const st = (e as { status?: number }).status;
   return st === 500 || st === 502 || st === 503 || st === 504;
+}
+
+/** Worth switching to the fallback model: overloaded, failing, too slow, or unknown model. */
+function tryOtherModel(e: unknown): boolean {
+  const st = (e as { status?: number }).status;
+  return e instanceof GeminiTimeout || st === 404 || st === 429 || (typeof st === "number" && st >= 500);
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
+  });
+
+type Chunk = { text?: string };
+interface Opened {
+  model: string;
+  iterator: AsyncIterator<Chunk>;
+  first: IteratorResult<Chunk>;
+  /** Aborts this attempt (used by the stall and total timers). */
+  abort: AbortController;
+}
+
+/**
+ * Starts one Gemini request and waits for its first chunk, so errors (and slow starts) surface
+ * before anything is sent to the browser.
+ */
+async function openStream(ai: GoogleGenAI, model: string, req: AiRequest, base: GenerateContentConfig, clientSignal: AbortSignal): Promise<Opened> {
+  const levels = thinkingLevels(req.task, model);
+  for (let i = 0; ; i++) {
+    const level = levels[i];
+    const abort = new AbortController();
+    let timeout: string | null = null;
+    const onClient = () => abort.abort();
+    clientSignal.addEventListener("abort", onClient, { once: true });
+    const timer = setTimeout(() => {
+      timeout = `Gemini (${model}) didn't start answering within ${Math.round(FIRST_TEXT_MS[req.task] / 1000)} s; it may be overloaded.`;
+      abort.abort();
+    }, FIRST_TEXT_MS[req.task]);
+    const config: GenerateContentConfig = { ...base, abortSignal: abort.signal };
+    if (level) config.thinkingConfig = { thinkingLevel: level };
+    try {
+      const stream = await ai.models.generateContentStream({ model, contents: buildPrompt(req), config });
+      const iterator = stream[Symbol.asyncIterator]();
+      const first = await iterator.next();
+      clearTimeout(timer);
+      return { model, iterator, first, abort };
+    } catch (e) {
+      clearTimeout(timer);
+      clientSignal.removeEventListener("abort", onClient);
+      if (timeout) throw new GeminiTimeout(timeout);
+      // Some models don't accept every thinking level: remember it and try the next one.
+      const err = e as { status?: number; message?: string };
+      if (!level || i === levels.length - 1 || err.status !== 400 || !/think/i.test(String(err.message))) throw e;
+      rejectedLevels.add(`${model}:${level}`);
+      const next = levels[i + 1];
+      console.info(`[api/ai] ${model} doesn't accept thinking level ${level}; using ${next ?? "the model's default"} from now on. (${String(err.message).slice(0, 200)})`);
+    }
+  }
 }
 
 export async function POST(request: Request) {
@@ -127,77 +215,84 @@ export async function POST(request: Request) {
   }
   if (!isValid(req)) return Response.json({ error: "Invalid request." }, { status: 400 });
 
-  const config: GenerateContentConfig = {
+  const base: GenerateContentConfig = {
     systemInstruction: SYSTEM_PROMPT,
     temperature: 0.6,
     // Answers are short; a lower cap also stops a runaway reply from holding up the lesson.
     maxOutputTokens: req.task === "answer" ? 1024 : 2048,
-    abortSignal: request.signal,
-  };
-  const levels = thinkingLevels(req.task);
-  const contents = buildPrompt(req);
-
-  const open = async () => {
-    const stream = await ai.models.generateContentStream({ model: MODEL, contents, config });
-    const it = stream[Symbol.asyncIterator]();
-    const head = await it.next(); // surface auth / model errors as a proper HTTP status
-    return { it, head };
   };
 
-  let iterator: AsyncIterator<{ text?: string }>;
-  let first: IteratorResult<{ text?: string }>;
-  try {
-    for (let i = 0; ; i++) {
-      const level = levels[i];
-      if (level) config.thinkingConfig = { thinkingLevel: level };
-      else delete config.thinkingConfig;
-      try {
-        try {
-          ({ it: iterator, head: first } = await open());
-        } catch (e) {
-          if (!isTransient(e) || request.signal.aborted) throw e;
-          // Gemini is briefly overloaded or had an internal error: one quick retry.
-          console.info(`[api/ai] ${MODEL} returned ${(e as { status?: number }).status}; retrying once`);
-          await new Promise((r) => setTimeout(r, 700));
-          ({ it: iterator, head: first } = await open());
-        }
-        break;
-      } catch (e) {
-        // Some models don't accept every thinking level: remember it and try the next one.
-        const err = e as { status?: number; message?: string };
-        if (!level || i === levels.length - 1 || err.status !== 400 || !/think/i.test(String(err.message))) throw e;
-        rejectedLevels.add(level);
-        const next = levels[i + 1];
-        console.info(`[api/ai] ${MODEL} doesn't accept thinking level ${level}; using ${next ?? "the model's default"} from now on. (${String(err.message).slice(0, 200)})`);
-      }
+  // Main model (with one quick retry if Google reports a temporary problem), then the optional
+  // fallback model.
+  const plan = [MODEL, MODEL, ...(FALLBACK_MODEL && FALLBACK_MODEL !== MODEL ? [FALLBACK_MODEL] : [])];
+  let opened: Opened | null = null;
+  let lastError: unknown = null;
+  let lastModel = MODEL;
+  for (let i = 0; i < plan.length && !request.signal.aborted; i++) {
+    const model = plan[i];
+    const retrySame = i > 0 && model === plan[i - 1];
+    if (retrySame && !isTransient(lastError)) continue;
+    if (i > 0 && !retrySame && !tryOtherModel(lastError)) break;
+    if (retrySame) await sleep(1200, request.signal);
+    try {
+      opened = await openStream(ai, model, req, base, request.signal);
+      break;
+    } catch (e) {
+      lastError = e;
+      lastModel = model;
+      const st = (e as { status?: number }).status;
+      const other = plan.find((m, j) => j > i && m !== model);
+      const note = plan[i + 1] === model && isTransient(e) ? "retrying once" : other && tryOtherModel(e) ? `trying ${other}` : "giving up";
+      console.warn(`[api/ai] ${model}: ${describe(e, model).message} (${st ?? "no status"}); ${note}`);
     }
-  } catch (e) {
-    if (request.signal.aborted) return new Response(null, { status: 499 });
-    const { status, message } = describe(e);
-    console.error("[api/ai]", status, (e as Error)?.message);
+  }
+  if (request.signal.aborted) return new Response(null, { status: 499 });
+  if (!opened) {
+    const { status, message } = describe(lastError, lastModel);
     return Response.json({ error: message }, { status });
   }
+  if (opened.model !== MODEL) console.info(`[api/ai] answered by fallback model ${opened.model}`);
 
+  const { iterator, first, abort } = opened;
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let reason: string | null = null;
+      let stall: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        clearTimeout(stall);
+        stall = setTimeout(() => {
+          reason = "Gemini stopped sending text mid-reply.";
+          abort.abort();
+        }, STALL_MS);
+      };
+      const total = setTimeout(() => {
+        reason = "Gemini took too long to finish this reply.";
+        abort.abort();
+      }, TOTAL_MS[req.task]);
       try {
         if (!first.done && first.value.text) controller.enqueue(encoder.encode(first.value.text));
         if (!first.done) {
+          arm();
           for (let r = await iterator.next(); !r.done; r = await iterator.next()) {
+            arm();
             if (r.value.text) controller.enqueue(encoder.encode(r.value.text));
           }
         }
       } catch (e) {
         if (!request.signal.aborted) {
-          console.error("[api/ai] stream", (e as Error)?.message);
-          controller.enqueue(encoder.encode(`\n@@ error | ${describe(e).message}\n`));
+          const message = reason ?? describe(e, opened.model).message;
+          console.warn("[api/ai] stream ended early:", message);
+          controller.enqueue(encoder.encode(`\n@@ error | ${message}\n`));
         }
       } finally {
+        clearTimeout(stall);
+        clearTimeout(total);
         controller.close();
       }
     },
     cancel() {
+      abort.abort();
       void iterator.return?.();
     },
   });
