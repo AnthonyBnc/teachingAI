@@ -20,6 +20,8 @@ import type {
 import { uid } from "@/lib/utils";
 import { KeywordRetriever, type Retriever } from "@/lib/rag/retriever";
 import { looksLikeQuestion, SimulatedTeachingModel, type ModelEvent, type TeachingModel } from "@/lib/ai/model";
+import { FallbackTeachingModel, GeminiTeachingModel } from "@/lib/ai/gemini";
+import type { AiStatus } from "@/lib/ai/protocol";
 import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
@@ -43,6 +45,8 @@ export interface NarrationView {
   texts: string[];
   segmentIds: string[];
 }
+
+export type AiEngine = "gemini" | "simulated";
 
 export type Phase = "none" | "prepare" | "narrate" | "wait" | "decide" | "complete";
 
@@ -70,7 +74,14 @@ export interface LessonState {
   openCheck: { slide: number; text: string; reference?: { sentence: string; page: number; heading: string } } | null;
   completedSlides: number[];
   startedAt: number | null;
-  model: { label: string; simulated: boolean };
+  model: {
+    label: string;
+    simulated: boolean;
+    engine: AiEngine;
+    /** Whether the server has a Gemini key configured, and which model it uses. */
+    gemini: { configured: boolean; model: string } | null;
+    lastError: string | null;
+  };
   textbookPage: number;
   /** Passage to call out when the textbook is opened from a citation. */
   textbookSnippet: string | null;
@@ -118,7 +129,7 @@ function initialState(): LessonState {
     openCheck: null,
     completedSlides: [],
     startedAt: null,
-    model: { label: "", simulated: true },
+    model: { label: "", simulated: true, engine: "simulated", gemini: null, lastError: null },
     textbookPage: 1,
     textbookSnippet: null,
     centerTab: "slides",
@@ -132,7 +143,9 @@ const sleepRaw = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export class LessonOrchestrator {
   private state: LessonState = initialState();
   private listeners = new Set<() => void>();
-  private model: TeachingModel = new SimulatedTeachingModel();
+  private simulatedModel: TeachingModel = new SimulatedTeachingModel();
+  private geminiModel: TeachingModel | null = null;
+  private model: TeachingModel = this.simulatedModel;
   private retriever: Retriever | null = null;
   private narrator = new Narrator(new SimulatedSpeechBackend());
   private browserVoices: SpeechSynthesisVoice[] = [];
@@ -155,7 +168,7 @@ export class LessonOrchestrator {
   private ticker: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
-    this.state.model = { label: this.model.label, simulated: this.model.simulated };
+    this.state.model = { ...this.state.model, label: this.model.label, simulated: this.model.simulated };
     this.narrator.subscribe((p) => this.onNarration(p));
   }
 
@@ -192,6 +205,7 @@ export class LessonOrchestrator {
     this.ticker = setInterval(() => this.tick(), 250);
     this.set({ listening: { ...this.state.listening, supported: speechRecognitionSupported() } });
     void this.loadSampleMaterials();
+    void this.detectAi();
     const voices = await loadVoices();
     this.browserVoices = voices;
     if (voices.length) {
@@ -203,6 +217,61 @@ export class LessonOrchestrator {
     } else {
       this.set({ voices: [], engine: "simulated", settings: { ...this.state.settings, voiceURI: SIMULATED_VOICE } });
     }
+  }
+
+  // ---------------------------------------------------------------- AI engine
+  /** Asks the server whether a Gemini key is configured and switches to Gemini if so. */
+  private async detectAi() {
+    let status: AiStatus | null = null;
+    try {
+      const res = await fetch("/api/ai", { cache: "no-store" });
+      if (res.ok) status = (await res.json()) as AiStatus;
+    } catch {
+      status = null;
+    }
+    const gemini = status ? { configured: status.configured, model: status.model } : { configured: false, model: "" };
+    if (gemini.configured) {
+      this.geminiModel = new FallbackTeachingModel(new GeminiTeachingModel(gemini.model), this.simulatedModel, (reason, midStream) => this.onAiFailure(reason, midStream));
+    }
+    this.set({ model: { ...this.state.model, gemini } });
+    this.setAiEngine(gemini.configured ? "gemini" : "simulated", false);
+  }
+
+  setAiEngine(engine: AiEngine, log = true) {
+    if (engine === "gemini" && !this.geminiModel) return;
+    this.model = engine === "gemini" ? this.geminiModel! : this.simulatedModel;
+    this.set({ model: { ...this.state.model, engine, label: this.model.label, simulated: this.model.simulated, lastError: null } });
+    if (log) {
+      this.pushFeed({
+        kind: "system",
+        slide: this.state.slideIndex,
+        text: engine === "gemini" ? `Coordinator switched the instructor to ${this.model.label}. Applies from the next response.` : "Coordinator switched to the simulated instructor (no LLM). Applies from the next response.",
+      });
+    }
+  }
+
+  private onAiFailure(reason: string, midStream: boolean) {
+    // A configuration problem won't fix itself: stop calling Gemini for this session.
+    if (/rejected|not found|not set|lacks access/i.test(reason) && this.state.model.engine === "gemini") {
+      this.setAiEngine("simulated", false);
+      this.set({ model: { ...this.state.model, lastError: reason } });
+      this.pushFeed({
+        kind: "system",
+        slide: this.state.slideIndex,
+        author: "decision",
+        text: `Gemini can't be used (${reason}). The simulated instructor handled this response and will continue the lesson. Fix the server configuration and reload, or re-select Gemini in the header to retry.`,
+      });
+      return;
+    }
+    this.set({ model: { ...this.state.model, lastError: reason } });
+    this.pushFeed({
+      kind: "system",
+      slide: this.state.slideIndex,
+      author: "decision",
+      text: midStream
+        ? `Gemini stopped mid-response (${reason}). That response may be incomplete.`
+        : `Gemini is unavailable (${reason}), so the simulated instructor handled this response.`,
+    });
   }
 
   dispose() {
@@ -462,7 +531,9 @@ export class LessonOrchestrator {
     const segments: Segment[] = [];
     try {
       const retrieved = this.retriever.search([slide.title, ...slide.bullets].join(" "), 4);
-      for await (const ev of this.model.explainFurther({ slide, retrieved, retriever: this.retriever, language: this.state.settings.language, used: this.used }, ctrl.signal)) {
+      const alreadySaid = (this.state.explanations[slideIdx]?.segments ?? []).map((sg) => sg.text).join(" ");
+      const furtherCtx = { slide, slides: this.slides, difficulty: this.state.settings.difficulty, alreadySaid, retrieved, retriever: this.retriever, language: this.state.settings.language, used: this.used };
+      for await (const ev of this.model.explainFurther(furtherCtx, ctrl.signal)) {
         if (startRun !== this.runId) throw new Cancelled();
         this.applyEvent(ev, slideIdx, segments);
       }
@@ -523,7 +594,11 @@ export class LessonOrchestrator {
     this.pushFeed({
       kind: "system",
       slide: this.state.slideIndex,
-      text: `Teaching language set to ${LANGUAGE_LABELS[language].label}. Applies from the next explanation. In simulated mode only the instructor's own phrasing is translated; slide and textbook text stay in their original language.${!v && this.state.engine === "browser" ? " No matching browser voice was found, so the current voice is kept." : ""}`,
+      text: `Teaching language set to ${LANGUAGE_LABELS[language].label}. Applies from the next explanation.${
+        this.model.simulated
+          ? " In simulated mode only the instructor's own phrasing is translated; slide and textbook text stay in their original language."
+          : ` ${this.model.label} teaches fully in ${LANGUAGE_LABELS[language].label}.`
+      }${!v && this.state.engine === "browser" ? " No matching browser voice was found, so the current voice is kept." : ""}`,
     });
   }
 
@@ -874,7 +949,9 @@ export class LessonOrchestrator {
           language: this.state.settings.language,
           previousQuestion: this.lastQuestion,
           recentlyQuoted: new Set(this.quoted),
-          openCheck: isQuestion ? undefined : (openCheck ?? undefined),
+          history: this.recentExchanges(),
+          // The simulated model needs to be told it is a check answer; an LLM decides for itself.
+          openCheck: this.model.simulated ? (isQuestion ? undefined : (openCheck ?? undefined)) : (openCheck ?? undefined),
           offerResume: lessonActive,
         },
         this.answerAbort.signal,
@@ -898,15 +975,21 @@ export class LessonOrchestrator {
       this.set({ answering: false });
       return;
     }
+    if (!segments.some((sg) => sg.text.trim())) {
+      const sorry: Segment = { id: uid("seg"), kind: "concept", text: "Sorry, I couldn't put an answer together just now. Could you ask that again?", sources: [] };
+      segments.splice(0, segments.length, sorry);
+      this.patchFeed(feedId, { text: sorry.text, sources: [] });
+    }
     this.patchFeed(feedId, { streaming: false });
-    if (isQuestion) this.lastQuestion = question;
+    const wasCheckAnswer = verdict !== null || (this.model.simulated && !isQuestion);
+    if (!wasCheckAnswer) this.lastQuestion = question;
     for (const sg of segments) for (const src of sg.sources) if (src.kind === "textbook") this.quoted.push(src.snippet);
     this.quoted = this.quoted.slice(-12);
     if (verdict === "miss" || verdict === "partial") this.needsRecap.add(slideIdx);
-    if (!isQuestion) this.set({ openCheck: null });
+    if (wasCheckAnswer) this.set({ openCheck: null });
 
     // 4. Read the answer aloud.
-    this.set({ activity: isQuestion ? "Answering the student's question" : "Giving feedback on the student's answer" });
+    this.set({ activity: wasCheckAnswer ? "Giving feedback on the student's answer" : "Answering the student's question" });
     const r = await this.speak(segments, "answer");
     if (r === "cancelled" || startRun !== this.runId) {
       this.set({ answering: false });
@@ -916,6 +999,18 @@ export class LessonOrchestrator {
     // 5. Offer to resume the lesson.
     const stillActive = this.state.running || this.narrator.activeState === "suspended";
     this.set({ answering: false, resumeCountdown: stillActive ? 10 : null, activity: stillActive ? "Waiting for follow-up questions before resuming" : "Ready for more questions" });
+  }
+
+  /** The last few student question / instructor answer pairs from the feed, oldest first. */
+  private recentExchanges(limit = 3): { question: string; answer: string }[] {
+    const out: { question: string; answer: string }[] = [];
+    const feed = this.state.feed;
+    for (let i = 0; i < feed.length; i++) {
+      if (feed[i].kind !== "student") continue;
+      const ans = feed.slice(i + 1).find((f) => f.kind === "answer" || f.kind === "student");
+      if (ans?.kind === "answer" && !ans.streaming && ans.text) out.push({ question: feed[i].text, answer: ans.text });
+    }
+    return out.slice(-limit);
   }
 
   // ---------------------------------------------------------------- guided demo

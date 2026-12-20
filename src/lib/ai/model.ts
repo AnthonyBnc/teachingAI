@@ -37,12 +37,18 @@ export interface QuestionContext {
   previousQuestion?: string;
   /** Textbook sentences already quoted in recent answers; avoided so follow-ups get new information. */
   recentlyQuoted?: Set<string>;
+  /** Recent student questions and instructor answers, oldest first (used by LLM models). */
+  history?: { question: string; answer: string }[];
   openCheck?: { text: string; reference?: { sentence: string; page: number; heading: string } };
   offerResume: boolean;
 }
 
 export interface FurtherContext {
   slide: Slide;
+  slides?: Slide[];
+  difficulty?: Difficulty;
+  /** What the instructor has already said about this slide (used by LLM models). */
+  alreadySaid?: string;
   retrieved: RetrievedPassage[];
   retriever: Retriever;
   language: Language;
