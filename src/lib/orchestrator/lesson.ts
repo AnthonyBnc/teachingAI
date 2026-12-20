@@ -599,7 +599,7 @@ export class LessonOrchestrator {
       const furtherCtx = { slide, slides: this.slides, difficulty: this.state.settings.difficulty, alreadySaid, retrieved, retriever: this.retriever, language: this.state.settings.language, used: this.used };
       for await (const ev of this.model.explainFurther(furtherCtx, ctrl.signal)) {
         if (startRun !== this.runId) throw new Cancelled();
-        this.applyEvent(ev, slideIdx, segments);
+        this.applyEvent(ev, slideIdx, segments, false);
       }
     } catch {
       this.sideBusy--;
@@ -940,9 +940,9 @@ export class LessonOrchestrator {
     this.set({ activity: this.activityForPhase() });
 
     // An explanation prepared in the background while the previous slide played skips the
-    // visible preparation pauses.
-    const ready = this.state.explanations[i]?.complete ? null : this.adoptPrefetch(i);
-    const quick = !!ready;
+    // visible preparation pauses. It is only taken over after them, right before generation, so a
+    // stop during the pauses leaves it in place (or lets dropPrefetch abort it).
+    const quick = !this.state.explanations[i]?.complete && this.prefetch?.slide === i && this.prefetch.key === this.genKey();
 
     // 1. Analyse the slide
     setStep("analyse", { state: "active", detail: `"${slide.title}" with ${slide.bullets.length} points${slide.notes ? " and speaker notes" : ""}` });
@@ -959,12 +959,13 @@ export class LessonOrchestrator {
 
     // 3. Generate (or reuse) the explanation
     let ex = this.state.explanations[i];
+    const ready = ex?.complete ? null : this.adoptPrefetch(i);
     if (ex?.complete) {
       setStep("generate", { state: "done", detail: "Reusing the explanation generated earlier" });
       await this.wait(400, token);
     } else {
       setStep("generate", { state: "active", detail: ready ? (ready.done ? "Prepared while the previous slide was playing" : "Finishing the explanation started during the previous slide") : "Streaming" });
-      ex = { slide: i, segments: [], streamedChars: 0, complete: false, generatedAt: Date.now() };
+      ex = { slide: i, segments: [], streamedChars: 0, complete: false, generatedAt: Date.now(), by: { label: this.model.label, simulated: this.model.simulated } };
       this.set({ explanations: { ...this.state.explanations, [i]: ex } });
       this.genAbort = ready ? ready.abort : new AbortController();
       const segs: Segment[] = [];
@@ -1049,7 +1050,7 @@ export class LessonOrchestrator {
   }
 
   /** Applies a streamed model event to the slide's explanation. */
-  private applyEvent(ev: ModelEvent, slideIdx: number, segs: Segment[]) {
+  private applyEvent(ev: ModelEvent, slideIdx: number, segs: Segment[], main = true) {
     const ex = this.state.explanations[slideIdx] ?? { slide: slideIdx, segments: [], streamedChars: 0, complete: true, generatedAt: Date.now() };
     if (ev.type === "segment") {
       segs.push({ ...ev.segment });
@@ -1065,6 +1066,9 @@ export class LessonOrchestrator {
       });
     } else if (ev.type === "check") {
       this.set({ explanations: { ...this.state.explanations, [slideIdx]: { ...ex, checkQuestion: { text: ev.text, reference: ev.reference } } } });
+    } else if (ev.type === "engine" && main && !segs.some((sg) => sg.text.trim())) {
+      // Only a fallback for the whole explanation changes its author (not one for Explain Further).
+      this.set({ explanations: { ...this.state.explanations, [slideIdx]: { ...ex, by: { label: ev.label, simulated: ev.simulated } } } });
     }
   }
 

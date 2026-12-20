@@ -44,17 +44,24 @@ export class GeminiTeachingModel implements TeachingModel {
     const parser = new SegmentStreamParser(req.passages, slideCount);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
+    let spoke = false;
+    const track = (events: ModelEvent[]) => {
+      for (const ev of events) if (ev.type === "delta" && ev.text.trim()) spoke = true;
+      return events;
+    };
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        yield* parser.push(decoder.decode(value, { stream: true }));
+        yield* track(parser.push(decoder.decode(value, { stream: true })));
       }
-      yield* parser.push(decoder.decode());
-      yield* parser.end();
+      yield* track(parser.push(decoder.decode()));
+      yield* track(parser.end());
     } finally {
       reader.releaseLock();
     }
+    // An empty reply (e.g. blocked or cut off) must not count as an answer: let the fallback take over.
+    if (!spoke) throw new Error("Gemini returned an empty reply");
   }
 
   async *explainSlide(ctx: SlideContext, signal: AbortSignal): AsyncGenerator<ModelEvent> {
@@ -133,17 +140,22 @@ export class FallbackTeachingModel implements TeachingModel {
   }
 
   private async *guard(first: AsyncGenerator<ModelEvent>, second: () => AsyncGenerator<ModelEvent>, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+    // A response counts as started once real text has been produced; headers alone don't count,
+    // so an empty reply still falls back.
     let started = false;
     try {
       for await (const ev of first) {
-        started = true;
+        if (ev.type === "delta" && ev.text.trim()) started = true;
         yield ev;
       }
     } catch (e) {
       if (signal.aborted || (e as Error).name === "AbortError") throw e;
       const reason = (e as Error).message || "unknown error";
       this.onFallback(reason, started);
-      if (!started) yield* second();
+      if (!started) {
+        yield { type: "engine", label: this.secondary.label, simulated: this.secondary.simulated };
+        yield* second();
+      }
     }
   }
 

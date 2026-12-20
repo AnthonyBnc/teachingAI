@@ -191,7 +191,7 @@ function ExplanationPanel() {
             <div className="text-[13px] font-semibold text-slate-100">AI explanation · Slide {s.slideIndex + 1}</div>
             <div className="text-[10.5px] text-slate-500">
               {ex?.complete
-                ? `Composed from slide ${s.slideIndex + 1}${pages.length ? ` + textbook p. ${pages.join(", ")}` : ""} · ${s.model.simulated ? "simulated instructor" : s.model.label}`
+                ? `Composed from slide ${s.slideIndex + 1}${pages.length ? ` + textbook p. ${pages.join(", ")}` : ""} · ${(ex.by ?? s.model).simulated ? "simulated instructor" : (ex.by ?? s.model).label}`
                 : preparing
                   ? "Working…"
                   : "Not yet taught"}

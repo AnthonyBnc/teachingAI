@@ -3,8 +3,9 @@ import { GET, POST } from "@/app/api/ai/route";
 
 // The route is exercised with a fake Gemini API behind a mocked fetch, so no key or network is used.
 
-type Handler = (call: { model: string; thinking: string; signal?: AbortSignal }) => Response | Promise<Response>;
-let calls: { model: string; thinking: string }[] = [];
+type Call = { model: string; thinking: string; maxTokens?: number };
+type Handler = (call: Call & { signal?: AbortSignal }) => Response | Promise<Response>;
+let calls: Call[] = [];
 const realFetch = globalThis.fetch;
 
 function fakeGemini(handler: Handler) {
@@ -14,7 +15,7 @@ function fakeGemini(handler: Handler) {
     if (!u.includes("generativelanguage.googleapis.com")) return realFetch(url, init);
     const body = JSON.parse(String(init?.body ?? "{}"));
     const call = { model: u.match(/models\/([^:]+)/)?.[1] ?? "?", thinking: body.generationConfig?.thinkingConfig?.thinkingLevel ?? "none" };
-    calls.push(call);
+    calls.push({ ...call, maxTokens: body.generationConfig?.maxOutputTokens });
     return handler({ ...call, signal: init?.signal ?? undefined });
   }) as typeof fetch;
 }
@@ -72,7 +73,7 @@ test("streams Gemini's text back", async () => {
   const res = await post();
   expect(res.status).toBe(200);
   expect(await res.text()).toBe("@@ concept | sources: none\nPlants make sugar from light.");
-  expect(calls).toEqual([{ model: "model-ok", thinking: "MINIMAL" }]); // answers use minimal thinking
+  expect(calls).toEqual([{ model: "model-ok", thinking: "MINIMAL", maxTokens: 1024 }]); // answers use minimal thinking
 });
 
 test("a rejected thinking level steps down once and is remembered", async () => {
@@ -83,6 +84,24 @@ test("a rejected thinking level steps down once and is remembered", async () => 
   calls = [];
   await (await post()).text();
   expect(calls.map((c) => c.thinking)).toEqual(["LOW"]); // no retry on later requests
+});
+
+test("without a thinking level, the reply gets room for the model's own thinking", async () => {
+  setEnv({ GEMINI_MODEL: "model-nothink", GEMINI_THINKING_LEVEL: "OFF" });
+  fakeGemini(() => ok("Fine."));
+  await (await post()).text();
+  expect(calls[0].thinking).toBe("none");
+  expect(calls[0].maxTokens).toBeGreaterThanOrEqual(8192);
+});
+
+test("refuses requests sent by other websites", async () => {
+  setEnv({ GEMINI_MODEL: "model-xsite" });
+  fakeGemini(() => ok("Should not be called."));
+  const res = await POST(new Request("http://test/api/ai", { method: "POST", body: JSON.stringify(answerBody), headers: { "sec-fetch-site": "cross-site" } }));
+  expect(res.status).toBe(403);
+  expect(calls).toHaveLength(0);
+  const same = await POST(new Request("http://test/api/ai", { method: "POST", body: JSON.stringify(answerBody), headers: { "sec-fetch-site": "same-origin" } }));
+  expect(same.status).toBe(200);
 });
 
 test("an overloaded model is retried once, then reported clearly", async () => {

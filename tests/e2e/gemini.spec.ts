@@ -102,6 +102,22 @@ test("falls back to the simulated instructor when Gemini fails, and says so", as
   expect(s.model.engine).toBe("gemini"); // a temporary failure doesn't switch engines
 });
 
+test("an empty Gemini reply falls back to the simulated instructor, labelled as such", async ({ page }) => {
+  await stubGemini(page, { emptyFor: ["explain"] });
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.narration.tag === "lesson"`);
+  const s = await state(page);
+  const ex = s.explanations[3];
+  expect(ex.segments.some((x) => x.text.trim().length > 20)).toBe(true); // the slide is still taught
+  expect(ex.by).toEqual({ label: expect.stringMatching(/Simulated/), simulated: true });
+  expect(s.feed.some((f) => f.kind === "system" && /empty reply/.test(f.text))).toBe(true);
+  await until(page, `s.explanations[3].complete`);
+  await expect(page.getByText(/Composed from slide 4.*simulated instructor/)).toBeVisible();
+});
+
 test("the coordinator can switch between Gemini and the simulated instructor", async ({ page }) => {
   await stubGemini(page);
   await openApp(page);

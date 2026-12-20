@@ -62,6 +62,8 @@ export interface Explanation {
   complete: boolean;
   checkQuestion?: { text: string; reference?: { sentence: string; page: number; heading: string } };
   generatedAt: number;
+  /** The engine that actually wrote it (the simulated fallback when Gemini failed). */
+  by?: { label: string; simulated: boolean };
 }
 
 export type LessonStatus = "idle" | "preparing" | "teaching" | "paused" | "listening" | "answering";

@@ -14,7 +14,9 @@ export type ModelEvent =
   | { type: "delta"; segmentId: string; text: string }
   | { type: "check"; text: string; reference?: { sentence: string; page: number; heading: string } }
   /** Emitted when a student's reply to a check question has been compared with the textbook. */
-  | { type: "assessment"; verdict: "good" | "partial" | "miss" };
+  | { type: "assessment"; verdict: "good" | "partial" | "miss" }
+  /** Emitted by a fallback wrapper when another model takes over this response. */
+  | { type: "engine"; label: string; simulated: boolean };
 
 export interface SlideContext {
   slide: Slide;

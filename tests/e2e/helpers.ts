@@ -52,6 +52,8 @@ export interface GeminiStubOptions {
   firstChunkMs?: number;
   chunkSize?: number;
   chunkDelayMs?: number;
+  /** Tasks for which the reply is empty (no text at all), e.g. ["explain"]. */
+  emptyFor?: string[];
 }
 
 /**
@@ -93,8 +95,9 @@ export async function stubGemini(page: Page, opts: GeminiStubOptions = {}) {
       } else {
         reply = `@@ further | sources: page ${page}\nGoing deeper, here is more detail.\n`;
       }
+      if (o.emptyFor?.includes(body.task)) reply = "";
       const enc = new TextEncoder();
-      const size = o.chunkSize ?? reply.length;
+      const size = Math.max(1, o.chunkSize ?? reply.length);
       const stream = new ReadableStream<Uint8Array>({
         async start(c) {
           await new Promise((r) => setTimeout(r, o.firstChunkMs ?? 100));

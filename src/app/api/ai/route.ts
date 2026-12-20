@@ -155,7 +155,13 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
   });
 
-type Chunk = { text?: string };
+type Chunk = { text?: string; candidates?: { finishReason?: string }[] };
+
+/**
+ * Without a thinking level the model thinks as much as it likes, and thinking tokens count
+ * against maxOutputTokens, so give the reply room to still be written in full.
+ */
+const UNCAPPED_THINKING_MAX_TOKENS = 8192;
 interface Opened {
   model: string;
   iterator: AsyncIterator<Chunk>;
@@ -182,6 +188,7 @@ async function openStream(ai: GoogleGenAI, model: string, req: AiRequest, base: 
     }, firstTextMs(req.task));
     const config: GenerateContentConfig = { ...base, abortSignal: abort.signal };
     if (level) config.thinkingConfig = { thinkingLevel: level };
+    else config.maxOutputTokens = Math.max(base.maxOutputTokens ?? 0, UNCAPPED_THINKING_MAX_TOKENS);
     try {
       const stream = await ai.models.generateContentStream({ model, contents: buildPrompt(req), config });
       const iterator = stream[Symbol.asyncIterator]();
@@ -203,6 +210,9 @@ async function openStream(ai: GoogleGenAI, model: string, req: AiRequest, base: 
 }
 
 export async function POST(request: Request) {
+  // Browsers mark requests sent by other websites; refuse them so a page you visit can't spend
+  // your Gemini quota through this server. (Public deployments still need authentication.)
+  if (request.headers.get("sec-fetch-site") === "cross-site") return Response.json({ error: "Cross-site requests are not allowed." }, { status: 403 });
   const ai = gemini();
   if (!ai) return Response.json({ error: "GEMINI_API_KEY is not set on the server." }, { status: 503 });
 
@@ -275,11 +285,13 @@ export async function POST(request: Request) {
       }, TOTAL_MS[req.task]);
       try {
         if (!first.done && first.value.text) controller.enqueue(encoder.encode(first.value.text));
+        if (!first.done && first.value.candidates?.[0]?.finishReason === "MAX_TOKENS") console.warn(`[api/ai] ${opened.model} hit the output token limit; the reply was cut short.`);
         if (!first.done) {
           arm();
           for (let r = await iterator.next(); !r.done; r = await iterator.next()) {
             arm();
             if (r.value.text) controller.enqueue(encoder.encode(r.value.text));
+            if (r.value.candidates?.[0]?.finishReason === "MAX_TOKENS") console.warn(`[api/ai] ${opened.model} hit the output token limit; the reply was cut short.`);
           }
         }
       } catch (e) {
