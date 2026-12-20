@@ -70,6 +70,7 @@ export async function extractPdfPages(url: string, onProgress?: (done: number, t
       .map((l) => (l === heading ? `${l}\n` : l))
       .join(" ")
       .replace(/(\w)- (\w)/g, "$1$2")
+      .replace(/ +([:;,.!?])/g, "$1") // "RuBisCO :" (bold run + punctuation) -> "RuBisCO:"
       .replace(/[ \t]+/g, " ")
       .trim();
     pages.push({ page: idx + 1, heading, text: body });

@@ -23,7 +23,10 @@ export interface ScoredSentence {
   page: number;
   heading: string;
   score: number;
+  /** One entry per matched query concept. */
   matched: string[];
+  /** Highest IDF among matched concepts: high means a rare, distinctive word matched. */
+  rarity: number;
 }
 
 export interface SentenceQuery {
@@ -97,6 +100,21 @@ export function tokenize(text: string, expand = false): string[] {
   return out;
 }
 
+/**
+ * Query terms grouped by concept: each word with its synonyms. A sentence that contains a word
+ * and its synonym ("leaves ... leaf") matches one concept, not two.
+ */
+export function queryConcepts(query: string): string[][] {
+  const seen = new Set<string>();
+  const groups: string[][] = [];
+  for (const t of tokenize(query)) {
+    if (seen.has(t)) continue;
+    seen.add(t);
+    groups.push([t, ...(EXPAND[t] ?? [])]);
+  }
+  return groups;
+}
+
 export function buildPassages(pages: TextbookPage[]): Passage[] {
   const passages: Passage[] = [];
   for (const p of pages) {
@@ -155,17 +173,23 @@ export class KeywordRetriever implements Retriever {
   }
 
   search(query: string, k = 4): RetrievedPassage[] {
-    const q = Array.from(new Set(tokenize(query, true)));
-    if (!q.length) return [];
+    const groups = queryConcepts(query);
+    if (!groups.length) return [];
     const results: RetrievedPassage[] = [];
     for (const d of this.docs) {
       let score = 0;
       const matched: string[] = [];
-      for (const t of q) {
-        const f = d.tf.get(t);
-        if (!f) continue;
-        matched.push(t);
-        score += this.idf(t) * ((f * (this.k1 + 1)) / (f + this.k1 * (1 - this.b + (this.b * d.len) / this.avgLen)));
+      for (const group of groups) {
+        let best = 0;
+        for (const t of group) {
+          const f = d.tf.get(t);
+          if (!f) continue;
+          best = Math.max(best, this.idf(t) * ((f * (this.k1 + 1)) / (f + this.k1 * (1 - this.b + (this.b * d.len) / this.avgLen))));
+        }
+        if (best > 0) {
+          matched.push(group[0]);
+          score += best;
+        }
       }
       if (score > 0) results.push({ ...d.passage, score, matchedTerms: matched });
     }
@@ -174,8 +198,8 @@ export class KeywordRetriever implements Retriever {
 
   /** Scores individual sentences inside the best passages; used to select what to cite. */
   bestSentences(query: string, opts: SentenceQuery = {}): ScoredSentence[] {
-    const q = Array.from(new Set(tokenize(query, true)));
-    if (!q.length) return [];
+    const groups = queryConcepts(query);
+    if (!groups.length) return [];
     const seen = new Set<string>();
     const out: ScoredSentence[] = [];
     const pool = opts.pages
@@ -188,10 +212,20 @@ export class KeywordRetriever implements Retriever {
         if (seen.has(s) || opts.exclude?.has(s) || (opts.filter && !opts.filter(s))) continue;
         seen.add(s);
         const toks = new Set(tokenize(s));
-        const matched = q.filter((t) => toks.has(t));
+        const matched: string[] = [];
+        let sum = 0;
+        let rarity = 0;
+        for (const group of groups) {
+          const hits = group.filter((t) => toks.has(t));
+          if (!hits.length) continue;
+          const w = Math.max(...hits.map((t) => this.idf(t)));
+          matched.push(group[0]);
+          sum += w;
+          rarity = Math.max(rarity, w);
+        }
         if (!matched.length) continue;
-        const score = matched.reduce((a, t) => a + this.idf(t), 0) / Math.sqrt(Math.max(6, toks.size));
-        out.push({ sentence: s, page: p.page, heading: p.heading, score, matched });
+        const score = sum / Math.sqrt(Math.max(6, toks.size));
+        out.push({ sentence: s, page: p.page, heading: p.heading, score, matched, rarity });
       }
     }
     return out.sort((a, b) => b.score - a.score).slice(0, opts.k ?? 3);
@@ -199,6 +233,15 @@ export class KeywordRetriever implements Retriever {
 }
 
 /** Minimum evidence before the instructor is allowed to cite the textbook. */
-export function isSupported(s: { score: number; matched: string[] } | undefined, minTerms = 2, minScore = 0.9): boolean {
-  return !!s && s.matched.length >= minTerms && s.score >= minScore;
+/** IDF above which a single matched word is distinctive enough (it appears in only one or two passages). */
+const RARE_IDF = 3;
+
+export function isSupported(
+  s: { score: number; matched: string[]; rarity?: number } | undefined,
+  minTerms = 2,
+  minScore = 0.9,
+  allowRare = false,
+): boolean {
+  if (!s || s.score < minScore) return false;
+  return s.matched.length >= minTerms || (allowRare && s.matched.length >= 1 && (s.rarity ?? 0) >= RARE_IDF);
 }

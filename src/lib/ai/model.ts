@@ -35,6 +35,8 @@ export interface QuestionContext {
   retriever: Retriever;
   language: Language;
   previousQuestion?: string;
+  /** Textbook sentences already quoted in recent answers; avoided so follow-ups get new information. */
+  recentlyQuoted?: Set<string>;
   openCheck?: { text: string; reference?: { sentence: string; page: number; heading: string } };
   offerResume: boolean;
 }
@@ -137,6 +139,21 @@ export function bulletAsSentence(bullet: string, slide: Slide, proper: Set<strin
 function linkToSlide(P: (typeof PHRASES)[Language], slide: Slide, bullet: string, proper: Set<string>): string {
   if (looksLikeStatement(bullet) || VERB_START.test(bullet)) return ensurePeriod(P.fromSlide(slide.index + 1, bulletAsSentence(bullet, slide, proper)));
   return ensurePeriod(P.fromSlidePoint(slide.index + 1, prose(slide.title, proper), lowerFirst(bullet.replace(/[.]$/, ""))));
+}
+
+/** "What is RuBP?" -> "RuBP"; null for other question shapes. */
+export function definitionSubject(question: string): string | null {
+  const m = question
+    .trim()
+    .replace(/[?.!]+$/, "")
+    .match(/^(?:what|who)(?:'s|\s+(?:is|are|was|were))\s+(?:a|an|the)?\s*(.+)$|^(?:define|what does)\s+(?:a|an|the)?\s*(.+?)(?:\s+mean)?$/i);
+  const subj = (m?.[1] ?? m?.[2])?.trim();
+  return subj && subj.split(/\s+/).length <= 4 ? subj : null;
+}
+
+function definesSubject(sentence: string, subject: string): boolean {
+  const esc = subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/s$/i, "s?");
+  return new RegExp(`(^${esc}\\s*(:|is\\b|are\\b))|\\b(called|named|known as)\\s+(an?\\s+|the\\s+)?${esc}\\b`, "i").test(sentence);
 }
 
 function isFormula(bullet: string): boolean {
@@ -320,11 +337,24 @@ export class SimulatedTeachingModel implements TeachingModel {
       return;
     }
 
-    // Follow-ups such as "why is that?" inherit the previous question's topic.
+    // Follow-ups such as "why is that?" inherit the previous question's topic. A question that
+    // names something new ("what is RuBP?") stands on its own, however short it is.
     const own = tokenize(ctx.question);
-    const isFollowUp = !!ctx.previousQuestion && (own.length < 3 || /\b(it|that|this|they|those|them)\b/i.test(ctx.question));
+    const prevTerms = new Set(ctx.previousQuestion ? tokenize(ctx.previousQuestion) : []);
+    const isFollowUp =
+      !!ctx.previousQuestion && (/\b(it|that|this|they|those|them|its|their)\b/i.test(ctx.question) || own.length === 0 || own.every((t) => prevTerms.has(t)));
     const query = isFollowUp ? `${ctx.question} ${ctx.previousQuestion}` : ctx.question;
-    const hits = retriever.bestSentences(query, { filter: plain, k: 3 }).filter((s) => isSupported(s, own.length < 3 ? 1 : 2, 0.55));
+    const minTerms = own.length < 3 ? 1 : 2;
+    const subject = definitionSubject(ctx.question);
+    const ranked = retriever
+      .bestSentences(query, { filter: plain, k: 8 })
+      .filter((s) => isSupported(s, minTerms, 0.55, true))
+      // For "what is X?", a sentence that defines X ("... called X", "X: ...", "X is ...") answers best.
+      .map((s) => ({ ...s, score: s.score + (subject && definesSubject(s.sentence, subject) ? 1.5 : 0) }))
+      .sort((a, b) => b.score - a.score);
+    // Prefer sentences the class hasn't just heard; repeat one only if nothing else is relevant.
+    const fresh = ranked.filter((s) => !ctx.recentlyQuoted?.has(s.sentence));
+    const hits = (fresh.length ? fresh : ranked).slice(0, 3);
 
     // Relate the answer to the slides: current slide first, then the rest of the deck.
     const qTerms = new Set(tokenize(query, true));

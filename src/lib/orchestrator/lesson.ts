@@ -148,6 +148,8 @@ export class LessonOrchestrator {
   private typingUntil = 0;
   private qChain: Promise<void> = Promise.resolve();
   private lastQuestion: string | undefined;
+  /** Textbook sentences quoted in recent answers (most recent last). */
+  private quoted: string[] = [];
   private initialised = false;
   private demoRun = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
@@ -871,6 +873,7 @@ export class LessonOrchestrator {
           retriever: this.retriever,
           language: this.state.settings.language,
           previousQuestion: this.lastQuestion,
+          recentlyQuoted: new Set(this.quoted),
           openCheck: isQuestion ? undefined : (openCheck ?? undefined),
           offerResume: lessonActive,
         },
@@ -897,6 +900,8 @@ export class LessonOrchestrator {
     }
     this.patchFeed(feedId, { streaming: false });
     if (isQuestion) this.lastQuestion = question;
+    for (const sg of segments) for (const src of sg.sources) if (src.kind === "textbook") this.quoted.push(src.snippet);
+    this.quoted = this.quoted.slice(-12);
     if (verdict === "miss" || verdict === "partial") this.needsRecap.add(slideIdx);
     if (!isQuestion) this.set({ openCheck: null });
 
