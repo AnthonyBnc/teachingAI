@@ -18,14 +18,20 @@ const MAX_BODY = 200_000; // bytes
  * start speaking quickly; slide explanations use LOW.
  * GEMINI_ANSWER_THINKING_LEVEL / GEMINI_THINKING_LEVEL override these (OFF sends no setting).
  */
-function thinkingConfig(task: AiRequest["task"]): GenerateContentConfig["thinkingConfig"] | undefined {
+function thinkingLevels(task: AiRequest["task"]): (ThinkingLevel | null)[] {
   const fallback = task === "answer" ? "MINIMAL" : "LOW";
   const env = task === "answer" ? (process.env.GEMINI_ANSWER_THINKING_LEVEL ?? process.env.GEMINI_THINKING_LEVEL) : process.env.GEMINI_THINKING_LEVEL;
   const level = (env?.trim() || fallback).toUpperCase();
-  if (level === "OFF" || level === "NONE") return undefined;
-  const value = (ThinkingLevel as Record<string, string>)[level];
-  return value ? { thinkingLevel: value as ThinkingLevel } : undefined;
+  if (level === "OFF" || level === "NONE") return [null];
+  const value = (ThinkingLevel as Record<string, string>)[level] as ThinkingLevel | undefined;
+  if (!value) return [null];
+  // If the model rejects a level, step down to the next lowest it may accept, then to no setting.
+  const order = ["MINIMAL", "LOW"].includes(level) ? [value, ThinkingLevel.LOW] : [value];
+  return [...new Set(order), null].filter((l) => l === null || !rejectedLevels.has(l));
 }
+
+/** Thinking levels this model has rejected, remembered so later requests don't pay for a retry. */
+const rejectedLevels = new Set<ThinkingLevel>();
 
 let client: GoogleGenAI | null = null;
 function gemini(): GoogleGenAI | null {
@@ -87,8 +93,7 @@ export async function POST(request: Request) {
     maxOutputTokens: req.task === "answer" ? 1024 : 2048,
     abortSignal: request.signal,
   };
-  const thinking = thinkingConfig(req.task);
-  if (thinking) config.thinkingConfig = thinking;
+  const levels = thinkingLevels(req.task);
   const contents = buildPrompt(req);
 
   const open = async () => {
@@ -101,15 +106,21 @@ export async function POST(request: Request) {
   let iterator: AsyncIterator<{ text?: string }>;
   let first: IteratorResult<{ text?: string }>;
   try {
-    try {
-      ({ it: iterator, head: first } = await open());
-    } catch (e) {
-      // Some models don't accept every thinking level: retry once without the setting.
-      const err = e as { status?: number; message?: string };
-      if (!config.thinkingConfig || err.status !== 400 || !/think/i.test(String(err.message))) throw e;
-      console.warn("[api/ai] thinking setting rejected by", MODEL, "- retrying without it");
-      delete config.thinkingConfig;
-      ({ it: iterator, head: first } = await open());
+    for (let i = 0; ; i++) {
+      const level = levels[i];
+      if (level) config.thinkingConfig = { thinkingLevel: level };
+      else delete config.thinkingConfig;
+      try {
+        ({ it: iterator, head: first } = await open());
+        break;
+      } catch (e) {
+        // Some models don't accept every thinking level: remember it and try the next one.
+        const err = e as { status?: number; message?: string };
+        if (!level || i === levels.length - 1 || err.status !== 400 || !/think/i.test(String(err.message))) throw e;
+        rejectedLevels.add(level);
+        const next = levels[i + 1];
+        console.info(`[api/ai] ${MODEL} doesn't accept thinking level ${level}; using ${next ?? "the model's default"} from now on. (${String(err.message).slice(0, 200)})`);
+      }
     }
   } catch (e) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
