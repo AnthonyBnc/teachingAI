@@ -13,10 +13,15 @@ export const dynamic = "force-dynamic";
 const MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
 const MAX_BODY = 200_000; // bytes
 
-function thinkingConfig(): GenerateContentConfig["thinkingConfig"] | undefined {
-  // Low thinking keeps the live lesson responsive. Set GEMINI_THINKING_LEVEL=OFF for models that
-  // don't support thinking settings.
-  const level = (process.env.GEMINI_THINKING_LEVEL ?? "LOW").toUpperCase();
+/**
+ * Thinking adds latency before the first word. Student answers use MINIMAL so the instructor can
+ * start speaking quickly; slide explanations use LOW.
+ * GEMINI_ANSWER_THINKING_LEVEL / GEMINI_THINKING_LEVEL override these (OFF sends no setting).
+ */
+function thinkingConfig(task: AiRequest["task"]): GenerateContentConfig["thinkingConfig"] | undefined {
+  const fallback = task === "answer" ? "MINIMAL" : "LOW";
+  const env = task === "answer" ? (process.env.GEMINI_ANSWER_THINKING_LEVEL ?? process.env.GEMINI_THINKING_LEVEL) : process.env.GEMINI_THINKING_LEVEL;
+  const level = (env?.trim() || fallback).toUpperCase();
   if (level === "OFF" || level === "NONE") return undefined;
   const value = (ThinkingLevel as Record<string, string>)[level];
   return value ? { thinkingLevel: value as ThinkingLevel } : undefined;
@@ -78,18 +83,34 @@ export async function POST(request: Request) {
   const config: GenerateContentConfig = {
     systemInstruction: SYSTEM_PROMPT,
     temperature: 0.6,
-    maxOutputTokens: 2048,
+    // Answers are short; a lower cap also stops a runaway reply from holding up the lesson.
+    maxOutputTokens: req.task === "answer" ? 1024 : 2048,
     abortSignal: request.signal,
   };
-  const thinking = thinkingConfig();
+  const thinking = thinkingConfig(req.task);
   if (thinking) config.thinkingConfig = thinking;
+  const contents = buildPrompt(req);
+
+  const open = async () => {
+    const stream = await ai.models.generateContentStream({ model: MODEL, contents, config });
+    const it = stream[Symbol.asyncIterator]();
+    const head = await it.next(); // surface auth / model errors as a proper HTTP status
+    return { it, head };
+  };
 
   let iterator: AsyncIterator<{ text?: string }>;
   let first: IteratorResult<{ text?: string }>;
   try {
-    const stream = await ai.models.generateContentStream({ model: MODEL, contents: buildPrompt(req), config });
-    iterator = stream[Symbol.asyncIterator]();
-    first = await iterator.next(); // surface auth / model errors as a proper HTTP status
+    try {
+      ({ it: iterator, head: first } = await open());
+    } catch (e) {
+      // Some models don't accept every thinking level: retry once without the setting.
+      const err = e as { status?: number; message?: string };
+      if (!config.thinkingConfig || err.status !== 400 || !/think/i.test(String(err.message))) throw e;
+      console.warn("[api/ai] thinking setting rejected by", MODEL, "- retrying without it");
+      delete config.thinkingConfig;
+      ({ it: iterator, head: first } = await open());
+    }
   } catch (e) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
     const { status, message } = describe(e);

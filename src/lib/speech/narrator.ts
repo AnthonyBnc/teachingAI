@@ -104,6 +104,8 @@ interface Job {
   seg: number;
   char: number;
   state: JobState;
+  /** An open job is still being written (streamed); it waits for more text instead of finishing. */
+  open: boolean;
   resolve: (r: JobResult) => void;
 }
 
@@ -119,11 +121,13 @@ export interface NarrationProgress {
 
 const CHARS_PER_SECOND = 14; // used to estimate position when a voice reports no word boundaries
 
-function sentenceEnd(text: string, from: number): number {
-  const re = /[.!?]["”')\]]*(?=\s|$)/g;
+function sentenceEnd(text: string, from: number, complete = true): number {
+  // While text is still streaming in, a sentence counts as finished only once whitespace follows
+  // its full stop (so "3." in "3.5" or a half-written word isn't spoken early).
+  const re = complete ? /[.!?]["”')\]]*(?=\s|$)/g : /[.!?]["”')\]]*(?=\s)/g;
   re.lastIndex = from + 1;
   const m = re.exec(text);
-  return m ? m.index + m[0].length : text.length;
+  return m ? m.index + m[0].length : complete ? text.length : -1;
 }
 
 function snapToWordStart(text: string, pos: number): number {
@@ -173,7 +177,7 @@ export class Narrator {
   }
 
   /** Starts a new narration on top of any current one. The current one is suspended at its exact position. */
-  play(segments: string[], tag: string, autoplay = true): { id: number; done: Promise<JobResult> } {
+  play(segments: string[], tag: string, autoplay = true, open = false): { id: number; done: Promise<JobResult> } {
     if (this.top?.state === "playing") {
       this.halt();
       this.top.state = "suspended";
@@ -182,11 +186,28 @@ export class Narrator {
     }
     let resolve!: (r: JobResult) => void;
     const done = new Promise<JobResult>((r) => (resolve = r));
-    const job: Job = { id: this.nextId++, tag, segments, seg: 0, char: 0, state: autoplay ? "playing" : "paused", resolve };
+    const job: Job = { id: this.nextId++, tag, segments, seg: 0, char: 0, state: autoplay ? "playing" : "paused", open, resolve };
     this.stack.push(job);
     if (autoplay) this.startUtterance();
     this.emit();
     return { id: job.id, done };
+  }
+
+  /**
+   * Tells a streaming job that its segments array (mutated in place by the caller) has grown.
+   * Speech continues as soon as another complete sentence is available.
+   */
+  update(jobId: number) {
+    const top = this.top;
+    if (top?.id === jobId && top.state === "playing" && !this.utter) this.startUtterance();
+  }
+
+  /** Marks a streaming job as fully written, so it finishes once everything has been spoken. */
+  close(jobId: number) {
+    const job = this.stack.find((j) => j.id === jobId);
+    if (!job) return;
+    job.open = false;
+    this.update(jobId);
   }
 
   get activeTag(): string | null {
@@ -287,19 +308,21 @@ export class Narrator {
   private startUtterance() {
     const job = this.top;
     if (!job || job.state !== "playing") return;
-    // Skip empty segments / trailing whitespace.
-    while (job.seg < job.segments.length && job.char >= job.segments[job.seg].trimEnd().length) {
+    // Skip empty segments / trailing whitespace. The last segment of an open job may still grow.
+    const canAdvance = () => job.seg < job.segments.length - 1 || !job.open;
+    while (job.seg < job.segments.length && job.char >= job.segments[job.seg].trimEnd().length && canAdvance()) {
       job.seg++;
       job.char = 0;
     }
     if (job.seg >= job.segments.length) {
-      this.finish(job);
-      return;
+      if (!job.open) this.finish(job);
+      return; // an open job waits for update() / close()
     }
     const text = job.segments[job.seg];
     while (job.char < text.length && /\s/.test(text[job.char])) job.char++;
     const start = job.char;
-    const end = sentenceEnd(text, start);
+    const end = sentenceEnd(text, start, !(job.open && job.seg === job.segments.length - 1));
+    if (end < 0 || end <= start) return; // wait for the rest of this sentence
     const chunk = text.slice(start, end);
     const u = {
       job,
@@ -321,7 +344,7 @@ export class Narrator {
         if (this.utter !== u) return;
         this.utter = null;
         job.char = end;
-        if (job.char >= text.trimEnd().length) {
+        if (job.char >= text.trimEnd().length && (job.seg < job.segments.length - 1 || !job.open)) {
           job.seg++;
           job.char = 0;
         }

@@ -97,7 +97,7 @@ ${history}
 STUDENT MESSAGE: "${req.question}"
 
 ${check}
-Answer in 2-5 spoken sentences using concept segments (and a recap segment if relating it back to a slide helps). Use the recent conversation to resolve follow-ups such as "why is that?". Add new information rather than repeating your previous answer.
+Answer in 2-4 short spoken sentences using concept segments (and a recap segment if relating it back to a slide helps). Start the first sentence with the direct answer, with no preamble such as "Great question", because it is spoken while the rest is still being written. Use the recent conversation to resolve follow-ups such as "why is that?". Add new information rather than repeating your previous answer.
 Ground the answer in the slides and passages and cite what you use. If the materials don't cover the question, say so plainly in one or two sentences, cite none, and don't make up an answer.${
       req.offerResume ? "\nEnd with one closing segment (sources: none) that briefly asks whether the class is ready to continue the lesson." : ""
     }`;

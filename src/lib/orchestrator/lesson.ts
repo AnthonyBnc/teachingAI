@@ -26,7 +26,7 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
 import { listenOnce, speechRecognitionSupported, type Listener } from "@/lib/speech/listener";
-import { BrowserSpeechBackend, loadVoices, Narrator, SimulatedSpeechBackend, type JobState, type NarrationProgress } from "@/lib/speech/narrator";
+import { BrowserSpeechBackend, loadVoices, Narrator, SimulatedSpeechBackend, type JobResult, type JobState, type NarrationProgress } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
 
@@ -423,6 +423,55 @@ export class LessonOrchestrator {
     // Re-emit so the view picks up the ids registered after play() started.
     this.onNarration({ jobId: job.id, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0 });
     return job.done;
+  }
+
+  /**
+   * Starts narrating segments that are still being generated. Push new segments with add(),
+   * refresh a segment's text with sync() as deltas arrive, and call close() when the stream ends.
+   * Speech starts as soon as the first complete sentence is available.
+   */
+  private speakStreaming(tag: string) {
+    const texts: string[] = [];
+    const ids: string[] = [];
+    let job: { id: number; done: Promise<JobResult> } | null = null;
+    let segs: Segment[] = [];
+    const ensure = () => {
+      if (job) return job;
+      job = this.narrator.play(texts, tag, true, true);
+      this.jobSegments.set(job.id, ids);
+      this.jobTexts.set(job.id, texts);
+      this.onNarration({ jobId: job.id, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0 });
+      return job;
+    };
+    return {
+      /** Mirrors the current list of segments (same objects, text possibly grown). */
+      sync: (segments: Segment[]) => {
+        segs = segments;
+        let changed = false;
+        segs.forEach((sg, i) => {
+          if (ids[i] !== sg.id) {
+            ids[i] = sg.id;
+            changed = true;
+          }
+          if (texts[i] !== sg.text) {
+            texts[i] = sg.text;
+            changed = true;
+          }
+        });
+        if (!changed || !texts.some((t) => t.trim())) return;
+        this.narrator.update(ensure().id);
+      },
+      /** Ends the stream; resolves when everything has been spoken (or narration was cancelled). */
+      close: (): Promise<JobResult> => {
+        if (!texts.some((t) => t.trim()) && !job) return Promise.resolve("done");
+        const j = ensure();
+        this.narrator.close(j.id);
+        return j.done;
+      },
+      get started() {
+        return job !== null;
+      },
+    };
   }
 
   // ---------------------------------------------------------------- lesson control
@@ -930,15 +979,18 @@ export class LessonOrchestrator {
     this.set({ answering: true, resumeCountdown: null, activity: isQuestion ? "Student question received. Looking it up" : "Checking the student's answer" });
     if (/don'?t (get|understand)|confus|lost|unclear|again|not sure/i.test(question)) this.needsRecap.add(slideIdx);
 
-    // 2. Retrieve (visible pause so the step is perceptible).
-    await sleepRaw(650);
+    // 2. Retrieve. Retrieval itself is instant; the simulated instructor keeps a short visible
+    // pause so the step is perceptible, while a real model starts its request straight away.
+    if (this.model.simulated) await sleepRaw(650);
     if (startRun !== this.runId) return;
 
-    // 3. Generate and stream the answer into the feed.
+    // 3. Generate and stream the answer into the feed, speaking each sentence as soon as it is complete.
     const feedId = this.pushFeed({ kind: "answer", slide: slideIdx, text: "", streaming: true, sources: [] });
     this.answerAbort = new AbortController();
     const segments: Segment[] = [];
     let verdict: "good" | "partial" | "miss" | null = null;
+    const voice = this.speakStreaming("answer");
+    let announced = false;
     try {
       const stream = this.model.answer(
         {
@@ -969,9 +1021,15 @@ export class LessonOrchestrator {
         }
         const all = segments.flatMap((s) => s.sources);
         this.patchFeed(feedId, { text: segments.map((s) => s.text).join(" "), sources: dedupeSources(all) });
+        voice.sync(segments);
+        if (voice.started && !announced) {
+          announced = true;
+          this.set({ activity: verdict !== null || (this.model.simulated && !isQuestion) ? "Giving feedback on the student's answer" : "Answering the student's question" });
+        }
       }
     } catch {
       this.patchFeed(feedId, { streaming: false });
+      if (voice.started) await voice.close();
       this.set({ answering: false });
       return;
     }
@@ -979,6 +1037,7 @@ export class LessonOrchestrator {
       const sorry: Segment = { id: uid("seg"), kind: "concept", text: "Sorry, I couldn't put an answer together just now. Could you ask that again?", sources: [] };
       segments.splice(0, segments.length, sorry);
       this.patchFeed(feedId, { text: sorry.text, sources: [] });
+      voice.sync(segments);
     }
     this.patchFeed(feedId, { streaming: false });
     const wasCheckAnswer = verdict !== null || (this.model.simulated && !isQuestion);
@@ -988,9 +1047,9 @@ export class LessonOrchestrator {
     if (verdict === "miss" || verdict === "partial") this.needsRecap.add(slideIdx);
     if (wasCheckAnswer) this.set({ openCheck: null });
 
-    // 4. Read the answer aloud.
+    // 4. Finish reading the answer aloud (it started while the answer was still streaming).
     this.set({ activity: wasCheckAnswer ? "Giving feedback on the student's answer" : "Answering the student's question" });
-    const r = await this.speak(segments, "answer");
+    const r = await voice.close();
     if (r === "cancelled" || startRun !== this.runId) {
       this.set({ answering: false });
       return;

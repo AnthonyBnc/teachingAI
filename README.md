@@ -21,6 +21,7 @@ GEMINI_API_KEY=your-key-here
 # optional
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_THINKING_LEVEL=LOW
+GEMINI_ANSWER_THINKING_LEVEL=MINIMAL
 ```
 
 Then start the app:
@@ -78,6 +79,7 @@ The orchestrator owns all state and exposes `subscribe` / `getState`; the UI rea
 2. It POSTs the slide, outline, passages and (for questions) the recent conversation to `/api/ai`.
 3. The route builds the prompt (`src/lib/ai/prompts.ts`), calls `generateContentStream` with the server-side key, and streams the text back.
 4. Gemini replies in a simple line format, one header per teaching segment: `@@ concept | bullet: 2 | sources: slide 4, page 5`. The browser parses it as it streams (`SegmentStreamParser`), so captions and narration work exactly as in simulated mode.
+   Answers to student questions are read aloud while they are still streaming: the narrator speaks each sentence as soon as it is complete, so the instructor usually starts talking within a second or two of Gemini's first words instead of waiting for the whole answer. Answers use minimal thinking and are asked to lead with the direct answer.
 5. Sources are validated: a `page N` citation is kept only if page N was among the passages sent; slide numbers must exist.
 6. If the call fails before any output (bad key, quota, network), `FallbackTeachingModel` uses the simulated instructor for that response and the feed explains why. A rejected key or unknown model switches the session to simulated mode until you re-select Gemini.
 
