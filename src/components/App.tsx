@@ -13,6 +13,7 @@ import { InstructorPanel, STATUS_META } from "./InstructorPanel";
 import { ControlBar } from "./ControlBar";
 import { SettingsPane, SetupScreen, type Monitor } from "./SetupScreen";
 import { openProjectorWindow, hasSecondScreen, ProjectorHost } from "@/lib/projector";
+import { prefetchTeacherModel } from "@/lib/teacher-model";
 import { AiEngineBadge, LanguageToggle } from "./AppControls";
 import { Button } from "./ui/button";
 import { Tip, TooltipProvider } from "./ui/tooltip";
@@ -86,6 +87,18 @@ function Shell() {
     const id = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(id);
   }, [notice]);
+
+  // Pro: once the lesson materials are in, download the teacher model and the 3D code in the
+  // background, so the classroom is ready (or nearly) by the time the slide show starts.
+  const materialsReady = s.textbook.status === "ready" && s.deck.status === "ready";
+  useEffect(() => {
+    if (s.plan !== "pro" || !materialsReady) return;
+    const id = setTimeout(() => {
+      prefetchTeacherModel();
+      void import("./Classroom3D");
+    }, 300);
+    return () => clearTimeout(id);
+  }, [s.plan, materialsReady]);
 
   useEffect(() => {
     document.documentElement.lang = s.settings.uiLanguage;

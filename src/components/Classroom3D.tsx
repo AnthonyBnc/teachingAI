@@ -11,14 +11,49 @@ import type { Slide } from "@/lib/types";
 import { useLesson, useT } from "./lesson-context";
 import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
+import { fetchTeacherModel, onTeacherModelProgress } from "@/lib/teacher-model";
 
-const MODEL_URL = "/models/teacher.vrm";
 const BOARD = { x: -0.25, y: 1.62, z: -2.94, w: 3.3, h: 1.86 };
 // The teacher stands well in front of the board, so that she fills most of the frame's height
 // while the board behind her (farther from the camera) still fits.
 const TEACHER = { x: 1.5, z: -0.7 };
 /** Camera: eye height, distance, and vertical field of view (degrees). */
 const CAM = { y: 0.92, z: 2.25, fov: 38 };
+
+/** The teacher model, parsed once per window: reopening the classroom doesn't load it again. */
+let teacher: Promise<{ vrm: VRM; hipsY: number }> | null = null;
+function loadTeacher() {
+  teacher ??= fetchTeacherModel()
+    .then(
+      (bytes) =>
+        new Promise<{ vrm: VRM; hipsY: number }>((resolve, reject) => {
+          const loader = new GLTFLoader();
+          loader.register((parser) => new VRMLoaderPlugin(parser));
+          loader.parse(
+            bytes,
+            "/models/",
+            (gltf) => {
+              const v = gltf.userData.vrm as VRM;
+              VRMUtils.removeUnnecessaryVertices(gltf.scene);
+              VRMUtils.combineSkeletons(gltf.scene);
+              VRMUtils.rotateVRM0(v);
+              v.scene.traverse((o) => {
+                o.frustumCulled = false;
+                if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+              });
+              v.scene.position.set(TEACHER.x, 0, TEACHER.z);
+              resolve({ vrm: v, hipsY: v.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0 });
+            },
+            reject,
+          );
+        }),
+    )
+    .catch((e) => {
+      teacher = null;
+      throw e;
+    });
+  return teacher;
+}
 
 interface BoardInput {
   slide: Slide | undefined;
@@ -134,32 +169,25 @@ export function Classroom3D() {
       el.dataset.boardTitle = live.current.board.slide?.title ?? "";
     };
 
-    // Teacher
+    // Teacher: parsed once per window and reused when the classroom is opened again.
     let vrm: VRM | null = null;
     let hipsY = 0;
-    const loader = new GLTFLoader();
-    loader.register((parser) => new VRMLoaderPlugin(parser));
-    loader.load(
-      MODEL_URL,
-      (gltf) => {
+    const stopProgress = onTeacherModelProgress((p) => {
+      if (!vrm && !disposed) setLoaded(Math.min(0.95, p * 0.95));
+    });
+    loadTeacher().then(
+      async (t) => {
         if (disposed) return;
-        const v = gltf.userData.vrm as VRM;
-        VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.combineSkeletons(gltf.scene);
-        VRMUtils.rotateVRM0(v);
-        v.scene.traverse((o) => {
-          o.frustumCulled = false;
-          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-        });
-        v.scene.position.set(TEACHER.x, 0, TEACHER.z);
-        if (v.lookAt) v.lookAt.target = camera;
-        scene.add(v.scene);
-        vrm = v;
-        hipsY = v.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0;
+        if (t.vrm.lookAt) t.vrm.lookAt.target = camera;
+        // Compile her shaders before she appears, so the first frames don't stall.
+        await renderer.compileAsync(t.vrm.scene, camera, scene).catch(() => {});
+        if (disposed) return;
+        scene.add(t.vrm.scene);
+        vrm = t.vrm;
+        hipsY = t.hipsY;
         el.dataset.teacher = "ready";
         setLoaded(1);
       },
-      (p) => p.total && setLoaded(Math.min(0.99, p.loaded / p.total)),
       () => {
         if (!disposed) {
           el.dataset.teacher = "error";
@@ -292,7 +320,9 @@ export function Classroom3D() {
       disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      if (vrm) VRMUtils.deepDispose(vrm.scene);
+      stopProgress();
+      // The teacher is kept (in memory) for the next time the classroom opens; only the room is freed.
+      if (vrm) scene.remove(vrm.scene);
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {

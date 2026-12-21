@@ -163,7 +163,16 @@ python3 scripts/generate_samples_vi.py
 ### Characters
 
 - **Study cat** (`public/mascot/`): the cat poses supplied for this project (PNG; which pose is used when is listed in `public/mascot/SOURCE.txt`).
-- **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). Replace the file with another `.vrm` to change the teacher.
+- **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). The file in the repository is a smaller copy (2.5 MB instead of 10.3 MB): face shapes that no expression uses are removed and the textures are WebP, so it looks the same. To change the teacher, replace the file with another VRM 1.0 model and shrink it the same way:
+
+  ```bash
+  npm install --no-save sharp
+  ```
+  ```bash
+  node scripts/optimize-vrm.mjs my-teacher.vrm public/models/teacher.vrm
+  ```
+
+  **Loading time.** With the Pro plan, the model and the 3D code start downloading in the background as soon as the lesson materials are ready, so the classroom is usually ready by the time the slide show starts. The model is parsed once per window and kept, so reopening the classroom is immediate, and the browser caches it for a day.
 
 ## Known limitations
 
