@@ -2,20 +2,15 @@
 // Standard plan: a chat with the AI study cat. The cat doesn't teach on its own; it waits for the
 // student, answers from the lesson materials, and talks with a moving mouth.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Check, CircleHelp, Copy, Lightbulb, ListChecks, MessageCircle, Mic, Mic2, SendHorizontal, Settings2, Smile, Sparkles, Square, X } from "lucide-react";
-import type { Difficulty, FeedItem } from "@/lib/types";
-import { SIMULATED_VOICE } from "@/lib/orchestrator/state";
-import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
+import { Check, CircleHelp, Copy, Lightbulb, ListChecks, MessageCircle, Mic, SendHorizontal, Smile, Sparkles, Square, X } from "lucide-react";
+import type { FeedItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { Mascot } from "./Mascot";
 import { StageBackdrop } from "./StageBackdrop";
-import { MaterialsPanel } from "./MaterialsSidebar";
 import { ListeningPanel } from "./InstructorPanel";
 import { NarratedText, SourceChips } from "./common";
 import { Button } from "./ui/button";
-import { Slider } from "./ui/slider";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Tip } from "./ui/tooltip";
 
 /** The sentence of `text` being spoken at `char`. */
@@ -36,7 +31,6 @@ export function ChatStage() {
   const s = useLesson();
   const t = useT();
   const orch = useOrchestrator();
-  const [panel, setPanel] = useState<"materials" | "settings" | null>(null);
   const [typing, setTyping] = useState(false);
   const messageCount = s.feed.filter((f) => f.kind === "student" || f.kind === "answer" || f.kind === "further").length;
 
@@ -52,15 +46,6 @@ export function ChatStage() {
       {/* Stage */}
       <section className="chat-stage relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06]">
         <StageBackdrop />
-        <div className="absolute right-3 top-3 z-20 flex gap-1.5">
-          <Button size="sm" variant={panel === "materials" ? "primary" : "secondary"} onClick={() => setPanel(panel === "materials" ? null : "materials")} aria-pressed={panel === "materials"}>
-            <BookOpen className="!h-3.5 !w-3.5" /> {t.materials}
-          </Button>
-          <Button size="sm" variant={panel === "settings" ? "primary" : "secondary"} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-pressed={panel === "settings"}>
-            <Settings2 className="!h-3.5 !w-3.5" /> {t.settings}
-          </Button>
-        </div>
-
         <div className="absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/40 py-1.5 pl-1.5 pr-3 shadow-lg backdrop-blur" data-testid="cat-card">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/mascot/idle.png" alt="" className="h-8 w-8 rounded-lg bg-amber-100/90 object-contain p-0.5" />
@@ -120,17 +105,6 @@ export function ChatStage() {
           )}
         </div>
 
-        {panel && (
-          <div className="absolute right-3 top-14 z-30 max-h-[calc(100%-4.5rem)] w-[320px] overflow-y-auto rounded-xl border border-white/[0.08] bg-slate-950/95 p-3 shadow-2xl backdrop-blur">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-slate-200">{panel === "materials" ? t.materials : t.settings}</span>
-              <button className="cursor-pointer text-slate-500 hover:text-slate-200" onClick={() => setPanel(null)} aria-label={t.dismiss}>
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {panel === "materials" ? <MaterialsPanel compact /> : <ChatSettings />}
-          </div>
-        )}
       </section>
 
       {/* Conversation */}
@@ -333,58 +307,6 @@ function ChatInput({ onTyping }: { onTyping: (v: boolean) => void }) {
         </Button>
       </div>
       <div className="mt-1.5 text-[10px] text-slate-600">{t.chatHint}</div>
-    </div>
-  );
-}
-
-function ChatSettings() {
-  const s = useLesson();
-  const t = useT();
-  const orch = useOrchestrator();
-  const { settings } = s;
-  const lang = LANGUAGE_LABELS[settings.language];
-  const prefix = lang.bcp47.toLowerCase().split("-")[0];
-  const voices = s.voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
-  return (
-    <div className="space-y-3 text-[12px] text-slate-300">
-      <label className="block space-y-1.5">
-        <span>{t.speed(settings.rate.toFixed(2))}</span>
-        <Slider min={0.5} max={2} step={0.05} value={[settings.rate]} onValueChange={([v]) => orch.setRate(v)} aria-label={t.speakingSpeed} />
-      </label>
-      <label className="block space-y-1.5">
-        <span>{t.volume(Math.round(settings.volume * 100))}</span>
-        <Slider min={0} max={1} step={0.01} value={[settings.volume]} onValueChange={([v]) => orch.setVolume(v)} aria-label={t.volumeAria} />
-      </label>
-      <div className="space-y-1.5">
-        <span>{t.voice}</span>
-        <Select value={settings.voiceURI ?? SIMULATED_VOICE} onValueChange={(v) => orch.setVoice(v)}>
-          <SelectTrigger className="w-full" aria-label={t.voice}>
-            <Mic2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <SelectValue placeholder={t.voice} />
-          </SelectTrigger>
-          <SelectContent className="w-[290px]">
-            {voices.map((v) => (
-              <SelectItem key={v.uri} value={v.uri}>
-                {v.name}
-              </SelectItem>
-            ))}
-            <SelectItem value={SIMULATED_VOICE}>{t.silentVoice}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-1.5">
-        <span>{t.difficulty}</span>
-        <Select value={settings.difficulty} onValueChange={(v) => orch.setDifficulty(v as Difficulty)}>
-          <SelectTrigger className="w-full" aria-label={t.difficulty}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="beginner">{t.level.beginner}</SelectItem>
-            <SelectItem value="intermediate">{t.level.intermediate}</SelectItem>
-            <SelectItem value="advanced">{t.level.advanced}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
     </div>
   );
 }

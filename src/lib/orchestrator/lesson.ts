@@ -150,7 +150,7 @@ export class LessonOrchestrator {
 
   // ---------------------------------------------------------------- plan
   /** Switches the demo plan. Standard: chat with the study cat. Pro: the 3D classroom teacher (and chat). */
-  setPlan(plan: Plan) {
+  setPlan(plan: Plan, speak = true) {
     if (plan === this.state.plan) return;
     if (plan === "standard") this.stop(false);
     else this.narrator.cancelAll();
@@ -158,7 +158,13 @@ export class LessonOrchestrator {
     this.set({ activity: this.ready ? (plan === "standard" ? this.t.readyToChat : this.t.readyToTeach) : this.state.activity });
     this.savePrefs();
     this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: plan === "standard" ? this.t.planStandard : this.t.planPro });
-    if (plan === "standard") this.greet(true);
+    if (plan === "standard") this.greet(speak);
+  }
+
+  /** Opening the chat screen: the cat says hello aloud, unless the student has already written. */
+  openChat() {
+    if (this.state.plan !== "standard" || this.narrator.activeState) return;
+    this.greet(!this.state.feed.some((f) => f.kind === "student"));
   }
 
   /** The study cat's opening line in the chat (spoken only after a user action, as browsers require). */

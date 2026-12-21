@@ -3,12 +3,16 @@ import type { LessonState } from "@/lib/orchestrator/lesson";
 
 /**
  * Opens the app, waits for both demo materials, and uses the timed (silent) voice at double speed.
- * By default it opens the Pro plan in English on the Presentation tab; pass plan/lang/classroom to change that.
+ * By default it opens the class screen of the Pro plan in English on the Presentation tab; pass
+ * plan/lang/classroom to change that, or screen: "setup" for the setup screen.
  */
-export async function openApp(page: Page, opts: { rate?: number; plan?: "standard" | "pro"; lang?: "vi" | "en"; classroom?: boolean } = {}) {
+export async function openApp(
+  page: Page,
+  opts: { rate?: number; plan?: "standard" | "pro"; lang?: "vi" | "en"; classroom?: boolean; screen?: "setup" | "class" } = {},
+) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`/?plan=${opts.plan ?? "pro"}&lang=${opts.lang ?? "en"}`);
+  await page.goto(`/?plan=${opts.plan ?? "pro"}&lang=${opts.lang ?? "en"}${opts.screen === "setup" ? "" : "&screen=class"}`);
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   await page.evaluate((rate) => {
     const L = (window as any).__lesson;

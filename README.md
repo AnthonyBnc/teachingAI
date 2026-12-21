@@ -4,10 +4,15 @@ An AI instructor teaches a lesson from two learning materials, a **PowerPoint de
 
 ## Plans (demo)
 
-The header switches between two plans (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`):
+The app has two screens, modelled on PowerPoint:
+
+- **Setup** (like the normal editing view): slide thumbnails on the left, the selected slide and its speaker notes in the middle, and the settings on the right: plan, lesson materials, AI model, teaching language, difficulty, voice, speed and volume. **Present from beginning** (F5) or **From slide N** (Shift+F5) opens the class screen; in Standard, **Start chatting**.
+- **Class** (like Slide Show): where the student talks with the AI. **Setup** (or Esc) goes back; a running lesson is paused, and the cat stops talking.
+
+The plan is chosen in setup (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`, and `&screen=class` to open the class screen directly):
 
 - **Standard: chat with the AI study cat.** The cat does not teach on its own. It waits for the student (high-school level), answers by text or voice from the textbook and slides, handles small talk, and reacts when tapped (laughs, winks, gets dizzy after many taps, dozes off when left alone). While it speaks, its mouth moves with the speech.
-- **Pro: the AI teacher in a 3D classroom**, plus everything in Standard. A 3D teacher stands next to the board and teaches the lesson: the board shows the current slide with the bullet being discussed highlighted, and she points at it. If no presentation is given ("Teach without slides" in the materials panel), the board becomes a chalkboard with topics taken from the textbook. One fixed camera; no viewpoints, role-play mode or VR. Her lips follow the speech (browser voices report word positions; the mouth shape is estimated from the letters being spoken).
+- **Pro: the AI teacher in a 3D classroom**, plus everything in Standard. A 3D teacher, nearly the height of the frame, stands in front of the board and teaches the lesson: the board shows the current slide with the bullet being discussed highlighted, and she points at it. If no presentation is given ("Teach without slides" in the setup screen's materials), the board becomes a chalkboard with topics taken from the textbook. One fixed camera; no viewpoints, role-play mode or VR. Her lips follow the speech (browser voices report word positions; the mouth shape is estimated from the letters being spoken).
 
 The interface and the teaching are available in **Vietnamese and English** (Vietnamese by default, with Vietnamese demo materials); the instructor can also teach in Spanish and French.
 
@@ -69,17 +74,17 @@ The end-to-end tests run with `GEMINI_API_KEY` forced empty, so they never call 
 
 ## What to try
 
-1. **Start Lesson** (Pro). The AI analyses the slide, retrieves textbook passages (listed in the left sidebar), streams an explanation, then narrates it with live captions and word highlighting. The bullet being discussed is highlighted on the slide.
+1. **Present from beginning** in setup, or **Start Lesson** in the classroom (Pro). The AI analyses the slide, retrieves textbook passages, streams an explanation, then narrates it with live captions and word highlighting. The bullet being discussed is highlighted on the slide.
 2. **Pause / Resume** (or Space). Narration stops and continues from the exact word.
-3. Drag **Speed** or **Volume** while it speaks. Playback continues from the current word; the explanation is not regenerated.
+3. Go back to **Setup** and drag **Speed** or **Volume**, then continue the lesson. Playback continues from the current word; the explanation is not regenerated.
 4. **Ask a question** in the right panel. The AI pauses, retrieves, answers with slide and page references, reads the answer aloud, then offers to resume (it resumes on its own after 10 s unless someone keeps typing).
 5. **Ask by voice.** Tap the microphone next to the question box and speak. The instructor pauses at the current word, shows your words as they are recognised, and answers once you stop talking. Cancelling resumes the lesson. This needs a browser with speech recognition (Chrome, Edge or Safari) and microphone permission. Chrome and Edge process the audio with their online speech service.
 6. **Answer a check question.** After each slide the AI asks a question (taken from the textbook's review questions when one matches) and waits for answers. A typed answer is compared with the textbook passage, and the AI gives feedback.
 7. **Repeat** replays the slide's explanation. **Explain Further** pulls more detail from the textbook. If there is none, it says so.
 8. Click any **Textbook p. N** chip to open that page in the built-in PDF viewer with the cited passage called out.
-9. **Replace** either file in the left sidebar with your own `.pdf` / `.pptx`.
+9. **Replace** either file in the setup screen with your own `.pdf` / `.pptx`.
 
-The AI moves on by itself and logs its **AI decisions** in the interaction feed, for example adding a recap when students seemed unsure. The coordinator can jump slides, stop, change language (Tiếng Việt / English / Español / Français) or difficulty at any time.
+The AI moves on by itself and logs its **AI decisions** in the interaction feed, for example adding a recap when students seemed unsure. The coordinator can jump slides or stop at any time, and change the language (Tiếng Việt / English / Español / Français) or difficulty in setup.
 
 ## Architecture
 

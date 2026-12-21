@@ -1,98 +1,12 @@
 "use client";
 import { useRef } from "react";
-import { AlertCircle, BookOpen, Check, CheckCircle2, Database, FileSearch, FileText, Loader2, PenLine, Presentation, Upload } from "lucide-react";
+import { AlertCircle, CheckCircle2, Database, FileText, Loader2, PenLine, Presentation, Upload } from "lucide-react";
 import type { MaterialMeta } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { SectionLabel } from "./common";
 import { Button } from "./ui/button";
 import { Tip } from "./ui/tooltip";
-
-export function MaterialsSidebar() {
-  const s = useLesson();
-  const t = useT();
-  const orch = useOrchestrator();
-  const slides = s.deck.slides;
-  const done = s.completedSlides.length;
-  const pct = slides.length ? Math.round((done / slides.length) * 100) : 0;
-  // One row per page (the best-scoring passage on it).
-  const retrieved = Object.values(
-    s.retrieved.reduce<Record<number, (typeof s.retrieved)[number] & { hits: number }>>((acc, r) => {
-      const prev = acc[r.page];
-      acc[r.page] = prev ? { ...prev, score: Math.max(prev.score, r.score), hits: prev.hits + 1 } : { ...r, hits: 1 };
-      return acc;
-    }, {}),
-  ).sort((a, b) => b.score - a.score);
-  const maxScore = Math.max(1, ...retrieved.map((r) => r.score));
-
-  return (
-    <aside className="flex min-h-0 flex-col gap-3 overflow-hidden">
-      <MaterialsPanel className="panel" />
-      <div className="panel flex min-h-0 flex-1 flex-col p-3">
-        <SectionLabel right={<span className="text-[11px] font-semibold tabular-nums text-slate-300">{pct}%</span>}>{t.lessonProgress}</SectionLabel>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-          <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-700" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="mt-1 text-[10.5px] text-slate-500">
-          {t.slidesTaught(done, slides.length || "–")}
-        </div>
-        <ol className="scroll-thin mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
-          {slides.map((sl) => {
-            const active = sl.index === s.slideIndex;
-            const complete = s.completedSlides.includes(sl.index);
-            return (
-              <li key={sl.index}>
-                <button
-                  onClick={() => orch.goToSlide(sl.index)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
-                    active ? "bg-indigo-400/10 text-white" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold tabular-nums",
-                      complete ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300" : active ? "border-indigo-400 text-indigo-200" : "border-white/15 text-slate-500",
-                    )}
-                  >
-                    {complete ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : sl.index + 1}
-                  </span>
-                  <span className="truncate">{sl.title}</span>
-                  {active && s.running && <span className="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-indigo-400" />}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-
-      <div className="panel shrink-0 p-3">
-        <SectionLabel icon={<FileSearch className="h-3 w-3" />}>{t.retrievedTitle}</SectionLabel>
-        {retrieved.length === 0 ? (
-          <p className="mt-2 text-[11px] text-slate-500">{t.retrievedEmpty}</p>
-        ) : (
-          <ul className="mt-2 space-y-1.5">
-            {retrieved.map((r, i) => (
-              <li key={i}>
-                <Tip content={t.passagesTip(r.hits, r.score.toFixed(2))} side="right">
-                  <button onClick={() => orch.openTextbookPage(r.page)} className="group flex w-full cursor-pointer items-center gap-2 text-left">
-                    <BookOpen className="h-3 w-3 shrink-0 text-sky-400/70" />
-                    <span className="w-8 shrink-0 text-[11px] tabular-nums text-slate-300">{s.settings.uiLanguage === "vi" ? "tr." : "p."} {r.page}</span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500 group-hover:text-slate-300">{r.heading}</span>
-                    <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
-                      <span className="block h-full rounded-full bg-sky-400/70" style={{ width: `${(r.score / maxScore) * 100}%` }} />
-                    </span>
-                  </button>
-                </Tip>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 
 /** The textbook and presentation cards with upload, reset and "no slides" actions. */
 export function MaterialsPanel({ className, compact }: { className?: string; compact?: boolean }) {

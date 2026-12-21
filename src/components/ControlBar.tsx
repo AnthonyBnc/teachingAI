@@ -1,13 +1,8 @@
 "use client";
-import { ChevronLeft, ChevronRight, Gauge, Languages, Mic2, Pause, Play, RotateCcw, ShieldCheck, Signal, Square, Volume1, Volume2, VolumeX, Wand2 } from "lucide-react";
-import type { Difficulty, Language } from "@/lib/types";
-import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
-import { SIMULATED_VOICE } from "@/lib/orchestrator/lesson";
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, ShieldCheck, Square, Volume1, Volume2, VolumeX, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { Button } from "./ui/button";
-import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { Slider } from "./ui/slider";
 import { Tip } from "./ui/tooltip";
 
 export function ControlBar() {
@@ -20,9 +15,6 @@ export function ControlBar() {
   const hasExplanation = !!s.explanations[s.slideIndex]?.complete;
   const { settings } = s;
   const VolIcon = settings.volume === 0 ? VolumeX : settings.volume < 0.5 ? Volume1 : Volume2;
-
-  const voicesForLang = s.voices.filter((v) => v.lang.toLowerCase().startsWith(LANGUAGE_LABELS[settings.language].bcp47));
-  const otherVoices = s.voices.filter((v) => !voicesForLang.includes(v));
 
   return (
     <footer className="panel flex shrink-0 items-stretch gap-0 overflow-x-auto px-2 py-2 scroll-thin">
@@ -90,79 +82,14 @@ export function ControlBar() {
         </Tip>
       </Group>
 
-      <Group label={t.speed(settings.rate.toFixed(2).replace(/0$/, ""))}>
-        <Gauge className="h-4 w-4 shrink-0 text-slate-500" />
-        <Slider className="w-[68px] 2xl:w-[84px]" min={0.5} max={2} step={0.05} value={[settings.rate]} onValueChange={([v]) => orch.setRate(v)} aria-label={t.speakingSpeed} />
+      <Group label={t.volume(Math.round(settings.volume * 100))} last>
+        <Tip content={t.mute}>
+          <Button size="icon" onClick={() => orch.setVolume(settings.volume > 0 ? 0 : 0.8)} aria-label={t.mute}>
+            <VolIcon />
+          </Button>
+        </Tip>
       </Group>
 
-      <Group label={t.volume(Math.round(settings.volume * 100))}>
-        <button onClick={() => orch.setVolume(settings.volume > 0 ? 0 : 0.8)} className="cursor-pointer text-slate-500 hover:text-slate-200" aria-label={t.mute}>
-          <VolIcon className="h-4 w-4" />
-        </button>
-        <Slider className="w-[62px] 2xl:w-[76px]" min={0} max={1} step={0.01} value={[settings.volume]} onValueChange={([v]) => orch.setVolume(v)} aria-label={t.volumeAria} />
-      </Group>
-
-      <Group label={t.voice}>
-        <Select value={settings.voiceURI ?? SIMULATED_VOICE} onValueChange={(v) => orch.setVoice(v)}>
-          <SelectTrigger className="w-[136px] 2xl:w-[150px]" aria-label={t.voice}>
-            <Mic2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <SelectValue placeholder={t.voice} />
-          </SelectTrigger>
-          <SelectContent className="w-[280px]">
-            {voicesForLang.length > 0 && (
-              <SelectGroup>
-                <SelectGroupLabel>{t.voicesFor(LANGUAGE_LABELS[settings.language].label)}</SelectGroupLabel>
-                {voicesForLang.map((v) => (
-                  <SelectItem key={v.uri} value={v.uri}>
-                    {v.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            {otherVoices.length > 0 && (
-              <SelectGroup>
-                <SelectGroupLabel>{t.otherVoices}</SelectGroupLabel>
-                {otherVoices.slice(0, 40).map((v) => (
-                  <SelectItem key={v.uri} value={v.uri}>
-                    {v.name} ({v.lang})
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            <SelectGroup>
-              <SelectGroupLabel>{t.fallback}</SelectGroupLabel>
-              <SelectItem value={SIMULATED_VOICE}>{t.silentVoice}</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </Group>
-
-      <Group label={t.languageLevel} last>
-        <Select value={settings.language} onValueChange={(v) => orch.setLanguage(v as Language)}>
-          <SelectTrigger className="w-[118px]" aria-label={t.teachingLanguage}>
-            <Languages className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(LANGUAGE_LABELS) as Language[]).map((l) => (
-              <SelectItem key={l} value={l}>
-                {LANGUAGE_LABELS[l].label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={settings.difficulty} onValueChange={(v) => orch.setDifficulty(v as Difficulty)}>
-          <SelectTrigger className="w-[132px]" aria-label={t.difficulty}>
-            <Signal className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="beginner">{t.level.beginner}</SelectItem>
-            <SelectItem value="intermediate">{t.level.intermediate}</SelectItem>
-            <SelectItem value="advanced">{t.level.advanced}</SelectItem>
-          </SelectContent>
-        </Select>
-      </Group>
     </footer>
   );
 }

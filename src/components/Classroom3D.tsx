@@ -13,8 +13,12 @@ import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
 
 const MODEL_URL = "/models/teacher.vrm";
-const BOARD = { x: -0.7, y: 1.72, z: -2.94, w: 3.7, h: 2.08 };
-const TEACHER = { x: 1.7, z: -1.75 };
+const BOARD = { x: -0.25, y: 1.62, z: -2.94, w: 3.3, h: 1.86 };
+// The teacher stands well in front of the board, so that she fills most of the frame's height
+// while the board behind her (farther from the camera) still fits.
+const TEACHER = { x: 1.5, z: -0.7 };
+/** Camera: eye height, distance, and vertical field of view (degrees). */
+const CAM = { y: 0.92, z: 2.25, fov: 38 };
 
 interface BoardInput {
   slide: Slide | undefined;
@@ -103,9 +107,12 @@ export function Classroom3D() {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#d9d2c3");
-    const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 50);
-    camera.position.set(0.25, 1.55, 3.1);
-    camera.lookAt(0.25, 1.5, -2);
+    const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 0.1, 50);
+    const aim = (x: number) => {
+      camera.position.set(x, CAM.y, CAM.z);
+      camera.lookAt(x, CAM.y + 0.1, -3);
+    };
+    aim(0.5);
 
     const room = buildRoom(scene);
     const boardCanvas = document.createElement("canvas");
@@ -166,10 +173,10 @@ export function Classroom3D() {
       const h = el.clientHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      // Keep the board and teacher in view on narrow panels.
-      // Horizontal field of view of about 60 degrees, but never less than 36 degrees vertically.
-      const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(30)) / camera.aspect));
-      camera.fov = Math.min(62, Math.max(36, vfov));
+      // The vertical field of view is fixed, so the teacher keeps her size (nearly the frame's
+      // height). On narrower panels the camera slides toward her and the board is cropped instead.
+      camera.fov = CAM.fov;
+      aim(THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(camera.aspect, 1.1, 1.7, 1.05, 0.35), 0.35, 1.05));
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize);
