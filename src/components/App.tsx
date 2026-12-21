@@ -194,13 +194,14 @@ function Shell() {
   if (screen === "setup") return <SetupScreen onPresent={(f) => void present(f)} monitor={monitor} onMonitor={setMonitor} notice={notice} />;
   if (screen === "presenter") return <PresenterView placed={placed} onEnd={endShow} />;
   return (
-    <div className="flex h-screen min-h-[640px] flex-col gap-3 p-3" data-plan={s.plan} data-screen="class">
+    <div className="flex min-h-[100dvh] flex-col gap-2 p-2 sm:gap-3 sm:p-3 max-lg:overflow-x-clip lg:h-screen lg:min-h-[640px]" data-plan={s.plan} data-screen="class">
       <ClassHeader onBack={endShow} />
       {s.plan === "standard" ? (
         <ChatStage />
       ) : (
         <>
-          <main className="grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 380px)" }}>
+          {/* Wide screens: the classroom beside the instructor panel. Phones and tablets: stacked. */}
+          <main className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(300px,58svh)_minmax(540px,82svh)] gap-2 sm:gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-1">
             <PresentationViewer />
             <InstructorPanel />
           </main>
@@ -292,13 +293,13 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
   const ready = s.textbook.status === "ready" && s.deck.status === "ready";
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-4 px-1">
+    <header className="flex h-12 shrink-0 items-center gap-2 px-1 sm:gap-4">
       <Tip side="bottom" content={t.setup.backTip}>
-        <Button size="sm" variant="secondary" onClick={onBack} className="h-8" data-testid="back-to-setup">
-          <ChevronLeft className="!h-3.5 !w-3.5" /> {t.setup.back}
+        <Button size="sm" variant="secondary" onClick={onBack} className="h-8 shrink-0" data-testid="back-to-setup" aria-label={t.setup.back}>
+          <ChevronLeft className="!h-3.5 !w-3.5" /> <span className="hidden sm:inline">{t.setup.back}</span>
         </Button>
       </Tip>
-      <div className="flex items-center gap-2.5">
+      <div className="hidden items-center gap-2.5 md:flex">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_6px_20px_-6px_rgba(99,102,241,0.8)]">
           <GraduationCap className="h-4.5 w-4.5 text-white" />
         </div>
@@ -307,33 +308,33 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
           <div className="text-[10.5px] text-slate-500">{pro ? t.planPro : t.planStandard}</div>
         </div>
       </div>
-      <div className="h-7 w-px bg-white/[0.08]" />
-      <div className="min-w-0 leading-tight">
+      <div className="hidden h-7 w-px bg-white/[0.08] md:block" />
+      <div className="min-w-0 flex-1 leading-tight md:flex-none">
         <div className="truncate text-[13px] font-medium text-slate-200">{title ? title.title : t.loadingLesson}</div>
         <div className="truncate text-[10.5px] text-slate-500">{s.textbook.pages[0]?.heading ?? s.textbook.fileName}</div>
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
-        <div className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1", meta.pill)} data-testid="status-pill">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className={cn("hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 sm:flex", meta.pill)} data-testid="status-pill">
           <span className={cn("h-1.5 w-1.5 rounded-full", meta.dot)} />
           {pro ? t.status[s.status] : s.narration.state === "playing" ? t.chatStatus.teaching : t.chatStatus[s.status]}
         </div>
         {pro && (
-          <div className="flex items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] tabular-nums text-slate-400 ring-1 ring-white/[0.06]">
+          <div className="hidden items-center gap-1.5 rounded-full md:flex bg-white/[0.04] px-2.5 py-1 text-[11px] tabular-nums text-slate-400 ring-1 ring-white/[0.06]">
             <Clock className="h-3 w-3" />
             {s.startedAt ? formatClock(now - s.startedAt) : "00:00"}
           </div>
         )}
         <AiEngineBadge />
         <Tip side="bottom" content={s.engine === "browser" ? t.browserTtsHint : t.silentHint}>
-          <div className="flex cursor-help items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-400 ring-1 ring-white/[0.06]">
+          <div className="hidden cursor-help items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-400 ring-1 ring-white/[0.06] xl:flex">
             {s.engine === "browser" ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
             {s.engine === "browser" ? t.browserTts : t.silentNarration}
           </div>
         </Tip>
         {pro && (
           <Tip side="bottom" content={t.guidedDemoHint}>
-            <Button size="sm" variant="secondary" onClick={() => orch.runGuidedDemo()} disabled={!ready || s.demo.active} className="h-8">
+            <Button size="sm" variant="secondary" onClick={() => orch.runGuidedDemo()} disabled={!ready || s.demo.active} className="hidden h-8 lg:inline-flex">
               <PlayCircle className="!h-3.5 !w-3.5 text-indigo-300" />
               {s.demo.active ? s.demo.step || t.demoRunning : t.guidedDemo}
             </Button>

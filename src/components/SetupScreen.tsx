@@ -54,28 +54,28 @@ export function SetupScreen({
   });
 
   return (
-    <div className="flex h-screen min-h-[640px] flex-col gap-3 p-3" data-plan={s.plan} data-screen="setup">
-      <header className="flex h-12 shrink-0 items-center gap-4 px-1">
+    <div className="flex min-h-[100dvh] flex-col gap-2 p-2 sm:gap-3 sm:p-3 lg:h-screen lg:min-h-[640px]" data-plan={s.plan} data-screen="setup">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-1 sm:gap-4 lg:h-12 lg:flex-nowrap">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_6px_20px_-6px_rgba(99,102,241,0.8)]">
             <GraduationCap className="h-4.5 w-4.5 text-white" />
           </div>
           <div className="leading-tight">
             <div className="text-[14px] font-semibold tracking-tight text-white">{t.appName}</div>
-            <div className="text-[10.5px] text-slate-500">{t.tagline}</div>
+            <div className="hidden text-[10.5px] text-slate-500 sm:block">{t.tagline}</div>
           </div>
         </div>
-        <div className="h-7 w-px bg-white/[0.08]" />
-        <div className="min-w-0 leading-tight">
+        <div className="hidden h-7 w-px bg-white/[0.08] lg:block" />
+        <div className="hidden min-w-0 leading-tight lg:block">
           <div className="flex items-center gap-2 text-[13px] font-medium text-slate-200">
             <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" /> {t.setup.title}
             <span className="truncate text-slate-500">· {slides[0]?.title ?? t.loadingLesson}</span>
           </div>
           <div className="truncate text-[10.5px] text-slate-500">{t.setup.subtitle}</div>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <LanguageToggle />
-          <div className="flex items-center gap-1.5">
+          <div className="hidden items-center gap-1.5 md:flex">
             <Tip side="bottom" className="max-w-xs" content={t.present.monitorHint(second)}>
               <span className="flex cursor-help items-center gap-1 text-slate-500" data-testid="monitor-hint">
                 <MonitorPlay className="h-4 w-4" />
@@ -95,18 +95,20 @@ export function SetupScreen({
               </Select>
           </div>
           {pro && (
-            <Button variant="secondary" onClick={() => onPresent(false)} disabled={!ready} title="Shift+F5">
+            <Button variant="secondary" onClick={() => onPresent(false)} disabled={!ready} title="Shift+F5" className="hidden sm:inline-flex">
               {t.setup.presentFromCurrent(s.slideIndex + 1)}
             </Button>
           )}
           <Button variant="primary" onClick={() => onPresent(true)} disabled={!ready} className="px-4" data-testid="start-class">
             <Play /> {pro ? t.setup.presentFromStart : t.setup.startChat}
-            <kbd className="ml-1 rounded bg-white/15 px-1 text-[10px] font-medium">{t.setup.startHint}</kbd>
+            <kbd className="ml-1 hidden rounded bg-white/15 px-1 text-[10px] font-medium lg:inline">{t.setup.startHint}</kbd>
           </Button>
         </div>
       </header>
 
-      <main className="grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(168px, 208px) minmax(0, 1fr) minmax(320px, 360px)" }}>
+      {/* Wide screens: slide rail, preview and settings side by side. Phones and tablets: the preview,
+          then the settings, then the slides. */}
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 sm:gap-3 lg:grid-cols-[minmax(168px,208px)_minmax(0,1fr)_minmax(320px,360px)]">
         <SlideRail />
         <SlidePreview />
         <SettingsPane withPlan />
@@ -140,7 +142,7 @@ function SlideRail() {
   const orch = useOrchestrator();
   const slides = s.deck.slides;
   return (
-    <nav className="panel flex min-h-0 flex-col p-3" aria-label={t.setup.slides}>
+    <nav className="panel flex min-h-0 flex-col p-3 max-lg:order-last max-lg:max-h-[50svh]" aria-label={t.setup.slides}>
       <SectionLabel right={<span className="text-[11px] tabular-nums text-slate-400">{slides.length || "–"}</span>}>{t.setup.slides}</SectionLabel>
       <ol className="scroll-thin mt-2 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
         {slides.map((sl) => {
@@ -181,8 +183,8 @@ function SlidePreview() {
   const slide = slides[s.slideIndex];
   const footer = slides[0] ? `${slides[0].title}${slides[0].bullets[1] ? ` · ${slides[0].bullets[1]}` : ""}` : s.deck.fileName;
   return (
-    <section className="panel flex min-h-0 flex-col overflow-hidden">
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-[#0b0f17]/60 p-6">
+    <section className="panel flex min-h-0 flex-col overflow-hidden max-lg:order-first">
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-[#0b0f17]/60 p-3 sm:p-6">
         <div className="w-full" style={{ maxWidth: "min(100%, calc((100vh - 300px) * 16 / 9))" }}>
           {slide ? (
             <div className="overflow-hidden rounded-md shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] ring-1 ring-white/10" data-testid="setup-slide">

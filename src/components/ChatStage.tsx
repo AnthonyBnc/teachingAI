@@ -30,7 +30,7 @@ function sentenceAt(text: string, char: number): { sentence: string; offset: num
 export function ChatStage() {
   const [typing, setTyping] = useState(false);
   return (
-    <main className="relative grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 400px)" }}>
+    <main className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(300px,44svh)_minmax(460px,72svh)] gap-2 sm:gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:grid-rows-1">
       <CatStage typing={typing} />
       <ChatConversation onTyping={setTyping} />
     </main>
@@ -93,7 +93,7 @@ export function CatStage({ typing = false, projector = false }: { typing?: boole
           <span style={{ left: "28%", top: "62%", animationDelay: "3.1s" }} />
         </div>
         <Mascot
-          className="relative h-[min(56vh,440px)] w-[min(56vh,440px)] max-w-[80%] [filter:drop-shadow(0_12px_28px_rgba(0,0,0,0.45))_drop-shadow(0_0_1px_rgba(0,0,0,0.6))]"
+          className="relative h-[min(32svh,280px)] w-[min(32svh,280px)] md:h-[min(56vh,440px)] md:w-[min(56vh,440px)] max-w-[80%] [filter:drop-shadow(0_12px_28px_rgba(0,0,0,0.45))_drop-shadow(0_0_1px_rgba(0,0,0,0.6))]"
           speaking={speaking}
           thinking={s.answering && !speaking}
           listening={s.listening.active}

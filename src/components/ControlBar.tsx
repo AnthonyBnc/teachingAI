@@ -17,7 +17,7 @@ export function ControlBar() {
   const VolIcon = settings.volume === 0 ? VolumeX : settings.volume < 0.5 ? Volume1 : Volume2;
 
   return (
-    <footer className="panel flex shrink-0 items-stretch gap-0 overflow-x-auto px-2 py-2 scroll-thin">
+    <footer className="panel flex shrink-0 items-stretch gap-0 overflow-x-auto px-2 py-2 scroll-thin max-lg:sticky max-lg:bottom-2 max-lg:z-20 max-lg:bg-slate-950/95 max-lg:backdrop-blur">
       <Tip content={t.coordinatorTip}>
         <div className="flex shrink-0 flex-col justify-center gap-0.5 border-r border-white/[0.06] pl-2 pr-3 2xl:pr-4">
           <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-amber-300/90">

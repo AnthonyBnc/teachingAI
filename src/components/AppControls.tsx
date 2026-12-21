@@ -56,7 +56,7 @@ export function AiEngineBadge() {
   const content = (
     <>
       {model.lastError && gemini ? <AlertTriangle className="h-3 w-3 text-rose-300" /> : gemini ? <Sparkles className="h-3 w-3" /> : <Cpu className="h-3 w-3" />}
-      {gemini ? t.engine.badgeGemini(model.label) : t.engine.badgeSimulated}
+      <span className="hidden sm:inline">{gemini ? t.engine.badgeGemini(model.label) : t.engine.badgeSimulated}</span>
     </>
   );
   if (!canGemini) {
