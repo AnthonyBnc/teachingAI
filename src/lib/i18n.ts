@@ -192,6 +192,18 @@ const en = {
   zzz: "The cat dozed off. Tap to wake it up.",
   you: "You",
   stopSpeaking: "Stop talking",
+  quickActions: {
+    summary: { label: "Summarize", prompt: "Summarize what we just talked about in 3 short points." },
+    example: { label: "Give an example", prompt: "Give me a real-life example of that." },
+    simpler: { label: "Explain simpler", prompt: "Explain that more simply, like I'm 10 years old." },
+    quiz: { label: "Quiz me", prompt: "Quiz me with one short question on this topic, then wait for my answer." },
+  },
+  chatEmptyTitle: "Ask the study cat anything",
+  chatEmptyBody: "Answers come from your lesson materials, with the page they came from.",
+  catStatus: { idle: "Online", thinking: "Thinking…", speaking: "Talking", listening: "Listening" },
+  copy: "Copy",
+  copied: "Copied",
+  messages: (n: number) => `${n} message${n === 1 ? "" : "s"}`,
 };
 
 export type Strings = typeof en;
@@ -368,6 +380,18 @@ const vi: Strings = {
   zzz: "Mèo ngủ gật rồi. Chạm để đánh thức.",
   you: "Bạn",
   stopSpeaking: "Ngừng nói",
+  quickActions: {
+    summary: { label: "Tóm tắt", prompt: "Tóm tắt lại điều mình vừa nói trong 3 ý ngắn." },
+    example: { label: "Cho ví dụ", prompt: "Cho mình một ví dụ thực tế về điều đó." },
+    simpler: { label: "Giải thích dễ hơn", prompt: "Giải thích dễ hiểu hơn nữa, như cho học sinh lớp 5." },
+    quiz: { label: "Đố mình", prompt: "Đố mình một câu hỏi ngắn về chủ đề này rồi chờ mình trả lời." },
+  },
+  chatEmptyTitle: "Hỏi mèo AI bất cứ điều gì",
+  chatEmptyBody: "Mèo trả lời theo học liệu của bài, kèm trang trích dẫn.",
+  catStatus: { idle: "Đang online", thinking: "Đang nghĩ…", speaking: "Đang nói", listening: "Đang nghe" },
+  copy: "Sao chép",
+  copied: "Đã chép",
+  messages: (n: number) => `${n} tin nhắn`,
 };
 
 export const STRINGS: Record<UiLanguage, Strings> = { en, vi };

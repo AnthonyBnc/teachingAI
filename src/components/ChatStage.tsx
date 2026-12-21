@@ -2,13 +2,14 @@
 // Standard plan: a chat with the AI study cat. The cat doesn't teach on its own; it waits for the
 // student, answers from the lesson materials, and talks with a moving mouth.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Mic, Mic2, SendHorizontal, Settings2, Square, X } from "lucide-react";
+import { BookOpen, Check, CircleHelp, Copy, Lightbulb, ListChecks, MessageCircle, Mic, Mic2, SendHorizontal, Settings2, Smile, Sparkles, Square, X } from "lucide-react";
 import type { Difficulty, FeedItem } from "@/lib/types";
 import { SIMULATED_VOICE } from "@/lib/orchestrator/state";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { Mascot } from "./Mascot";
+import { StageBackdrop } from "./StageBackdrop";
 import { MaterialsPanel } from "./MaterialsSidebar";
 import { ListeningPanel } from "./InstructorPanel";
 import { NarratedText, SourceChips } from "./common";
@@ -37,17 +38,20 @@ export function ChatStage() {
   const orch = useOrchestrator();
   const [panel, setPanel] = useState<"materials" | "settings" | null>(null);
   const [typing, setTyping] = useState(false);
+  const messageCount = s.feed.filter((f) => f.kind === "student" || f.kind === "answer" || f.kind === "further").length;
 
   const n = s.narration;
   const speaking = n.state === "playing" && !!n.tag;
   const text = n.texts[n.seg] ?? "";
   const { sentence, offset } = useMemo(() => sentenceAt(text, n.char), [text, n.char]);
   const lastFeed = s.feed[s.feed.length - 1];
+  const catStatus: "idle" | "thinking" | "speaking" | "listening" = s.listening.active ? "listening" : speaking ? "speaking" : s.answering ? "thinking" : "idle";
 
   return (
     <main className="relative grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 400px)" }}>
       {/* Stage */}
       <section className="chat-stage relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06]">
+        <StageBackdrop />
         <div className="absolute right-3 top-3 z-20 flex gap-1.5">
           <Button size="sm" variant={panel === "materials" ? "primary" : "secondary"} onClick={() => setPanel(panel === "materials" ? null : "materials")} aria-pressed={panel === "materials"}>
             <BookOpen className="!h-3.5 !w-3.5" /> {t.materials}
@@ -57,9 +61,16 @@ export function ChatStage() {
           </Button>
         </div>
 
-        <div className="absolute left-4 top-3 z-10 leading-tight">
-          <div className="text-[15px] font-semibold text-white">{t.companionName}</div>
-          <div className="text-[11px] text-slate-400">{t.companionRole}</div>
+        <div className="absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/40 py-1.5 pl-1.5 pr-3 shadow-lg backdrop-blur" data-testid="cat-card">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/mascot/idle.png" alt="" className="h-8 w-8 rounded-lg bg-amber-100/90 object-contain p-0.5" />
+          <div className="leading-tight">
+            <div className="text-[14px] font-semibold text-white">{t.companionName}</div>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span className={cn("status-dot h-1.5 w-1.5 rounded-full", catStatus === "idle" ? "bg-emerald-400" : catStatus === "thinking" ? "bg-amber-400" : "bg-teal-300")} data-active={catStatus !== "idle"} />
+              {t.catStatus[catStatus]} · {t.companionRole}
+            </div>
+          </div>
         </div>
 
         {/* Speech bubble */}
@@ -82,8 +93,15 @@ export function ChatStage() {
 
         {/* The cat */}
         <div className="relative flex min-h-0 flex-1 items-end justify-center pb-6">
+          <div aria-hidden className={cn("cat-glow pointer-events-none absolute bottom-[8%] left-1/2 h-[46%] w-[min(60vh,480px)] -translate-x-1/2 rounded-full", catStatus !== "idle" && "cat-glow-active")} />
+          <div aria-hidden className="stage-sparkles pointer-events-none absolute inset-0">
+            <span style={{ left: "18%", top: "30%" }} />
+            <span style={{ left: "78%", top: "22%", animationDelay: "1.2s" }} />
+            <span style={{ left: "70%", top: "55%", animationDelay: "2.4s" }} />
+            <span style={{ left: "28%", top: "62%", animationDelay: "3.1s" }} />
+          </div>
           <Mascot
-            className="h-[min(56vh,440px)] w-[min(56vh,440px)] max-w-[80%]"
+            className="relative h-[min(56vh,440px)] w-[min(56vh,440px)] max-w-[80%] [filter:drop-shadow(0_12px_28px_rgba(0,0,0,0.45))_drop-shadow(0_0_1px_rgba(0,0,0,0.6))]"
             speaking={speaking}
             thinking={s.answering && !speaking}
             listening={s.listening.active}
@@ -117,13 +135,24 @@ export function ChatStage() {
 
       {/* Conversation */}
       <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02]">
-        <div className="shrink-0 border-b border-white/[0.06] px-4 py-2.5 text-[12px] font-semibold text-slate-300">{t.history}</div>
+        <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+          <MessageCircle className="h-3.5 w-3.5 text-teal-300" />
+          <span className="text-[12px] font-semibold text-slate-200">{t.history}</span>
+          {messageCount > 0 && <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-slate-400">{t.messages(messageCount)}</span>}
+        </div>
         <ChatHistory />
         <ChatInput onTyping={setTyping} />
       </section>
     </main>
   );
 }
+
+const QUICK_ACTIONS = [
+  { key: "summary", Icon: ListChecks },
+  { key: "example", Icon: Lightbulb },
+  { key: "simpler", Icon: Smile },
+  { key: "quiz", Icon: CircleHelp },
+] as const;
 
 function ChatHistory() {
   const s = useLesson();
@@ -135,6 +164,7 @@ function ChatHistory() {
   }, [items.length, last?.text]);
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="chat-history">
+      {items.length === 0 && <ChatEmpty />}
       {items.map((f) => (
         <ChatBubble key={f.id} item={f} />
       ))}
@@ -143,24 +173,63 @@ function ChatHistory() {
   );
 }
 
+function ChatEmpty() {
+  const t = useT();
+  return (
+    <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/mascot/greet.png" alt="" className="mb-3 h-20 w-20 rounded-2xl bg-amber-100/90 object-contain p-1 shadow-lg" />
+      <div className="text-[13.5px] font-semibold text-slate-100">{t.chatEmptyTitle}</div>
+      <div className="mt-1 max-w-[240px] text-[12px] leading-relaxed text-slate-400">{t.chatEmptyBody}</div>
+    </div>
+  );
+}
+
 function ChatBubble({ item }: { item: FeedItem }) {
   const t = useT();
   const mine = item.kind === "student";
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(item.text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
   return (
-    <div className={cn("feed-enter flex gap-2", mine ? "justify-end" : "justify-start")} data-role={mine ? "student" : "companion"}>
+    <div className={cn("feed-enter group flex gap-2", mine ? "justify-end" : "justify-start")} data-role={mine ? "student" : "companion"}>
       {!mine && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src="/mascot/idle.png" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-100/90 object-contain p-0.5" />
+        <img src="/mascot/idle.png" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-100/90 object-contain p-0.5 ring-2 ring-amber-200/20" />
       )}
-      <div
-        className={cn(
-          "max-w-[85%] rounded-2xl px-3 py-2 text-[13.5px] leading-relaxed",
-          mine ? "rounded-br-md bg-teal-500/90 text-white" : "rounded-bl-md bg-white/[0.06] text-slate-100 ring-1 ring-white/[0.06]",
+      <div className={cn("flex max-w-[85%] flex-col", mine ? "items-end" : "items-start")}>
+        <div
+          className={cn(
+            "rounded-2xl px-3.5 py-2 text-[13.5px] leading-relaxed",
+            mine
+              ? "rounded-br-md bg-gradient-to-br from-teal-400 to-teal-600 text-white shadow-[0_6px_18px_-8px_rgba(45,212,191,0.7)]"
+              : "rounded-bl-md border border-white/[0.07] bg-gradient-to-b from-white/[0.08] to-white/[0.04] text-slate-100",
+          )}
+        >
+          {mine && item.author && item.author !== "Student" && <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/70">{t.author[item.author] ?? item.author}</div>}
+          {item.text ||
+            (item.streaming ? (
+              <span className="typing-dots text-slate-400">
+                <span>•</span>
+                <span>•</span>
+                <span>•</span>
+              </span>
+            ) : null)}
+          {!mine && item.sources && item.sources.length > 0 && <SourceChips sources={item.sources} className="mt-1.5" />}
+        </div>
+        {!mine && item.text && !item.streaming && (
+          <button
+            onClick={copy}
+            className="mt-1 flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-slate-500 opacity-0 transition-opacity hover:text-slate-200 focus:opacity-100 group-hover:opacity-100"
+          >
+            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            {copied ? t.copied : t.copy}
+          </button>
         )}
-      >
-        {mine && item.author && item.author !== "Student" && <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/70">{t.author[item.author] ?? item.author}</div>}
-        {item.text || (item.streaming ? <span className="text-slate-500">…</span> : null)}
-        {!mine && item.sources && item.sources.length > 0 && <SourceChips sources={item.sources} className="mt-1.5" />}
       </div>
     </div>
   );
@@ -174,6 +243,7 @@ function ChatInput({ onTyping }: { onTyping: (v: boolean) => void }) {
   const ready = s.textbook.status === "ready" && s.deck.status === "ready";
   const listening = s.listening.active;
   const asked = s.feed.some((f) => f.kind === "student");
+  const answered = s.feed.some((f) => f.kind === "answer" && !f.streaming && !!f.text);
 
   useEffect(() => {
     onTyping(value.trim().length > 0);
@@ -196,6 +266,21 @@ function ChatInput({ onTyping }: { onTyping: (v: boolean) => void }) {
           </button>
         </div>
       )}
+      {asked && answered && !listening && (
+        <div className="mb-2 flex flex-wrap gap-1.5" data-testid="quick-actions">
+          {QUICK_ACTIONS.map(({ key, Icon }) => (
+            <button
+              key={key}
+              disabled={!ready || s.answering}
+              onClick={() => send(t.quickActions[key].prompt)}
+              className="flex cursor-pointer items-center gap-1 rounded-full border border-teal-400/20 bg-teal-400/[0.06] px-2.5 py-1 text-[11.5px] text-teal-100/90 transition-colors hover:border-teal-400/50 hover:bg-teal-400/[0.12] disabled:opacity-40"
+            >
+              <Icon className="h-3 w-3" />
+              {t.quickActions[key].label}
+            </button>
+          ))}
+        </div>
+      )}
       {!asked && !value && !listening && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {t.chatSuggestions.map((q) => (
@@ -203,8 +288,9 @@ function ChatInput({ onTyping }: { onTyping: (v: boolean) => void }) {
               key={q}
               disabled={!ready || s.answering}
               onClick={() => send(q)}
-              className="cursor-pointer rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11.5px] text-slate-300 hover:border-teal-400/30 hover:text-teal-200 disabled:opacity-40"
+              className="flex cursor-pointer items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11.5px] text-slate-300 transition-colors hover:border-teal-400/30 hover:text-teal-200 disabled:opacity-40"
             >
+              <Sparkles className="h-3 w-3 text-amber-300/80" />
               {q}
             </button>
           ))}
@@ -219,6 +305,8 @@ function ChatInput({ onTyping }: { onTyping: (v: boolean) => void }) {
             orch.noteTyping();
           }}
           onKeyDown={(e) => {
+            // Vietnamese/CJK input methods also send Enter to finish a word; don't send the message then.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               send(value);

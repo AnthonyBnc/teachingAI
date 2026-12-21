@@ -299,6 +299,8 @@ function QuestionInput() {
               orch.noteTyping();
             }}
             onKeyDown={(e) => {
+              // Vietnamese/CJK input methods also send Enter to finish a word; don't send the message then.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 submit();

@@ -131,7 +131,7 @@ export function Mascot({ speaking, thinking, listening, typing, poke, activity, 
             // eslint-disable-next-line @next/next/no-img-element
             <img
               key={p}
-              src={`/mascot/${p}.png`}
+              src={`/mascot/${p}.webp`}
               alt=""
               draggable={false}
               className={cn("absolute inset-0 h-full w-full object-contain object-bottom transition-opacity duration-150", p === pose ? "opacity-100" : "opacity-0")}

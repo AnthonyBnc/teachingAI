@@ -13,3 +13,5 @@ laugh.png            <-  05_cheering.png       reaction to a tap
 dash.png             <-  08_running.png        reaction to a tap
 dizzy.png            <-  09_confused.png       many taps in a row
 sleep.png            <-  04_sleeping.png       left alone for a minute
+
+The large cat uses *.webp: the same poses upscaled 2x (820x738/740) with EDSR super-resolution and the light edge fringe removed, so it stays sharp on big and Retina screens. The small chat avatars still use the PNGs.

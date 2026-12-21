@@ -13,12 +13,17 @@ export class QuestionHandler {
   private lastQuestion: string | undefined;
   /** Textbook sentences quoted in recent answers (most recent last), avoided in follow-ups. */
   private quoted: string[] = [];
+  /** Last question received, to drop an accidental double send (e.g. Enter firing twice). */
+  private lastAsked: { text: string; at: number } | null = null;
 
   constructor(private core: LessonCore) {}
 
   ask(text: string, author = "Student") {
     const q = text.trim();
     if (!q) return;
+    const now = Date.now();
+    if (this.lastAsked && this.lastAsked.text === q && now - this.lastAsked.at < 1500) return;
+    this.lastAsked = { text: q, at: now };
     this.core.pushFeed({ kind: "student", slide: this.core.state.slideIndex, text: q, author });
     this.queue = this.queue.then(() => this.handle(q)).catch((e) => console.error(e));
   }
