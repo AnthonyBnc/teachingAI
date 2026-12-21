@@ -154,7 +154,7 @@ export class LessonOrchestrator {
     if (plan === this.state.plan) return;
     if (plan === "standard") this.stop(false);
     else this.narrator.cancelAll();
-    this.set({ plan, centerTab: "classroom" });
+    this.set({ plan, centerTab: "classroom", openCheck: null });
     this.set({ activity: this.ready ? (plan === "standard" ? this.t.readyToChat : this.t.readyToTeach) : this.state.activity });
     this.savePrefs();
     this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: plan === "standard" ? this.t.planStandard : this.t.planPro });

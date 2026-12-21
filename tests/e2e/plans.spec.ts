@@ -33,6 +33,45 @@ test("Standard: the study cat waits, then answers a Vietnamese question from the
   expect(errors).toEqual([]);
 });
 
+test("Standard: quick actions stay on the topic just discussed, and the cat says mình/bạn", async ({ page }) => {
+  await openApp(page, { plan: "standard", lang: "vi" });
+  const box = page.getByLabel("Câu hỏi của học sinh");
+  const answers = (s: Awaited<ReturnType<typeof state>>) => s.feed.filter((f) => f.kind === "answer").length;
+  const ask = async (send: () => Promise<void>) => {
+    const before = answers(await state(page));
+    await send();
+    await until(page, `!s.answering && s.feed.filter((f) => f.kind === 'answer').length > ${before}`);
+    return lastFeed(await state(page), "answer").text;
+  };
+  const teacher = /(^|\s)(em|cô|các em)(\s|[,.!?])/i;
+
+  const first = await ask(async () => {
+    await box.fill("Vì sao lá cây có màu xanh?");
+    await page.keyboard.press("Enter");
+  });
+  expect(first).toContain("xanh lục");
+  expect(first).not.toMatch(teacher);
+
+  const quick = page.getByTestId("quick-actions");
+  const summary = await ask(() => quick.getByRole("button", { name: "Tóm tắt" }).click());
+  expect(summary).toContain("Mình tóm tắt nhanh");
+  expect(summary).toContain("xanh lục");
+  expect(summary).not.toContain("Tóm tắt đầu vào");
+
+  const quiz = await ask(() => quick.getByRole("button", { name: "Đố mình" }).click());
+  expect(quiz).toMatch(/^Đố bạn nè!/);
+  expect(quiz).not.toMatch(/bước sóng/);
+  expect((await state(page)).openCheck).not.toBeNull();
+
+  const verdict = await ask(async () => {
+    await box.fill("sắc tố màu xanh lục hấp thụ ánh sáng cho quang hợp");
+    await page.keyboard.press("Enter");
+  });
+  expect(verdict).toMatch(/^(Chính xác|Bạn đúng một phần|Chưa đúng lắm)/);
+  expect(verdict).not.toMatch(teacher);
+  expect((await state(page)).openCheck).toBeNull();
+});
+
 test("Standard: small talk gets a friendly reply, and tapping the cat makes it react", async ({ page }) => {
   await openApp(page, { plan: "standard", lang: "en" });
   await page.getByLabel("Student question").fill("Hi there!");

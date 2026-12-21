@@ -205,6 +205,177 @@ const sleep = (ms: number, signal: AbortSignal) =>
   });
 
 /** Emits a finished plan as a realistic token stream. */
+// ---------------------------------------------------------------------------
+// Chat requests about the conversation itself (the Standard plan's quick actions, or the same
+// words typed): "summarize", "give an example", "explain simpler", "quiz me". A keyword search
+// would match the words "summary" or "example" in the textbook, so these are recognised first
+// and answered from what was just discussed.
+
+export type ChatIntent = "summary" | "example" | "simpler" | "quiz";
+
+const END = String.raw`(?=[\s,.!?:;]|$)`;
+const INTENTS: [ChatIntent, RegExp][] = [
+  ["quiz", new RegExp(String.raw`^đố${END}|đố (mình|tớ|tôi|em|bạn)${END}|kiểm tra (mình|tớ|tôi|em)${END}|\bquiz me\b|\btest me\b|\bask me a question\b|hazme una pregunta|pose-moi une question`, "i")],
+  ["summary", new RegExp(String.raw`tóm tắt|tổng kết|tóm lại|\bsummari[sz]e\b|\bsum (it |this )?up\b|\brecap\b|\bresum(e|en|ir)\b|\brésum`, "i")],
+  ["example", new RegExp(String.raw`ví dụ|\bexamples?\b|\bejemplos?\b|\bexemples?\b`, "i")],
+  ["simpler", new RegExp(String.raw`dễ hiểu hơn|đơn giản hơn|dễ hơn|\bsimpl(er|y)\b|\beasier\b|\beli5\b|más (simple|sencillo|fácil)|plus simple`, "i")],
+];
+
+/** The conversation request a chat message makes, if any. */
+export function chatIntent(text: string): ChatIntent | null {
+  const t = text.normalize("NFC").trim();
+  for (const [intent, re] of INTENTS) if (re.test(t)) return intent;
+  return null;
+}
+
+// Words of the requests themselves; what is left names a topic ("give an example of osmosis").
+const REQUEST_WORDS = new RegExp(
+  [
+    String.raw`tóm tắt|tổng kết|tóm lại|ví dụ|thực tế|dễ hiểu|đơn giản|giải thích|học sinh lớp \d+|câu hỏi|chủ đề( này)?|trả lời|hơn nữa|kiểm tra|\d+ ý|ngắn|rồi|chờ|lại|điều|vừa|nói|(^|\s)đố(?=\s|$)`,
+    String.raw`\b(?:summari[sz]e|sum up|recap|what we (just )?(talked|said) about|real[- ]life|examples?|simpl(er|y)|easier|like i'?m \d+( years old)?|quiz me|test me|one short question|on this topic|then wait for my answer|in \d+ short points|give me|explain|of that|about that|more|that)\b`,
+  ].join("|"),
+  "gi",
+);
+
+/** The topic a chat request names besides the request itself ("" when it only refers back). */
+export function chatTopic(text: string): string {
+  const rest = text.normalize("NFC").toLowerCase().replace(REQUEST_WORDS, " ");
+  return tokenize(rest).length ? rest.trim() : "";
+}
+
+const isExampleSentence = (s: string) => /^(example|analogy|for example|comparison|ví dụ|hình ảnh so sánh|so sánh|ejemplo|analogía|exemple|analogie)\s*:/i.test(s);
+const stripExampleLead = (s: string) => s.replace(/^(example|analogy|for example|comparison|ví dụ|hình ảnh so sánh|so sánh|ejemplo|analogía|exemple|analogie)\s*:\s*/i, "");
+const isGlossary = (s: string) => /^[^:.]{2,40}:\s+\S/.test(s) && !isExampleSentence(s);
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const sameish = (a: string, b: string) => {
+  const ta = new Set(tokenize(a));
+  const tb = new Set(tokenize(b));
+  const common = [...ta].filter((t) => tb.has(t)).length;
+  return common / Math.max(1, Math.min(ta.size, tb.size)) >= 0.75;
+};
+
+/** Answers a chat request about the conversation from what was just discussed and the textbook. */
+async function* answerIntent(intent: ChatIntent, ctx: QuestionContext, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+  const B = PHRASES[ctx.language].buddy;
+  const { retriever } = ctx;
+  const find = (sentence: string) => retriever.bestSentences(sentence, { all: true, k: 8 }).find((x) => x.sentence === sentence);
+
+  // What we were just talking about: the last answer's quoted textbook sentences and its question.
+  const last = ctx.history?.[ctx.history.length - 1];
+  const lastQuotes = last
+    ? [...(ctx.recentlyQuoted ?? [])]
+        .filter((q) => last.answer.includes(q.replace(/[.!?]$/, "")))
+        .map(find)
+        .filter((x): x is ScoredSentence => !!x)
+    : [];
+  const own = chatTopic(ctx.question);
+  const query = own || [ctx.previousQuestion ?? last?.question ?? "", ...lastQuotes.map((q) => q.sentence)].join(" ").trim();
+  // Ranked by how many of the topic's words a sentence shares, then by score, so one rare word
+  // picked up from a long quote cannot outrank a sentence on the actual topic.
+  const related = (filter: (s: string) => boolean, k = 10) =>
+    query
+      ? retriever
+          .bestSentences(query, { filter, all: true, k })
+          .filter((x) => isSupported(x, 1, 0.3, true))
+          .sort((a, b) => b.matched.length - a.matched.length || b.score - a.score)
+      : [];
+  const main = own ? related((s) => plain(s) && !isExampleSentence(s))[0] : (lastQuotes[0] ?? related((s) => plain(s) && !isExampleSentence(s))[0]);
+
+  if (intent === "summary") {
+    if (!query) {
+      // Nothing discussed yet: the main ideas of the lesson, from the slides.
+      const slides = ctx.slides.filter((x) => !x.isTitleSlide && x.bullets.length).slice(0, 3);
+      const text = [B.lessonSummaryIntro, ...slides.map((x, i) => `${B.points[i]} ${x.title}: ${ensurePeriod(x.bullets[0])}`)].join(" ");
+      yield* streamPlan([seg("recap", text, slides.map((x) => slideRef(x.index)))], signal, 16);
+      return;
+    }
+    const pool = [...(own ? [] : lastQuotes), ...related((s) => plain(s) && !isExampleSentence(s) && s.length <= 180)];
+    const points: ScoredSentence[] = [];
+    for (const x of pool) if (points.length < 3 && !points.some((p) => p.sentence === x.sentence || sameish(p.sentence, x.sentence))) points.push(x);
+    if (!points.length) {
+      yield* streamPlan([seg("concept", PHRASES[ctx.language].chatNotCovered, [])], signal, 16);
+      return;
+    }
+    const asText = (x: ScoredSentence) => {
+      if (!isGlossary(x.sentence)) return x.sentence;
+      const [word, ...meaning] = x.sentence.split(":");
+      return `${word.trim()} ${B.isWord} ${meaning.join(":").trim()}`;
+    };
+    const text = [B.summaryIntro, ...points.map((x, i) => `${B.points[i]} ${ensurePeriod(asText(x))}`)].join(" ");
+    yield* streamPlan([seg("recap", text, points.map(bookRef))], signal, 16);
+    return;
+  }
+
+  if (intent === "example") {
+    const ex = related(isExampleSentence)[0];
+    if (ex) {
+      yield* streamPlan([seg("example", `${B.exampleIntro(ex.page)} "${ensurePeriod(upperFirst(stripExampleLead(ex.sentence)))}"`, [bookRef(ex)])], signal, 16);
+      return;
+    }
+    const near = related((s) => plain(s) && !(ctx.recentlyQuoted?.has(s) ?? false))[0];
+    yield* streamPlan([near ? seg("example", `${B.noExample(near.page)} "${ensurePeriod(near.sentence)}"`, [bookRef(near)]) : seg("example", B.noExampleAtAll, [])], signal, 16);
+    return;
+  }
+
+  if (intent === "simpler") {
+    if (!main) {
+      yield* streamPlan([seg("concept", PHRASES[ctx.language].chatNotCovered, [])], signal, 16);
+      return;
+    }
+    // The main sentence in short pieces ("..., so ..." becomes two sentences) and the key word behind it.
+    const pieces = main.sentence
+      .split(/[,;]\s+(?=(?:vì vậy|vì thế|do đó|cho nên|nên|so|therefore|because|which|por eso|así que|donc|c'est pourquoi)\s)/i)
+      .map((x) => ensurePeriod(upperFirst(x.trim())));
+    const term = retriever
+      .bestSentences(main.sentence, { filter: isGlossary, all: true, k: 5 })
+      .find((x) => x.sentence !== main.sentence && isSupported(x, 1, 0.2, true));
+    const parts = [B.simplerIntro, ...pieces];
+    const sources = [bookRef(main)];
+    if (term) {
+      const [word, ...meaning] = term.sentence.split(":");
+      parts.push(`${B.remember} ${word.trim()} ${B.isWord} ${ensurePeriod(meaning.join(":").trim())}`);
+      sources.push(bookRef(term));
+    }
+    yield* streamPlan([seg("concept", parts.join(" "), sources)], signal, 16);
+    return;
+  }
+
+  // Quiz: a review question from the textbook on this topic, checked against the passage that answers it.
+  const asked = (ctx.history ?? []).map((h) => h.question);
+  const questions = related((s) => isQuestionSentence(s) && s.length <= 200).map((x) => ({ ...x, text: x.sentence.replace(/^\(?\d+[).]\s*/, "").trim() }));
+  const top = Math.max(0, ...questions.map((q) => q.score));
+  // A review question only counts if it is about the same thing, not one that shares a word or two.
+  const fresh = questions.find((q) => q.score >= top * 0.5 && !asked.some((a) => sameish(a, q.text)));
+  // Otherwise ask for a key term on the topic ("Diệp lục là gì?") that the textbook defines.
+  const term = fresh
+    ? undefined
+    : related(isGlossary).find((x) => {
+        const word = x.sentence.split(":")[0].trim();
+        return !asked.some((a) => a.toLowerCase().includes(word.toLowerCase()));
+      });
+  const pick = fresh ?? (term ? undefined : questions[0]);
+  let text: string;
+  let reference: ScoredSentence | undefined;
+  if (pick) {
+    reference = retriever.bestSentences(pick.text, { filter: (s) => plain(s) && !isExampleSentence(s), all: true, k: 5 }).filter((x) => isSupported(x, 1, 0.3, true))[0];
+    text = pick.text;
+  } else if (term) {
+    reference = term;
+    text = B.quizWhatIs(term.sentence.split(":")[0].trim());
+  } else {
+    const basis = main ?? related((s) => plain(s))[0];
+    if (!basis) {
+      yield* streamPlan([seg("question", PHRASES[ctx.language].chatNotCovered, [])], signal, 16);
+      return;
+    }
+    reference = basis;
+    text = B.quizFallback(basis.sentence);
+  }
+  const intro = pick && !fresh ? B.quizAgain : B.quizIntro;
+  yield* streamPlan([seg("question", `${intro} ${text} ${B.quizHint}`, reference ? [bookRef(reference)] : [])], signal, 16);
+  yield { type: "check", text, reference: reference ? { sentence: reference.sentence, page: reference.page, heading: reference.heading } : undefined };
+}
+
 async function* streamPlan(segments: Segment[], signal: AbortSignal, wordDelay = 14): AsyncGenerator<ModelEvent> {
   for (const seg of segments) {
     yield { type: "segment", segment: { ...seg, text: "" } };
@@ -347,6 +518,9 @@ export class SimulatedTeachingModel implements TeachingModel {
 
   async *answer(ctx: QuestionContext, signal: AbortSignal): AsyncGenerator<ModelEvent> {
     const P = PHRASES[ctx.language];
+    const chat = ctx.mode === "chat";
+    // In chat the study cat talks as a friend; in a lesson the instructor talks to the class.
+    const W = chat ? P.buddy : P;
     const { retriever, slide } = ctx;
     const segments: Segment[] = [];
 
@@ -354,7 +528,7 @@ export class SimulatedTeachingModel implements TeachingModel {
     if (ctx.openCheck && !looksLikeQuestion(ctx.question)) {
       const ref = ctx.openCheck.reference;
       if (!ref) {
-        segments.push(seg("recap", `${P.answerNoRef} ${P.resumeOffer}`, [slideRef(slide.index)]));
+        segments.push(seg("recap", chat ? W.answerNoRef : `${P.answerNoRef} ${P.resumeOffer}`, [slideRef(slide.index)]));
       } else {
         const studentTerms = new Set(tokenize(ctx.question, true));
         const refTerms = new Set(tokenize(ref.sentence));
@@ -362,7 +536,7 @@ export class SimulatedTeachingModel implements TeachingModel {
         const ratio = hit / Math.max(1, Math.min(studentTerms.size, 4));
         const level = ratio >= 0.75 ? "good" : ratio >= 0.25 ? "partial" : "miss";
         yield { type: "assessment", verdict: level };
-        const verdict = level === "good" ? P.answerGood : level === "partial" ? P.answerPartial : P.answerMiss;
+        const verdict = level === "good" ? W.answerGood : level === "partial" ? W.answerPartial : W.answerMiss;
         const src: SourceRef = { kind: "textbook", page: ref.page, heading: ref.heading, snippet: ref.sentence, score: ratio };
         segments.push(seg("recap", `${verdict} ${P.textbookSays(ref.page)} ${quote(ref.sentence)}`, [src]));
         if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));
@@ -378,6 +552,11 @@ export class SimulatedTeachingModel implements TeachingModel {
       if (small) {
         const text = small === "greeting" ? P.chatGreeting(topic) : small === "thanks" ? P.chatThanks : P.chatWhoAmI(topic);
         yield* streamPlan([seg("concept", text, [])], signal, 16);
+        return;
+      }
+      const intent = chatIntent(ctx.question);
+      if (intent) {
+        yield* answerIntent(intent, ctx, signal);
         return;
       }
     }
@@ -418,7 +597,7 @@ export class SimulatedTeachingModel implements TeachingModel {
       }
     }
 
-    const opener = P.goodQuestion[Math.floor(Math.random() * P.goodQuestion.length)];
+    const opener = W.goodQuestion[Math.floor(Math.random() * W.goodQuestion.length)];
     if (hits.length) {
       const main = hits[0];
       const extra = hits.slice(1).find((h) => h.page === main.page && h.score > main.score * 0.6);
@@ -428,7 +607,7 @@ export class SimulatedTeachingModel implements TeachingModel {
         segments.push(seg("recap", linkToSlide(P, bestBullet.slide, bestBullet.bullet, properWords(ctx.slides)), [slideRef(bestBullet.slide.index)]));
       }
       const note = noteSegment(slide, ctx.language);
-      if (note && /misconception/i.test(slide.notes) && tokenize(slide.notes).some((t) => qTerms.has(t))) segments.push(note);
+      if (note && !chat && /misconception/i.test(slide.notes) && tokenize(slide.notes).some((t) => qTerms.has(t))) segments.push(note);
     } else {
       segments.push(seg("concept", ctx.mode === "chat" ? P.chatNotCovered : P.notCovered, []));
       if (bestBullet) segments.push(seg("recap", linkToSlide(P, bestBullet.slide, bestBullet.bullet, properWords(ctx.slides)), [slideRef(bestBullet.slide.index)]));

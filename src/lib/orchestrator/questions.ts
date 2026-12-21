@@ -2,7 +2,7 @@
 // answer (spoken as it arrives) -> offer to resume. Questions are handled one at a time, in order.
 import type { Segment } from "@/lib/types";
 import { uid } from "@/lib/utils";
-import { looksLikeQuestion } from "@/lib/ai/model";
+import { chatIntent, looksLikeQuestion } from "@/lib/ai/model";
 import { PHRASES } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
 import { dedupeSources, sleep } from "./state";
@@ -45,7 +45,8 @@ export class QuestionHandler {
     const chat = core.state.plan === "standard";
     const lessonActive = !chat && (core.state.running || core.narrator.activeState === "suspended");
     const openCheck = core.state.openCheck && core.state.openCheck.slide === slideIdx ? core.state.openCheck : null;
-    const isQuestion = looksLikeQuestion(question) || !openCheck;
+    // In chat, a quick action ("Tóm tắt", "Đố mình", ...) sent while a quiz is open is a new request, not the answer.
+    const isQuestion = looksLikeQuestion(question) || !openCheck || (chat && chatIntent(question) !== null);
 
     // 1. Pause current narration (the narrator keeps its exact position).
     core.narrator.pause();
@@ -62,6 +63,8 @@ export class QuestionHandler {
     this.answerAbort = new AbortController();
     const segments: Segment[] = [];
     let verdict: "good" | "partial" | "miss" | null = null;
+    /** A quiz question the study cat asked in this answer; the next reply is checked against it. */
+    let asked: { text: string; reference?: { sentence: string; page: number; heading: string } } | null = null;
     const voice = core.speakStreaming("answer");
     let announced = false;
     try {
@@ -88,6 +91,7 @@ export class QuestionHandler {
           return;
         }
         if (ev.type === "assessment") verdict = ev.verdict;
+        if (ev.type === "check" && chat) asked = { text: ev.text, reference: ev.reference };
         if (ev.type === "segment") segments.push({ ...ev.segment });
         if (ev.type === "delta") {
           const sg = segments.find((s) => s.id === ev.segmentId);
@@ -108,7 +112,7 @@ export class QuestionHandler {
       return;
     }
     if (!segments.some((sg) => sg.text.trim())) {
-      const sorry: Segment = { id: uid("seg"), kind: "concept", text: PHRASES[core.state.settings.language].sorry, sources: [] };
+      const sorry: Segment = { id: uid("seg"), kind: "concept", text: chat ? PHRASES[core.state.settings.language].buddy.sorry : PHRASES[core.state.settings.language].sorry, sources: [] };
       segments.splice(0, segments.length, sorry);
       core.patchFeed(feedId, { text: sorry.text, sources: [] });
       voice.sync(segments);
@@ -119,7 +123,8 @@ export class QuestionHandler {
     for (const sg of segments) for (const src of sg.sources) if (src.kind === "textbook") this.quoted.push(src.snippet);
     this.quoted = this.quoted.slice(-12);
     if (verdict === "miss" || verdict === "partial") core.needsRecap.add(slideIdx);
-    if (wasCheckAnswer) core.set({ openCheck: null });
+    if (asked) core.set({ openCheck: { slide: slideIdx, ...asked } });
+    else if (wasCheckAnswer || chat) core.set({ openCheck: null });
 
     // 4. Finish reading the answer aloud (it started while the answer was still streaming).
     core.set({ activity: chat ? core.t.replying : wasCheckAnswer ? core.t.givingFeedback : core.t.answering });
