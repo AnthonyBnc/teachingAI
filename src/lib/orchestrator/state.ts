@@ -1,0 +1,122 @@
+// The lesson's observable state and small shared helpers. Everything the UI renders comes from
+// one LessonState snapshot; the orchestrator modules update it through LessonCore.set().
+import type { DeckMaterial, Explanation, FeedItem, LessonStatus, PrepStep, Settings, SourceRef, TextbookMaterial } from "@/lib/types";
+import type { JobState } from "@/lib/speech/narrator";
+
+export const SIMULATED_VOICE = "__simulated__";
+
+export interface VoiceOption {
+  uri: string;
+  name: string;
+  lang: string;
+}
+
+export interface NarrationView {
+  tag: string | null;
+  state: JobState | null;
+  seg: number;
+  char: number;
+  depth: number;
+  texts: string[];
+  segmentIds: string[];
+}
+
+export type AiEngine = "gemini" | "simulated";
+
+export type Phase = "none" | "prepare" | "narrate" | "wait" | "decide" | "complete";
+
+export interface LessonState {
+  textbook: TextbookMaterial;
+  deck: DeckMaterial;
+  status: LessonStatus;
+  activity: string;
+  phase: Phase;
+  running: boolean;
+  paused: boolean;
+  answering: boolean;
+  slideIndex: number;
+  prepSteps: PrepStep[];
+  retrieved: { page: number; heading: string; score: number }[];
+  explanations: Record<number, Explanation>;
+  narration: NarrationView;
+  feed: FeedItem[];
+  settings: Settings;
+  voices: VoiceOption[];
+  engine: "browser" | "simulated";
+  resumeCountdown: number | null;
+  waitCountdown: number | null;
+  waitTotal: number;
+  openCheck: { slide: number; text: string; reference?: { sentence: string; page: number; heading: string } } | null;
+  completedSlides: number[];
+  startedAt: number | null;
+  model: {
+    label: string;
+    simulated: boolean;
+    engine: AiEngine;
+    /** Whether the server has a Gemini key configured, and which model it uses. */
+    gemini: { configured: boolean; model: string } | null;
+    lastError: string | null;
+  };
+  textbookPage: number;
+  /** Passage to call out when the textbook is opened from a citation. */
+  textbookSnippet: string | null;
+  centerTab: "slides" | "textbook";
+  demo: { active: boolean; draft: string; step: string };
+  /** Spoken student question being captured by the microphone. */
+  listening: { active: boolean; interim: string; error: string | null; supported: boolean };
+}
+
+/** Thrown inside the teaching loop when its run was cancelled (stop, slide change). */
+export class Cancelled extends Error {
+  constructor() {
+    super("cancelled");
+  }
+}
+
+export const emptyNarration: NarrationView = { tag: null, state: null, seg: 0, char: 0, depth: 0, texts: [], segmentIds: [] };
+
+export function initialState(): LessonState {
+  return {
+    textbook: { status: "empty", fileName: "", source: "sample", progress: 0, pages: [], pageCount: 0, chunkCount: 0 },
+    deck: { status: "empty", fileName: "", source: "sample", progress: 0, slides: [] },
+    status: "idle",
+    activity: "Waiting for lesson materials",
+    phase: "none",
+    running: false,
+    paused: false,
+    answering: false,
+    slideIndex: 0,
+    prepSteps: [],
+    retrieved: [],
+    explanations: {},
+    narration: emptyNarration,
+    feed: [],
+    settings: { rate: 1, volume: 0.8, voiceURI: null, language: "en", difficulty: "intermediate", waitSeconds: 8 },
+    voices: [],
+    engine: "simulated",
+    resumeCountdown: null,
+    waitCountdown: null,
+    waitTotal: 0,
+    openCheck: null,
+    completedSlides: [],
+    startedAt: null,
+    model: { label: "", simulated: true, engine: "simulated", gemini: null, lastError: null },
+    textbookPage: 1,
+    textbookSnippet: null,
+    centerTab: "slides",
+    demo: { active: false, draft: "", step: "" },
+    listening: { active: false, interim: "", error: null, supported: false },
+  };
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function dedupeSources(sources: SourceRef[]): SourceRef[] {
+  const seen = new Set<string>();
+  return sources.filter((s) => {
+    const key = s.kind === "slide" ? `s${s.slide}${s.part}` : `t${s.page}${s.snippet}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

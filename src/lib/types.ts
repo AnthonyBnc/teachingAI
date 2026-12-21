@@ -64,6 +64,8 @@ export interface Explanation {
   generatedAt: number;
   /** The engine that actually wrote it (the simulated fallback when Gemini failed). */
   by?: { label: string; simulated: boolean };
+  /** The teaching settings it was written for; it is regenerated when these change. */
+  settings?: { language: Language; difficulty: Difficulty };
 }
 
 export type LessonStatus = "idle" | "preparing" | "teaching" | "paused" | "listening" | "answering";

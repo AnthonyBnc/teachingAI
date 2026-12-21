@@ -10,7 +10,8 @@
     "postinstall": "node scripts/copy-pdf-worker.mjs",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "playwright test -c playwright.unit.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:live": "playwright test -c playwright.live.config.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

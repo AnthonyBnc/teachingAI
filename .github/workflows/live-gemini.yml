@@ -1,0 +1,50 @@
+name: Live Gemini test
+
+# Manual smoke test against the real Gemini API, using the repository secret GEMINI_API_KEY.
+# Run it from the Actions tab ("Run workflow"). It makes a handful of paid requests, so it never
+# runs automatically.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Gemini model to test (blank = the app's default)"
+        required: false
+        default: ""
+      fallback_model:
+        description: "Fallback model when the main one is overloaded (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "1"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ inputs.model }}
+      GEMINI_FALLBACK_MODEL: ${{ inputs.fallback_model }}
+    steps:
+      - name: Check the secret is set
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::Add a repository secret named GEMINI_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Live Gemini tests
+        run: npm run test:live

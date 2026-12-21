@@ -130,3 +130,80 @@ test("the coordinator can switch between Gemini and the simulated instructor", a
   s = await state(page);
   expect(s.model.engine).toBe("gemini");
 });
+
+
+/** Records every detail the "generate" preparation step shows from now on. */
+async function watchGenerateDetails(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__generateDetails = [];
+    w.__lesson.subscribe(() => {
+      const d = w.__lesson.getState().prepSteps.find((p: any) => p.id === "generate")?.detail;
+      if (d && w.__generateDetails.at(-1) !== d) w.__generateDetails.push(d);
+    });
+  });
+  return () => page.evaluate(() => (window as any).__generateDetails as string[]);
+}
+
+test("a slide explained before a language change is rewritten in the new language when revisited", async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubGemini(page);
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.phase === "wait"`, 90_000);
+  expect((await state(page)).explanations[3].segments[0].text).toMatch(/^\[en\]/);
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const details = await watchGenerateDetails(page);
+  await lesson(page, "setLanguage", "es");
+  expect(lastFeed(await state(page), "system").text).toMatch(/explained again when revisited or repeated/);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.slideIndex === 3 && s.phase === "narrate"`, 60_000);
+
+  const s = await state(page);
+  expect(await details()).toContain("Rewriting for Español");
+  expect(s.explanations[3].segments[0].text).toMatch(/^\[es\]/);
+  expect(s.explanations[3].settings).toEqual({ language: "es", difficulty: "intermediate" });
+  const explains = (await aiRequests(page)).filter((r) => r.task === "explain" && r.slide.number === 4);
+  expect(explains.map((r) => r.language)).toEqual(["en", "es"]);
+});
+
+test("repeat after a difficulty change explains the slide again at the new level", async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubGemini(page);
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.phase === "wait"`, 90_000);
+
+  const details = await watchGenerateDetails(page);
+  await lesson(page, "setDifficulty", "beginner");
+  await page.getByRole("button", { name: "Repeat" }).click();
+  await until(page, `s.slideIndex === 3 && s.phase === "narrate" && s.explanations[3]?.settings?.difficulty === "beginner"`, 60_000);
+
+  const s = await state(page);
+  expect(await details()).toContain("Rewriting for beginner level");
+  expect(s.feed.some((f) => f.author === "decision" && /settings changed/.test(f.text))).toBe(true);
+  const explains = (await aiRequests(page)).filter((r) => r.task === "explain" && r.slide.number === 4);
+  expect(explains.map((r) => r.difficulty)).toEqual(["intermediate", "beginner"]);
+});
+
+test("an unchanged slide is reused rather than generated again", async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubGemini(page);
+  await openApp(page, { rate: 4 });
+  await until(page, `s.model.engine === "gemini"`);
+  await lesson(page, "goToSlide", 3);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.phase === "wait"`, 90_000);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const details = await watchGenerateDetails(page);
+  await page.getByRole("button", { name: "Start Lesson" }).click();
+  await until(page, `s.slideIndex === 3 && s.phase === "narrate"`, 60_000);
+
+  expect(await details()).toContain("Reusing the explanation generated earlier");
+  expect((await aiRequests(page)).filter((r) => r.task === "explain" && r.slide.number === 4)).toHaveLength(1);
+});

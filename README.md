@@ -44,11 +44,19 @@ For a production server, build first (`npm run build`, then `npm start`). Restar
 npm test            # unit tests, then end-to-end tests
 npm run test:unit   # fast: stream parser, narrator, /api/ai route with a mocked Gemini
 npm run test:e2e    # builds the app, starts it on port 3123 and drives it in Chromium
+npm run test:live   # optional: a few requests to the REAL Gemini API (needs GEMINI_API_KEY)
 ```
 
 The first time on a new machine, install the browser with `npx playwright install chromium`.
 
 The end-to-end tests run with `GEMINI_API_KEY` forced empty, so they never call (or bill) the real Gemini API. Gemini is covered by a stubbed `/api/ai` in the browser and a mocked Gemini API in the route tests: streaming, citation validation, speaking while streaming, next-slide prefetch, fallbacks, timeouts and thinking-level handling.
+
+`npm run test:live` is the only command that calls the real Gemini API. It sends a slide explanation, a student question and a Spanish explanation through the server route, checks the replies parse and cite only the passages sent, and prints the time to first text. It is skipped when `GEMINI_API_KEY` is not set.
+
+### Continuous integration
+
+- **Tests** (`.github/workflows/test.yml`) runs the typecheck, unit tests and end-to-end tests on every push and pull request. It never uses a Gemini key. Failure screenshots are uploaded as an artifact.
+- **Live Gemini test** (`.github/workflows/live-gemini.yml`) runs `npm run test:live` against the real API. It only runs when started by hand: **Actions → Live Gemini test → Run workflow**, optionally naming a model to test. First add your key as a repository secret named `GEMINI_API_KEY` (**Settings → Secrets and variables → Actions → New repository secret**). GitHub keeps it encrypted and masks it in logs; it is not available to workflows started from forks.
 
 ## What to try
 
@@ -79,13 +87,20 @@ src/lib/
   speech/listener.ts      spoken student questions (browser SpeechRecognition)
   speech/narrator.ts      Narrator: sentence-level playback with exact position tracking
                           backends: BrowserSpeechBackend (Web Speech API), SimulatedSpeechBackend
-  orchestrator/lesson.ts  LessonOrchestrator: the teaching loop + state store (no React)
+  orchestrator/lesson.ts  LessonOrchestrator: public API, materials, settings, lesson controls (no React)
+  orchestrator/core.ts    shared state store, feed, narration bridge, pause-aware waits
+  orchestrator/teaching.ts    per-slide teaching loop, Repeat and Explain Further
+  orchestrator/prefetch.ts    prepares the next slide's explanation in the background
+  orchestrator/questions.ts   student questions and check-question answers
+  orchestrator/voice-input.ts spoken questions from the microphone
 src/app/api/ai/route.ts   server route: holds GEMINI_API_KEY, calls Gemini, streams the reply
 src/components/           React UI (Tailwind, shadcn-style Radix components, Lucide icons)
 scripts/generate_samples.py  builds the demo PDF + PPTX (original content)
 ```
 
 The orchestrator owns all state and exposes `subscribe` / `getState`; the UI reads it with `useSyncExternalStore`. For each slide the loop runs: analyse → retrieve → generate (streamed) → narrate → check question → wait → decide (recap?) → advance. Questions push an answer narration on top of the lesson narration, which stays suspended at its exact position until resumed.
+
+Each explanation records the language and difficulty it was written for. Changing either applies to the next explanation, and a slide explained under the old settings is written again when it is revisited or repeated. An unchanged slide is reused.
 
 ### How the Gemini integration works
 
