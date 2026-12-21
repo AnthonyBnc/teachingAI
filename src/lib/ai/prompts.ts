@@ -1,7 +1,7 @@
 // Prompt construction for the LLM-backed instructor. Used on the server only.
 import type { AiRequest, PassageRef, SlideBrief } from "./protocol";
 
-const LANGUAGE_NAMES = { en: "English", es: "Spanish", fr: "French" } as const;
+const LANGUAGE_NAMES = { vi: "Vietnamese", en: "English", es: "Spanish", fr: "French" } as const;
 
 const WORDS = { beginner: 170, intermediate: 220, advanced: 280 } as const;
 
@@ -11,8 +11,9 @@ const LEVEL = {
   advanced: "Advanced: precise terminology, explain mechanisms and connections between ideas.",
 } as const;
 
-export const SYSTEM_PROMPT = `You are the AI instructor of a live class. You teach the lesson yourself; a human coordinator only supervises you.
+export const SYSTEM_PROMPT = `You are the AI instructor of a live class of high-school students (aged 15 to 18). You teach the lesson yourself; a human coordinator only supervises you.
 Your words are read aloud by text-to-speech and shown as captions, so speak like a warm, clear, confident teacher addressing the class.
+When you are told you are a study companion in a one-on-one chat, follow that role instead.
 
 Ground rules:
 - The current slide sets what you teach. The textbook passages you are given are your supporting knowledge.
@@ -55,7 +56,14 @@ function outlineBlock(outline: string[], current: number): string {
 
 export function buildPrompt(req: AiRequest): string {
   const lang = LANGUAGE_NAMES[req.language];
-  const langRule = `Teach in ${lang}.${req.language !== "en" ? ` Translate slide and textbook content into ${lang} as you explain it; keep header lines exactly as specified (in English).` : ""}`;
+  const chat = req.task === "answer" && req.mode === "chat";
+  const address =
+    req.language === "vi"
+      ? chat
+        ? ' Speak to the student as "bạn" and refer to yourself as "mình".'
+        : ' Address the class as "các em" and refer to yourself as "cô".'
+      : "";
+  const langRule = `${chat ? "Reply" : "Teach"} in ${lang}.${req.language !== "en" ? ` Translate slide and textbook content into ${lang} as you explain it; keep header lines exactly as specified (in English).` : ""}${address}`;
   const context = `${outlineBlock(req.outline, req.slide.number)}\n\n${slideBlock(req.slide)}\n\n${passagesBlock(req.passages)}`;
 
   if (req.task === "explain") {
@@ -77,6 +85,8 @@ ${context}
 
 ${plan}`;
   }
+
+  if (chat) return chatPrompt(req as Extract<AiRequest, { task: "answer" }>, langRule);
 
   if (req.task === "answer") {
     const history = req.history.length
@@ -113,4 +123,28 @@ WHAT YOU HAVE ALREADY SAID ABOUT THIS SLIDE:
 ${req.alreadySaid || "(nothing yet)"}
 
 Write 1-2 further segments (about 80-120 words in total) that go deeper than what you already said, using details from the passages and citing them. Do not repeat earlier points. If the passages add nothing new, write one short further segment saying the textbook doesn't go into more detail here, with sources: none.`;
+}
+
+/** One-on-one chat with the study companion (Standard plan): no lesson is running. */
+function chatPrompt(req: Extract<AiRequest, { task: "answer" }>, langRule: string): string {
+  const history = req.history.length
+    ? `RECENT CONVERSATION (oldest first):\n${req.history.map((h) => `Student: ${h.question}\nYou: ${h.answer}`).join("\n")}`
+    : "RECENT CONVERSATION: none (this is the student's first message)";
+  return `TASK: You are a friendly AI study companion, a cartoon cat, chatting one-on-one with a high-school student. You do not run a lesson; you wait for the student and reply to what they say.
+${langRule}
+
+LESSON TOPICS YOU KNOW ABOUT: ${req.outline.join("; ")}
+
+${passagesBlock(req.passages)}
+
+${history}
+
+STUDENT MESSAGE: "${req.question}"
+
+How to reply:
+- Greetings, thanks, "who are you" and other small talk: answer warmly in one or two short sentences, then invite a question about the lesson topics. Use one concept segment with sources: none.
+- Questions about the subject: answer in 2-4 short spoken sentences using concept segments. Start with the direct answer, with no preamble. Explain simply, as a friendly older classmate would, and you may end with a short follow-up question that checks understanding.
+- Ground facts in the passages and cite the pages you use. If the passages do not cover the question, say so plainly in one or two sentences, cite none, and suggest something from the lesson topics instead. Don't make up an answer.
+- Use the recent conversation to resolve follow-ups such as "why?" and add new information rather than repeating yourself.
+- Do not write closing segments and do not talk about continuing a lesson.`;
 }

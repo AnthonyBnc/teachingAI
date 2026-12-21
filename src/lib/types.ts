@@ -36,6 +36,8 @@ export interface TextbookMaterial extends MaterialMeta {
 
 export interface DeckMaterial extends MaterialMeta {
   slides: Slide[];
+  /** No presentation was given: the slides are topics taken from the textbook (shown on a chalkboard). */
+  derived?: boolean;
 }
 
 /** A reference shown next to AI output. Only ever created from content that was actually retrieved. */
@@ -83,7 +85,11 @@ export interface FeedItem {
   at: number;
 }
 
-export type Language = "en" | "es" | "fr";
+export type Language = "vi" | "en" | "es" | "fr";
+/** Language of the app's own interface. */
+export type UiLanguage = "vi" | "en";
+/** Demo subscription plan: Standard is a chat companion, Pro adds the 3D classroom teacher. */
+export type Plan = "standard" | "pro";
 export type Difficulty = "beginner" | "intermediate" | "advanced";
 
 export interface Settings {
@@ -91,6 +97,7 @@ export interface Settings {
   volume: number; // 0..1
   voiceURI: string | null;
   language: Language;
+  uiLanguage: UiLanguage;
   difficulty: Difficulty;
   waitSeconds: number;
 }

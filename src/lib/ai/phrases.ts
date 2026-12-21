@@ -37,6 +37,17 @@ type Dict = {
   answerNoRef: string;
   moving: (n: number) => string;
   noAnswersYet: string;
+  /** Spoken when no answer could be produced. */
+  sorry: string;
+  /** Chat mode (Standard plan): small talk the companion handles without the textbook. */
+  chatGreeting: (book: string) => string;
+  chatThanks: string;
+  chatWhoAmI: (book: string) => string;
+  chatNotCovered: string;
+  /** Lines the companion says when tapped. */
+  pokes: string[];
+  /** Said when the companion wakes up after dozing off. */
+  wake: string;
 };
 
 const en: Dict = {
@@ -72,6 +83,13 @@ const en: Dict = {
   answerNoRef: "Thanks for your answer.",
   moving: (n) => `Moving on to slide ${n}.`,
   noAnswersYet: "No responses yet, so let's keep going.",
+  sorry: "Sorry, I couldn't put an answer together just now. Could you ask that again?",
+  chatGreeting: (b) => `Hi! I'm your AI study buddy. Ask me anything about ${b}, and I'll explain it from the textbook.`,
+  chatThanks: "You're welcome! Ask me anything else whenever you like.",
+  chatWhoAmI: (b) => `I'm an AI study cat. I've read ${b} cover to cover, so I can explain ideas, quiz you, or help with review questions.`,
+  chatNotCovered: "Hmm, that isn't in our textbook, so I'd rather not guess. Try asking me about something from the lesson!",
+  pokes: ["Hey, that tickles!", "Hehe! Do you have a question for me?", "I'm awake, I'm awake!", "Careful, my glasses!", "Ready when you are!"],
+  wake: "Oh! I must have dozed off. What would you like to learn?",
 };
 
 const es: Dict = {
@@ -146,9 +164,52 @@ const fr: Dict = {
   noAnswersYet: "Pas encore de réponses, continuons.",
 };
 
-export const PHRASES: Record<Language, Dict> = { en, es, fr };
+const vi: Dict = {
+  welcome: (t, s, b) => `Chào cả lớp. Cô là giáo viên AI của các em trong bài học hôm nay về ${t}${s ? `: ${lowerFirst(s)}` : ""}. Cô sẽ giảng theo slide và dùng sách giáo khoa ${b} để giải thích chi tiết.`,
+  transition: (p, t) => `Chúng ta vừa tìm hiểu ${lowerFirst(p)}. Tiếp theo, hãy cùng xem ${lowerFirst(t)}.`,
+  transitionQ: (t) => `Bây giờ chúng ta cùng trả lời câu hỏi: ${t}`,
+  begin: (t) => `Chúng ta bắt đầu với ${lowerFirst(t)}.`,
+  ordinals: ["Trước hết,", "Tiếp theo,", "Sau đó,", "Ngoài ra,", "Cuối cùng,"],
+  nounLead: (o, x) => `${o} hãy xét ${lowerFirst(x)}.`,
+  agenda: (items) => `Kế hoạch của chúng ta hôm nay: ${items.join(", ")}.`,
+  textbookSays: (p) => `Sách giáo khoa giải thích điều này ở trang ${p}:`,
+  slideNoteWarn: "Các em cần lưu ý một điều:",
+  slideNoteImportant: "Điều quan trọng cần hiểu là",
+  slideNoteLink: "Hãy chú ý mối liên hệ giữa",
+  example: "Cô lấy một ví dụ cho dễ hình dung.",
+  examplePage: (p) => `Sách giáo khoa đưa ra ví dụ này ở trang ${p}:`,
+  checkIntro: "Cùng kiểm tra xem các em đã hiểu bài chưa nhé.",
+  checkFallback: (b) => `Em nào có thể giải thích bằng lời của mình: ${b.replace(/[.]$/, "")}?`,
+  summaryIntro: "Chúng ta cùng tóm tắt lại những gì đã học.",
+  recap: (t) => `Trước khi chuyển sang phần tiếp theo, cô tóm tắt nhanh ${lowerFirst(t)}:`,
+  closing: (t) => `Bài học hôm nay về ${lowerFirst(t)} đến đây là kết thúc. Các em hãy làm các câu hỏi ôn tập cuối chương nhé. Cả lớp học rất tốt!`,
+  noFurther: "Sách giáo khoa không nói thêm gì về slide này ngoài những điều chúng ta đã học, nên cô sẽ dừng ở đây thay vì nói những điều không có căn cứ.",
+  furtherIntro: "Cô sẽ giải thích sâu hơn một chút.",
+  goodQuestion: ["Câu hỏi hay đấy.", "Câu hỏi rất hay.", "Em hỏi đúng chỗ quan trọng đấy."],
+  fromSlide: (n, t) => `Ở slide ${n}, chúng ta đã thấy rằng ${lowerFirst(t)}`,
+  fromSlidePoint: (n, title, pt) => `Điều này liên quan đến slide ${n}, ${title}, nơi chúng ta đã học: ${lowerFirst(pt)}`,
+  notCovered: "Câu hỏi này vượt ra ngoài nội dung sách giáo khoa và slide của chúng ta, nên cô không thể trả lời có căn cứ được. Em có thể tìm hiểu thêm hoặc trao đổi với thầy cô phụ trách nhé.",
+  notCoveredSlide: (t) => `Điều cô có thể nói là nó liên quan thế nào đến slide hiện tại, ${t}.`,
+  resumeOffer: "Chúng ta tiếp tục bài học nhé?",
+  answerGood: "Đúng rồi. Em làm tốt lắm!",
+  answerPartial: "Em đang đi đúng hướng. Cô bổ sung thêm cho đầy đủ nhé.",
+  answerMiss: "Chưa đúng lắm. Chúng ta cùng xem lại nhé.",
+  answerNoRef: "Cảm ơn câu trả lời của em.",
+  moving: (n) => `Chuyển sang slide ${n}.`,
+  noAnswersYet: "Chưa có ai trả lời, chúng ta học tiếp nhé.",
+  sorry: "Xin lỗi, cô chưa trả lời được ngay lúc này. Em hỏi lại giúp cô nhé?",
+  chatGreeting: (b) => `Chào bạn! Mình là mèo AI học cùng bạn đây. Bạn cứ hỏi mình bất cứ điều gì về ${b}, mình sẽ giải thích theo sách giáo khoa nhé.`,
+  chatThanks: "Không có gì đâu! Bạn muốn hỏi thêm gì cứ nói với mình nhé.",
+  chatWhoAmI: (b) => `Mình là mèo AI trợ giảng. Mình đã đọc hết ${b}, nên có thể giải thích bài, đố vui hay giúp bạn ôn tập.`,
+  chatNotCovered: "Hmm, điều này không có trong sách giáo khoa của mình, nên mình không muốn đoán bừa. Bạn hỏi mình về nội dung bài học nhé!",
+  pokes: ["Ối, nhột quá!", "Hihi! Bạn có câu hỏi gì cho mình không?", "Mình tỉnh rồi, tỉnh rồi!", "Cẩn thận kính của mình!", "Sẵn sàng rồi, hỏi đi nào!"],
+  wake: "Ối! Mình ngủ gật mất. Bạn muốn học gì nào?",
+};
+
+export const PHRASES: Record<Language, Dict> = { vi, en, es, fr };
 
 export const LANGUAGE_LABELS: Record<Language, { label: string; bcp47: string }> = {
+  vi: { label: "Tiếng Việt", bcp47: "vi" },
   en: { label: "English", bcp47: "en" },
   es: { label: "Español", bcp47: "es" },
   fr: { label: "Français", bcp47: "fr" },

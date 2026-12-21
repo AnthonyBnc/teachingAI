@@ -34,15 +34,15 @@ export class TeachingLoop {
       await core.checkpoint(token);
       const deckTitle = core.slides[0]?.title ?? "today's topic";
       const closing: Segment = { id: uid("seg"), kind: "closing", text: PHRASES[core.state.settings.language].closing(deckTitle), sources: [] };
-      core.set({ activity: "Closing the lesson", phase: "narrate" });
+      core.set({ activity: core.t.closingLesson, phase: "narrate" });
       const r = await core.speak([closing], "closing");
       if (r === "cancelled" || token !== core.runId) throw new Cancelled();
-      core.set({ running: false, phase: "complete", activity: "Lesson complete. All slides covered." });
-      core.pushFeed({ kind: "system", slide: core.state.slideIndex, text: "Lesson complete. All slides covered." });
+      core.set({ running: false, phase: "complete", activity: core.t.lessonComplete });
+      core.pushFeed({ kind: "system", slide: core.state.slideIndex, text: core.t.lessonComplete });
     } catch (e) {
       if (!(e instanceof Cancelled)) {
         console.error(e);
-        core.set({ running: false, phase: "none", activity: `Something went wrong: ${(e as Error).message}` });
+        core.set({ running: false, phase: "none", activity: core.t.somethingWrong((e as Error).message) });
       }
     }
   }
@@ -52,16 +52,16 @@ export class TeachingLoop {
     const slide = core.slides[i];
     const P = PHRASES[core.state.settings.language];
     const steps: PrepStep[] = [
-      { id: "analyse", label: "Analysing slide", state: "pending" },
-      { id: "retrieve", label: "Retrieving textbook passages", state: "pending" },
-      { id: "generate", label: "Generating explanation", state: "pending" },
+      { id: "analyse", label: core.t.prepAnalyse, state: "pending" },
+      { id: "retrieve", label: core.t.prepRetrieve, state: "pending" },
+      { id: "generate", label: core.t.prepGenerate, state: "pending" },
     ];
     const setStep = (id: PrepStep["id"], patch: Partial<PrepStep>) => {
       const idx = steps.findIndex((s) => s.id === id);
       steps[idx] = { ...steps[idx], ...patch };
       core.set({ prepSteps: [...steps] });
     };
-    core.set({ slideIndex: i, phase: "prepare", prepSteps: [...steps], waitCountdown: null, openCheck: null, centerTab: "slides" });
+    core.set({ slideIndex: i, phase: "prepare", prepSteps: [...steps], waitCountdown: null, openCheck: null, centerTab: core.state.centerTab === "textbook" ? core.stageTab : core.state.centerTab });
     await core.checkpoint(token);
     core.set({ activity: core.activityForPhase() });
 
@@ -72,22 +72,22 @@ export class TeachingLoop {
     const quick = !reusable && this.prefetch.has(i);
 
     // 1. Analyse the slide
-    setStep("analyse", { state: "active", detail: `"${slide.title}" with ${slide.bullets.length} points${slide.notes ? " and speaker notes" : ""}` });
+    setStep("analyse", { state: "active", detail: core.t.slideSummary(slide.title, slide.bullets.length, !!slide.notes) });
     await core.wait(quick ? 150 : 650, token);
     setStep("analyse", { state: "done" });
 
     // 2. Retrieve supporting passages from the textbook
-    setStep("retrieve", { state: "active", detail: "Searching the textbook index" });
+    setStep("retrieve", { state: "active", detail: core.t.searchingIndex });
     const retrieved = core.retrieveForSlide(i);
     await core.wait(quick ? 150 : 700, token);
     const pages = Array.from(new Set(retrieved.map((r) => r.page)));
     core.set({ retrieved: retrieved.map((r) => ({ page: r.page, heading: r.heading, score: r.score })) });
-    setStep("retrieve", { state: "done", detail: retrieved.length ? `${retrieved.length} passages from page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}` : "No matching passages; slide content only" });
+    setStep("retrieve", { state: "done", detail: retrieved.length ? core.t.passagesFrom(retrieved.length, pages) : core.t.noPassages });
 
     // 3. Generate the explanation, or reuse one written earlier for the same language and difficulty.
     let ex: Explanation = core.state.explanations[i];
     if (reusable) {
-      setStep("generate", { state: "done", detail: "Reusing the explanation generated earlier" });
+      setStep("generate", { state: "done", detail: core.t.reusing });
       await core.wait(400, token);
     } else {
       const stale = ex?.complete ? ex.settings : undefined;
@@ -96,11 +96,11 @@ export class TeachingLoop {
         state: "active",
         detail: ready
           ? ready.done
-            ? "Prepared while the previous slide was playing"
-            : "Finishing the explanation started during the previous slide"
+            ? core.t.preparedAhead
+            : core.t.finishingAhead
           : stale
-            ? `Rewriting for ${this.describeChange(stale)}`
-            : "Streaming",
+            ? core.t.rewritingFor(this.describeChange(stale))
+            : core.t.streaming,
       });
       ex = {
         slide: i,
@@ -140,7 +140,7 @@ export class TeachingLoop {
       }
       ex = { ...core.state.explanations[i], complete: true };
       core.set({ explanations: { ...core.state.explanations, [i]: ex } });
-      setStep("generate", { state: "done", detail: `${ex.segments.length} teaching segments${ready ? ", prepared in advance" : ""}` });
+      setStep("generate", { state: "done", detail: core.t.segmentsDone(ex.segments.length, !!ready) });
     }
     await core.wait(quick ? 100 : 250, token);
 
@@ -156,7 +156,7 @@ export class TeachingLoop {
     // 5. Wait for student participation after a check question
     if (ex.checkQuestion) {
       const total = core.state.settings.waitSeconds * 1000;
-      core.set({ phase: "wait", activity: "Waiting for student responses", waitCountdown: total / 1000, waitTotal: total / 1000 });
+      core.set({ phase: "wait", activity: core.t.waitingResponses, waitCountdown: total / 1000, waitTotal: total / 1000 });
       await core.wait(total, token, (rem) => core.set({ waitCountdown: Math.max(0, rem / 1000) }));
       core.set({ waitCountdown: null });
     }
@@ -170,8 +170,8 @@ export class TeachingLoop {
     if (recap) {
       core.decision(
         core.needsRecap.has(i)
-          ? `Student responses on slide ${i + 1} suggest some uncertainty, so the instructor is adding a recap before moving on.`
-          : `Beginner level: adding a short recap of slide ${i + 1}.`,
+          ? core.t.recapUnsure(i + 1)
+          : core.t.recapBeginner(i + 1),
       );
       const rec: Segment = {
         id: uid("seg"),
@@ -180,7 +180,7 @@ export class TeachingLoop {
         sources: [{ kind: "slide", slide: i, part: "content" }],
       };
       core.set({ explanations: { ...core.state.explanations, [i]: { ...core.state.explanations[i], segments: [...core.state.explanations[i].segments, rec] } } });
-      core.set({ phase: "narrate", activity: "Recapping before moving on" });
+      core.set({ phase: "narrate", activity: core.t.recapping });
       const rr = await core.speak([rec], "lesson");
       if (rr === "cancelled" || token !== core.runId) throw new Cancelled();
       await core.checkpoint(token);
@@ -190,7 +190,7 @@ export class TeachingLoop {
     core.set({ completedSlides: Array.from(new Set([...core.state.completedSlides, i])) });
     if (i < core.slides.length - 1) {
       if (!recap && !slide.isTitleSlide) {
-        core.decision(engaged ? `Questions on slide ${i + 1} have been answered, so the lesson moves on to slide ${i + 2}.` : `No open questions on slide ${i + 1}, so the lesson moves on to slide ${i + 2}.`);
+        core.decision(engaged ? core.t.movedOnAnswered(i + 1) : core.t.movedOnNone(i + 1));
       }
       core.set({ activity: P.moving(i + 2) });
       await core.wait(900, token);
@@ -201,8 +201,9 @@ export class TeachingLoop {
   private describeChange(old: NonNullable<Explanation["settings"]>) {
     const now = this.core.explanationSettings();
     const lang = old.language !== now.language ? LANGUAGE_LABELS[now.language].label : "";
-    const level = old.difficulty !== now.difficulty ? `${now.difficulty} level` : "";
-    return lang && level ? `${lang} at ${level}` : lang || level || "the current settings";
+    const t = this.core.t;
+    const level = old.difficulty !== now.difficulty ? t.level(now.difficulty) : "";
+    return lang && level ? t.langAtLevel(lang, level) : lang || level || t.currentSettings;
   }
 
   /** Applies a streamed model event to the slide's explanation. `main` is false for Explain Further. */
@@ -240,19 +241,19 @@ export class TeachingLoop {
     const ex = core.state.explanations[core.state.slideIndex];
     if (!ex?.complete) return;
     if (!core.hasCurrentExplanation(core.state.slideIndex)) {
-      core.decision(`The teaching settings changed since slide ${core.state.slideIndex + 1} was explained, so the instructor is explaining it again with the new settings.`);
+      core.decision(core.t.settingsChanged(core.state.slideIndex + 1));
       hooks.reteach();
       return;
     }
     if (core.narrator.activeTag === "lesson" && core.state.narration.segmentIds[0] === ex.segments[0]?.id) {
       core.narrator.seek(0, 0);
       if (core.state.paused || core.state.resumeCountdown !== null || core.narrator.activeState !== "playing") hooks.resume();
-      core.set({ activity: "Repeating the explanation from the beginning" });
+      core.set({ activity: core.t.repeatingFromStart });
       return;
     }
     const main = ex.segments.filter((s) => s.kind !== "further");
     core.set({ paused: false, resumeCountdown: null });
-    void this.side(main, "repeat", "Repeating the explanation for this slide");
+    void this.side(main, "repeat", core.t.repeatingSlide);
   }
 
   async explainFurther() {
@@ -262,7 +263,7 @@ export class TeachingLoop {
     if (!slide || !core.state.explanations[core.state.slideIndex]?.complete || core.sideBusy > 0) return;
     core.sideBusy++;
     core.narrator.pause();
-    core.set({ activity: "Searching the textbook for more detail", paused: false, resumeCountdown: null });
+    core.set({ activity: core.t.searchingMore, paused: false, resumeCountdown: null });
     const ctrl = new AbortController();
     const slideIdx = core.state.slideIndex;
     const startRun = core.runId;
@@ -290,7 +291,7 @@ export class TeachingLoop {
       return;
     }
     core.sideBusy--;
-    void this.side(segments, "further", "Explaining further using the textbook");
+    void this.side(segments, "further", core.t.explainingFurther);
   }
 
   /** Narration requested by the coordinator on top of the lesson; the lesson continues afterwards. */

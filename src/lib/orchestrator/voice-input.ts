@@ -4,6 +4,8 @@ import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { listenOnce, speechRecognitionSupported, type Listener } from "@/lib/speech/listener";
 import type { LessonCore } from "./core";
 
+const RECOGNITION_LANG = { vi: "vi-VN", en: "en-US", es: "es-ES", fr: "fr-FR" } as const;
+
 export class VoiceInput {
   private listener: Listener | null = null;
   private resumeAfterListening = false;
@@ -24,12 +26,12 @@ export class VoiceInput {
     const core = this.core;
     if (core.state.listening.active) return;
     if (!core.state.listening.supported) {
-      core.set({ listening: { ...core.state.listening, error: "This browser can't recognise speech. Use Chrome, Edge or Safari, or type the question." } });
+      core.set({ listening: { ...core.state.listening, error: core.t.noRecognition } });
       return;
     }
     this.resumeAfterListening = core.narrator.activeState === "playing";
     core.narrator.pause();
-    const lang = core.pickVoice(core.state.settings.language)?.lang ?? LANGUAGE_LABELS[core.state.settings.language].bcp47;
+    const lang = core.pickVoice(core.state.settings.language)?.lang ?? RECOGNITION_LANG[core.state.settings.language];
     this.listener = listenOnce(lang, {
       onInterim: (interim) => core.set({ listening: { ...core.state.listening, interim } }),
       onFinal: (text) => {
@@ -43,7 +45,7 @@ export class VoiceInput {
     core.set({
       listening: { ...core.state.listening, active: true, interim: "", error: null },
       resumeCountdown: null,
-      activity: "Listening to a student's question",
+      activity: core.t.listening,
     });
   }
 

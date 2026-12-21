@@ -99,6 +99,7 @@ export class GeminiTeachingModel implements TeachingModel {
       history: ctx.history ?? [],
       openCheck: ctx.openCheck?.text,
       offerResume: ctx.offerResume,
+      mode: ctx.mode,
     };
     yield* this.call(req, signal, ctx.slides.length);
   }

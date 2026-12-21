@@ -9,6 +9,7 @@ import { Button } from "./ui/button";
 
 export function TextbookViewer() {
   const s = useLesson();
+  const vi = s.settings.uiLanguage === "vi";
   const orch = useOrchestrator();
   const { textbook } = s;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -68,7 +69,7 @@ export function TextbookViewer() {
     <div className="flex min-h-0 flex-1">
       {/* Outline */}
       <aside className="scroll-thin hidden w-[200px] shrink-0 overflow-y-auto border-r border-white/[0.06] p-2 lg:block">
-        <div className="px-2 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Pages</div>
+        <div className="px-2 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{vi ? "Trang" : "Pages"}</div>
         {textbook.pages.map((p) => (
           <button
             key={p.page}
@@ -79,8 +80,8 @@ export function TextbookViewer() {
             )}
           >
             <span className="w-4 shrink-0 tabular-nums text-slate-500">{p.page}</span>
-            <span className="line-clamp-2 flex-1">{p.heading || `Page ${p.page}`}</span>
-            {cited.has(p.page) && <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" title="Cited by the instructor" />}
+            <span className="line-clamp-2 flex-1">{p.heading || `${vi ? "Trang" : "Page"} ${p.page}`}</span>
+            {cited.has(p.page) && <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" title={vi ? "Giáo viên đã trích dẫn" : "Cited by the instructor"} />}
           </button>
         ))}
       </aside>
@@ -88,23 +89,23 @@ export function TextbookViewer() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
           <div className="flex items-center gap-1">
-            <Button size="iconSm" variant="ghost" onClick={() => orch.setTextbookPage(s.textbookPage - 1)} disabled={s.textbookPage <= 1} aria-label="Previous page">
+            <Button size="iconSm" variant="ghost" onClick={() => orch.setTextbookPage(s.textbookPage - 1)} disabled={s.textbookPage <= 1} aria-label={vi ? "Trang trước" : "Previous page"}>
               <ChevronLeft />
             </Button>
             <span className="min-w-[80px] text-center text-xs tabular-nums text-slate-400">
               Page {s.textbookPage} of {textbook.pageCount}
             </span>
-            <Button size="iconSm" variant="ghost" onClick={() => orch.setTextbookPage(s.textbookPage + 1)} disabled={s.textbookPage >= textbook.pageCount} aria-label="Next page">
+            <Button size="iconSm" variant="ghost" onClick={() => orch.setTextbookPage(s.textbookPage + 1)} disabled={s.textbookPage >= textbook.pageCount} aria-label={vi ? "Trang sau" : "Next page"}>
               <ChevronRight />
             </Button>
           </div>
           <div className="flex items-center gap-1">
             {rendering && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-slate-500" />}
-            <Button size="iconSm" variant="ghost" onClick={() => setZoom((z) => Math.max(0.6, z - 0.15))} aria-label="Zoom out">
+            <Button size="iconSm" variant="ghost" onClick={() => setZoom((z) => Math.max(0.6, z - 0.15))} aria-label={vi ? "Thu nhỏ" : "Zoom out"}>
               <Minus />
             </Button>
             <span className="w-10 text-center text-xs tabular-nums text-slate-400">{Math.round(zoom * 100)}%</span>
-            <Button size="iconSm" variant="ghost" onClick={() => setZoom((z) => Math.min(2, z + 0.15))} aria-label="Zoom in">
+            <Button size="iconSm" variant="ghost" onClick={() => setZoom((z) => Math.min(2, z + 0.15))} aria-label={vi ? "Phóng to" : "Zoom in"}>
               <Plus />
             </Button>
           </div>
@@ -113,7 +114,7 @@ export function TextbookViewer() {
           <div className="mx-3 mt-3 flex shrink-0 gap-2 rounded-lg border border-sky-400/20 bg-sky-400/[0.06] px-3 py-2 text-xs text-sky-100/90">
             <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" />
             <div>
-              <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300/80">Passage cited by the instructor · page {s.textbookPage}</div>
+              <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300/80">{vi ? `Đoạn giáo viên trích dẫn · trang ${s.textbookPage}` : `Passage cited by the instructor · page ${s.textbookPage}`}</div>
               &ldquo;{s.textbookSnippet}&rdquo;
             </div>
           </div>
@@ -121,7 +122,7 @@ export function TextbookViewer() {
         <div ref={wrapRef} className="scroll-thin min-h-0 flex-1 overflow-auto bg-[#0b0f17]/60 p-4">
           <canvas ref={canvasRef} className="mx-auto block rounded-sm bg-white shadow-[0_20px_50px_-20px_rgba(0,0,0,0.9)]" />
           <div className="mt-3 flex items-center justify-center gap-1.5 text-[10.5px] text-slate-600">
-            <BookOpen className="h-3 w-3" /> Rendered with pdf.js from {textbook.fileName}
+            <BookOpen className="h-3 w-3" /> {vi ? "Hiển thị bằng pdf.js từ" : "Rendered with pdf.js from"} {textbook.fileName}
           </div>
         </div>
       </div>

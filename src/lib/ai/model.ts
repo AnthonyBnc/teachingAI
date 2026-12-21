@@ -43,6 +43,8 @@ export interface QuestionContext {
   history?: { question: string; answer: string }[];
   openCheck?: { text: string; reference?: { sentence: string; page: number; heading: string } };
   offerResume: boolean;
+  /** "chat": one-on-one conversation with the study companion, not a question during a lesson. */
+  mode?: "lesson" | "chat";
 }
 
 export interface FurtherContext {
@@ -69,10 +71,21 @@ export interface TeachingModel {
 // ---------------------------------------------------------------------------
 
 const QUESTION_START = /^(what|why|how|where|when|which|who|whom|whose|is|are|does|do|did|can|could|would|will|should|was|were|explain|wait|so|but|isn't|aren't|doesn't)\b/i;
+const QUESTION_VI = /(^|\s)(tại sao|vì sao|sao|là gì|gì|nào|thế nào|bao nhiêu|ở đâu|khi nào|có phải|có không|được không|hả|à)(\s|$)|^(giải thích|cho (em|mình|tôi) hỏi|hãy|khoan)\b/i;
+
+/** Small talk the chat companion answers without the textbook. */
+export function smallTalk(text: string): "greeting" | "thanks" | "who" | null {
+  const t = text.trim().toLowerCase();
+  if (/(who|what) are you|bạn là ai|cậu là ai|mày là ai|bạn là gì|giới thiệu (về )?bản thân/.test(t)) return "who";
+  if (t.split(/\s+/).length > 7) return null;
+  if (/\b(thank|thanks|thx)\b|cảm ơn|cám ơn|tks/.test(t)) return "thanks";
+  if (/^(hi|hello|hey|yo|good (morning|afternoon|evening)|xin chào|chào|hế lô|alo|hi there)\b/.test(t)) return "greeting";
+  return null;
+}
 
 export function looksLikeQuestion(text: string): boolean {
-  const t = text.trim();
-  return t.endsWith("?") || QUESTION_START.test(t);
+  const t = text.trim().replace(/\s*(ạ|vậy|nhỉ|nhé)\s*$/i, "");
+  return text.trim().endsWith("?") || QUESTION_START.test(t) || QUESTION_VI.test(t);
 }
 
 const isQuestionSentence = (s: string) => s.includes("?") || /^\(?\d+[).]\s/.test(s);
@@ -155,13 +168,26 @@ export function definitionSubject(question: string): string | null {
     .trim()
     .replace(/[?.!]+$/, "")
     .match(/^(?:what|who)(?:'s|\s+(?:is|are|was|were))\s+(?:a|an|the)?\s*(.+)$|^(?:define|what does)\s+(?:a|an|the)?\s*(.+?)(?:\s+mean)?$/i);
-  const subj = (m?.[1] ?? m?.[2])?.trim();
+  // Vietnamese: "X là gì", "định nghĩa X".
+  const vi = question
+    .trim()
+    .replace(/[?.!]+$/, "")
+    .match(/^(?:cho (?:em|mình|tôi) hỏi\s+)?(.+?)\s+là\s+(?:gì|cái gì)(?:\s+(?:ạ|vậy|thế))?$|^định nghĩa\s+(.+)$/i);
+  const subj = (m?.[1] ?? m?.[2] ?? vi?.[1] ?? vi?.[2])?.trim();
   return subj && subj.split(/\s+/).length <= 4 ? subj : null;
 }
 
 function definesSubject(sentence: string, subject: string): boolean {
   const esc = subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/s$/i, "s?");
   return new RegExp(`(^${esc}\\s*(:|is\\b|are\\b))|\\b(called|named|known as)\\s+(an?\\s+|the\\s+)?${esc}\\b`, "i").test(sentence);
+}
+
+/** Vietnamese definitions: "X là ...", "... gọi là X", "... được gọi là X". */
+const defines = (sentence: string, subject: string) => definesSubject(sentence, subject) || definesSubjectVi(sentence, subject);
+
+function definesSubjectVi(sentence: string, subject: string): boolean {
+  const esc = subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^${esc}\\s+là\\s)|(gọi là|được gọi là)\\s+${esc}(?![\\p{L}])`, "iu").test(sentence);
 }
 
 function isFormula(bullet: string): boolean {
@@ -345,6 +371,17 @@ export class SimulatedTeachingModel implements TeachingModel {
       return;
     }
 
+    // Chat mode: greetings, thanks and "who are you" are answered without the textbook.
+    if (ctx.mode === "chat") {
+      const topic = lowerFirst(ctx.slides[0]?.title ?? "") || "the lesson";
+      const small = smallTalk(ctx.question);
+      if (small) {
+        const text = small === "greeting" ? P.chatGreeting(topic) : small === "thanks" ? P.chatThanks : P.chatWhoAmI(topic);
+        yield* streamPlan([seg("concept", text, [])], signal, 16);
+        return;
+      }
+    }
+
     // Follow-ups such as "why is that?" inherit the previous question's topic. A question that
     // names something new ("what is RuBP?") stands on its own, however short it is.
     const own = tokenize(ctx.question);
@@ -357,8 +394,11 @@ export class SimulatedTeachingModel implements TeachingModel {
     const ranked = retriever
       .bestSentences(query, { filter: plain, k: 8 })
       .filter((s) => isSupported(s, minTerms, 0.55, true))
-      // For "what is X?", a sentence that defines X ("... called X", "X: ...", "X is ...") answers best.
-      .map((s) => ({ ...s, score: s.score + (subject && definesSubject(s.sentence, subject) ? 1.5 : 0) }))
+      // For "what is X?", a sentence that defines X ("... called X", "X: ...", "X is ...") answers best,
+      // even when X is the lesson's topic and so appears everywhere (low keyword weight).
+      .concat(subject ? retriever.bestSentences(subject, { filter: plain, all: true, k: 80 }).filter((s) => defines(s.sentence, subject)) : [])
+      .filter((s, i, all) => all.findIndex((x) => x.sentence === s.sentence) === i)
+      .map((s) => ({ ...s, score: s.score + (subject && defines(s.sentence, subject) ? 1.5 : 0) }))
       .sort((a, b) => b.score - a.score);
     // Prefer sentences the class hasn't just heard; repeat one only if nothing else is relevant.
     const fresh = ranked.filter((s) => !ctx.recentlyQuoted?.has(s.sentence));
@@ -390,7 +430,7 @@ export class SimulatedTeachingModel implements TeachingModel {
       const note = noteSegment(slide, ctx.language);
       if (note && /misconception/i.test(slide.notes) && tokenize(slide.notes).some((t) => qTerms.has(t))) segments.push(note);
     } else {
-      segments.push(seg("concept", P.notCovered, []));
+      segments.push(seg("concept", ctx.mode === "chat" ? P.chatNotCovered : P.notCovered, []));
       if (bestBullet) segments.push(seg("recap", linkToSlide(P, bestBullet.slide, bestBullet.bullet, properWords(ctx.slides)), [slideRef(bestBullet.slide.index)]));
     }
     if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));

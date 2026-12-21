@@ -1,0 +1,99 @@
+import { expect, test } from "@playwright/test";
+import { lastFeed, lesson, openApp, state, until } from "./helpers";
+
+// The two demo plans: Standard (chat with the study cat) and Pro (3D classroom teacher).
+
+test("Standard: the study cat waits, then answers a Vietnamese question from the textbook while its mouth moves", async ({ page }) => {
+  const { errors } = await openApp(page, { plan: "standard", lang: "vi", rate: 1 });
+  // It greets in the chat but does not start teaching.
+  await expect(page.getByTestId("chat-history")).toContainText("mèo AI");
+  let s = await state(page);
+  expect(s.running).toBe(false);
+  expect(s.textbook.fileName).toContain("quang-hop");
+
+  await page.getByLabel("Câu hỏi của học sinh").fill("Quang hợp là gì?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-pose=talk]")).toBeVisible();
+  // The mouth opens and closes while it speaks.
+  const mouths = new Set<string>();
+  for (let i = 0; i < 25; i++) {
+    const m = await page.getByTestId("cat-mouth").getAttribute("data-mouth").catch(() => null);
+    if (m) mouths.add(m);
+    await page.waitForTimeout(60);
+  }
+  expect([...mouths].some((m) => Number(m) > 0.15)).toBe(true);
+  expect(mouths.size).toBeGreaterThan(2);
+
+  await until(page, "!s.answering && s.narration.state === null");
+  s = await state(page);
+  const answer = lastFeed(s, "answer");
+  expect(answer.text).toContain("Quang hợp là quá trình");
+  expect(answer.sources?.some((x) => x.kind === "textbook")).toBe(true);
+  expect(s.running).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("Standard: small talk gets a friendly reply, and tapping the cat makes it react", async ({ page }) => {
+  await openApp(page, { plan: "standard", lang: "en" });
+  await page.getByLabel("Student question").fill("Hi there!");
+  await page.keyboard.press("Enter");
+  await until(page, "!s.answering && s.feed.filter((f) => f.kind === 'answer').length >= 2");
+  const s = await state(page);
+  const reply = lastFeed(s, "answer");
+  expect(reply.text).toMatch(/study cat|ask me/i);
+  expect(reply.sources ?? []).toEqual([]);
+
+  await until(page, "s.narration.state === null");
+  const before = s.poke;
+  await page.getByRole("button", { name: "Tap the cat" }).click();
+  expect((await state(page)).poke).toBe(before + 1);
+  await expect(page.locator("[data-pose]")).not.toHaveAttribute("data-pose", "idle");
+});
+
+test("plan and language switches change the layout and the interface", async ({ page }) => {
+  await openApp(page, { plan: "pro", lang: "en" });
+  await expect(page.getByRole("button", { name: "Start Lesson" })).toBeVisible();
+  await page.getByRole("radio", { name: "Standard" }).click();
+  await expect(page.getByTestId("chat-history")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start Lesson" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "vi" }).click();
+  await expect(page.getByPlaceholder("Nhắn tin cho mèo AI…")).toBeVisible();
+  // Switching the interface to Vietnamese also switches the teaching language and the demo materials.
+  await until(page, "s.settings.language === 'vi' && s.textbook.fileName.includes('quang-hop') && s.textbook.status === 'ready'");
+  await page.getByRole("radio", { name: "Pro" }).click();
+  await expect(page.getByRole("button", { name: "Bắt đầu bài học" })).toBeVisible();
+  // The choice is remembered.
+  await page.goto("/");
+  await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
+  const s = await state(page);
+  expect(s.plan).toBe("pro");
+  expect(s.settings.uiLanguage).toBe("vi");
+});
+
+test("Pro: the classroom board shows the slide, or a chalkboard when the slides are removed", async ({ page }) => {
+  await openApp(page, { classroom: true });
+  const room = page.getByTestId("classroom");
+  await expect(room).toBeVisible();
+  await expect(room).toHaveAttribute("data-board", "slide");
+  await expect(room).toHaveAttribute("data-teacher", /ready|error/, { timeout: 90_000 });
+
+  await lesson(page, "removeDeck");
+  let s = await state(page);
+  expect(s.deck.derived).toBe(true);
+  expect(s.deck.slides.length).toBeGreaterThan(2);
+  await expect(room).toHaveAttribute("data-board", "chalkboard");
+  await expect(page.getByText("No slides · chalkboard").first()).toBeVisible();
+
+  // The lesson still runs, teaching the topics taken from the textbook.
+  await lesson(page, "goToSlide", 1);
+  await lesson(page, "startLesson");
+  await until(page, "s.narration.tag === 'lesson' && s.narration.state === 'playing'");
+  s = await state(page);
+  expect(s.explanations[1].segments.length).toBeGreaterThan(1);
+  await expect(page.getByTestId("classroom-caption")).toBeVisible();
+
+  await lesson(page, "stop");
+  await lesson(page, "restoreSample", "deck");
+  await until(page, "s.deck.status === 'ready' && !s.deck.derived");
+  await expect(room).toHaveAttribute("data-board", "slide");
+});

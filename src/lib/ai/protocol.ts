@@ -38,7 +38,15 @@ interface Common {
 
 export type AiRequest =
   | (Common & { task: "explain"; difficulty: Difficulty; textbookName: string; previousTitle?: string })
-  | (Common & { task: "answer"; question: string; history: { question: string; answer: string }[]; openCheck?: string; offerResume: boolean })
+  | (Common & {
+      task: "answer";
+      question: string;
+      history: { question: string; answer: string }[];
+      openCheck?: string;
+      offerResume: boolean;
+      /** "chat": one-on-one conversation with the study companion (Standard plan), no lesson running. */
+      mode?: "lesson" | "chat";
+    })
   | (Common & { task: "further"; difficulty: Difficulty; alreadySaid: string });
 
 export interface AiStatus {

@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { LessonOrchestrator, type LessonState } from "@/lib/orchestrator/lesson";
+import { STRINGS, type Strings } from "@/lib/i18n";
 
 const Ctx = createContext<LessonOrchestrator | null>(null);
 
@@ -22,4 +23,15 @@ export function useOrchestrator(): LessonOrchestrator {
 export function useLesson(): LessonState {
   const o = useOrchestrator();
   return useSyncExternalStore(o.subscribe, o.getState, o.getState);
+}
+
+/** Interface texts in the current interface language. */
+export function useT(): Strings {
+  const o = useOrchestrator();
+  const lang = useSyncExternalStore(
+    o.subscribe,
+    () => o.getState().settings.uiLanguage,
+    () => o.getState().settings.uiLanguage,
+  );
+  return STRINGS[lang];
 }

@@ -1,6 +1,6 @@
 // The lesson's observable state and small shared helpers. Everything the UI renders comes from
 // one LessonState snapshot; the orchestrator modules update it through LessonCore.set().
-import type { DeckMaterial, Explanation, FeedItem, LessonStatus, PrepStep, Settings, SourceRef, TextbookMaterial } from "@/lib/types";
+import type { DeckMaterial, Explanation, FeedItem, LessonStatus, Plan, PrepStep, Settings, SourceRef, TextbookMaterial } from "@/lib/types";
 import type { JobState } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
@@ -26,6 +26,8 @@ export type AiEngine = "gemini" | "simulated";
 export type Phase = "none" | "prepare" | "narrate" | "wait" | "decide" | "complete";
 
 export interface LessonState {
+  /** Demo plan: "standard" (chat with the study cat) or "pro" (3D classroom teacher, plus chat). */
+  plan: Plan;
   textbook: TextbookMaterial;
   deck: DeckMaterial;
   status: LessonStatus;
@@ -60,10 +62,12 @@ export interface LessonState {
   textbookPage: number;
   /** Passage to call out when the textbook is opened from a citation. */
   textbookSnippet: string | null;
-  centerTab: "slides" | "textbook";
+  centerTab: "classroom" | "slides" | "textbook";
   demo: { active: boolean; draft: string; step: string };
   /** Spoken student question being captured by the microphone. */
   listening: { active: boolean; interim: string; error: string | null; supported: boolean };
+  /** Bumped when the companion is tapped, so the UI can play a reaction. */
+  poke: number;
 }
 
 /** Thrown inside the teaching loop when its run was cancelled (stop, slide change). */
@@ -77,10 +81,11 @@ export const emptyNarration: NarrationView = { tag: null, state: null, seg: 0, c
 
 export function initialState(): LessonState {
   return {
+    plan: "standard",
     textbook: { status: "empty", fileName: "", source: "sample", progress: 0, pages: [], pageCount: 0, chunkCount: 0 },
     deck: { status: "empty", fileName: "", source: "sample", progress: 0, slides: [] },
     status: "idle",
-    activity: "Waiting for lesson materials",
+    activity: "Đang chờ học liệu",
     phase: "none",
     running: false,
     paused: false,
@@ -91,7 +96,7 @@ export function initialState(): LessonState {
     explanations: {},
     narration: emptyNarration,
     feed: [],
-    settings: { rate: 1, volume: 0.8, voiceURI: null, language: "en", difficulty: "intermediate", waitSeconds: 8 },
+    settings: { rate: 1, volume: 0.8, voiceURI: null, language: "vi", uiLanguage: "vi", difficulty: "intermediate", waitSeconds: 8 },
     voices: [],
     engine: "simulated",
     resumeCountdown: null,
@@ -103,9 +108,10 @@ export function initialState(): LessonState {
     model: { label: "", simulated: true, engine: "simulated", gemini: null, lastError: null },
     textbookPage: 1,
     textbookSnippet: null,
-    centerTab: "slides",
+    centerTab: "classroom",
     demo: { active: false, draft: "", step: "" },
     listening: { active: false, interim: "", error: null, supported: false },
+    poke: 0,
   };
 }
 

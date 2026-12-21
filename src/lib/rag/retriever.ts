@@ -53,11 +53,26 @@ const STOP = new Set(
   ),
 );
 
+// Vietnamese function words (kept with their diacritics: "lá" (leaf) is not "là" (is)).
+const STOP_VI = new Set(
+  "là của và các những có được trong cho một này đó kia với không thì mà để khi từ ra vào như về theo bị đã sẽ đang rất nào gì sao thế ạ ơi nhé nhỉ vậy hãy em anh chị bạn tôi mình cô thầy ai đâu bao nhiêu nhưng hay hoặc cũng lại nên vì nếu cái con chiếc người ta chúng làm tại giải thích hỏi biết muốn cần phải còn đây đấy ấy thôi nữa hơn nhất lắm đều chỉ mỗi".split(
+    " ",
+  ),
+);
+
+/** Whether a token is plain ASCII (English or a formula), which gets English stemming. */
+const ascii = (t: string) => /^[a-z0-9'\-+]+$/.test(t);
+
 // Small synonym map so that formulas and everyday words meet their textbook counterparts.
 const EXPAND: Record<string, string[]> = {
   o2: ["oxygen"],
   oxygen: ["o2"],
   co2: ["carbon", "dioxid"],
+  oxi: ["oxygen"],
+  oxy: ["oxygen"],
+  "ôxi": ["oxygen"],
+  cacbonic: ["carbon", "dioxid"],
+  "đường": ["glucos"],
   sugar: ["glucos"],
   glucos: ["sugar"],
   leaf: ["leav"],
@@ -84,15 +99,16 @@ export function stem(word: string): string {
 
 export function tokenize(text: string, expand = false): string[] {
   const raw = text
+    .normalize("NFC")
     .toLowerCase()
     .replace(/[\u2019']/g, "'")
-    .split(/[^a-z0-9'\-+]+/)
+    .split(/[^\p{L}\p{N}'\-+]+/u)
     .map((t) => t.replace(/^[-'+]+|[-'+]+$/g, ""))
     .map((t) => t.replace(/^\d+(?=[a-z])/, "")) // 6co2 -> co2
-    .filter((t) => t.length > 1 && !STOP.has(t) && !/^\d+$/.test(t));
+    .filter((t) => t.length > 1 && !STOP.has(t) && !STOP_VI.has(t) && !/^\d+$/.test(t));
   const out: string[] = [];
   for (const t of raw) {
-    const s = stem(t);
+    const s = ascii(t) ? stem(t) : t;
     out.push(s);
     if (t.includes("-")) out.push(...t.split("-").filter((p) => p.length > 2 && !STOP.has(p)).map(stem));
     if (expand && EXPAND[s]) out.push(...EXPAND[s]);

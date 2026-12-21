@@ -1,0 +1,8 @@
+AI Cat Mascot — Individual SVG Poses
+
+This archive contains 24 individual SVG files: 12 poses from each of the two generated pose sheets.
+Each SVG contains traced vector paths (not an embedded PNG), so shapes and colors can be edited in vector software such as Inkscape or Illustrator.
+
+The source artwork was raster-generated and then automatically color-quantized and traced. Fine details and edge smoothness may differ slightly from the original raster sheets.
+
+Files are named sheet1_pose_01.svg through sheet1_pose_12.svg and sheet2_pose_01.svg through sheet2_pose_12.svg.

@@ -78,7 +78,7 @@ function isValid(req: unknown): req is AiRequest {
   return (
     !!r &&
     ["explain", "answer", "further"].includes(r.task) &&
-    ["en", "es", "fr"].includes(r.language) &&
+    ["vi", "en", "es", "fr"].includes(r.language) &&
     !!r.slide &&
     typeof r.slide.title === "string" &&
     Array.isArray(r.passages) &&

@@ -7,6 +7,7 @@ import type { Retriever } from "@/lib/rag/retriever";
 import { SimulatedTeachingModel, type TeachingModel } from "@/lib/ai/model";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { Narrator, SimulatedSpeechBackend, type JobResult, type NarrationProgress } from "@/lib/speech/narrator";
+import { MESSAGES, type Messages } from "./messages";
 import { Cancelled, emptyNarration, initialState, sleep, type LessonState } from "./state";
 
 export class LessonCore {
@@ -24,6 +25,8 @@ export class LessonCore {
   runId = 0;
   /** Coordinator-requested narrations (repeat, explain further) currently in progress. */
   sideBusy = 0;
+  /** The stage tab (classroom or slides) to return to when teaching resumes from the textbook view. */
+  stageTab: "classroom" | "slides" = "classroom";
   /** While a student is typing, countdowns hold. */
   typingUntil = 0;
   /** Textbook sentences the simulated model has already used. */
@@ -67,6 +70,11 @@ export class LessonCore {
 
   get ready() {
     return this.state.textbook.status === "ready" && this.state.deck.status === "ready" && !!this.retriever;
+  }
+
+  /** Status texts in the interface language. */
+  get t(): Messages {
+    return MESSAGES[this.state.settings.uiLanguage];
   }
 
   get slides() {
@@ -208,19 +216,20 @@ export class LessonCore {
   activityForPhase(): string {
     const s = this.state;
     const n = s.slideIndex + 1;
+    const t = this.t;
     switch (s.phase) {
       case "prepare":
-        return `Preparing slide ${n}`;
+        return t.preparing(n);
       case "narrate":
-        return `Explaining slide ${n}`;
+        return t.explaining(n);
       case "wait":
-        return "Waiting for student responses";
+        return t.waitingResponses;
       case "decide":
-        return "Deciding what to do next";
+        return t.deciding;
       case "complete":
-        return "Lesson complete";
+        return t.complete;
       default:
-        return this.ready ? "Ready" : s.activity;
+        return this.ready ? (s.plan === "standard" ? t.readyToChat : t.ready) : s.activity;
     }
   }
 

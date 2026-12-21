@@ -1,23 +1,26 @@
 // Lesson orchestrator: the AI instructor's control surface, independent of React.
 //
 // This class is the public API the UI and tests use. It owns lesson materials, settings, the
-// choice of AI engine and the coordinator's controls, and delegates the work to:
+// choice of AI engine and plan, and the coordinator's controls, and delegates the work to:
 //   core.ts         state store, feed, narration bridge, pause-aware waits (shared by all)
 //   teaching.ts     the per-slide teaching loop, plus repeat / explain further
 //   prefetch.ts     preparing the next slide's explanation in the background
-//   questions.ts    answering student questions and check-question replies
+//   questions.ts    answering student questions and check-question replies (and chat messages)
 //   voice-input.ts  spoken questions from the microphone
+//   messages.ts     status texts in the interface language
 // The UI subscribes to `getState()` snapshots via `subscribe()`.
-import type { Difficulty, Language, TextbookMaterial } from "@/lib/types";
+import type { Difficulty, Language, Plan, Slide, TextbookMaterial, TextbookPage, UiLanguage } from "@/lib/types";
+import { lowerFirst, splitSentences, uid } from "@/lib/utils";
 import { KeywordRetriever } from "@/lib/rag/retriever";
 import type { TeachingModel } from "@/lib/ai/model";
 import { FallbackTeachingModel, GeminiTeachingModel } from "@/lib/ai/gemini";
 import type { AiStatus } from "@/lib/ai/protocol";
-import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
+import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
 import { LessonCore } from "./core";
+import { MESSAGES } from "./messages";
 import { ExplanationPrefetcher } from "./prefetch";
 import { QuestionHandler } from "./questions";
 import { SIMULATED_VOICE, sleep, type AiEngine, type LessonState } from "./state";
@@ -26,10 +29,26 @@ import { VoiceInput } from "./voice-input";
 
 export * from "./state";
 
-const SAMPLE_TEXTBOOK = { url: "/samples/photosynthesis-textbook-demo.pdf", name: "photosynthesis-textbook-demo.pdf" };
-const SAMPLE_DECK = { url: "/samples/photosynthesis-lesson-demo.pptx", name: "photosynthesis-lesson-demo.pptx" };
+/** Bundled demo materials, one set per language (the app teaches either in any language). */
+const SAMPLES = {
+  vi: {
+    textbook: { url: "/samples/quang-hop-sach-demo.pdf", name: "quang-hop-sach-demo.pdf" },
+    deck: { url: "/samples/quang-hop-bai-giang-demo.pptx", name: "quang-hop-bai-giang-demo.pptx" },
+  },
+  en: {
+    textbook: { url: "/samples/photosynthesis-textbook-demo.pdf", name: "photosynthesis-textbook-demo.pdf" },
+    deck: { url: "/samples/photosynthesis-lesson-demo.pptx", name: "photosynthesis-lesson-demo.pptx" },
+  },
+} as const;
+type SampleSet = keyof typeof SAMPLES;
+const sampleSetFor = (lang: Language): SampleSet => (lang === "vi" ? "vi" : "en");
 
-const DEMO_QUESTION = "Wait, does the oxygen that plants release come from the carbon dioxide?";
+const DEMO_QUESTION: Record<SampleSet, string> = {
+  vi: "Khoan đã, khí oxygen mà cây thải ra có phải đến từ carbon dioxide không ạ?",
+  en: "Wait, does the oxygen that plants release come from the carbon dioxide?",
+};
+
+const PREFS_KEY = "ai-teacher-prefs";
 
 export class LessonOrchestrator {
   private core = new LessonCore();
@@ -41,6 +60,10 @@ export class LessonOrchestrator {
   private initialised = false;
   private demoRun = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
+  /** Which language's demo files are loaded, if the loaded files are the demo files. */
+  private textbookSample: SampleSet | null = null;
+  private deckSample: SampleSet | null = null;
+  private greeted = false;
 
   // ---------------------------------------------------------------- store
   getState = (): LessonState => this.core.state;
@@ -53,6 +76,10 @@ export class LessonOrchestrator {
 
   private set(patch: Partial<LessonState>) {
     this.core.set(patch);
+  }
+
+  private get t() {
+    return this.core.t;
   }
 
   get ready() {
@@ -71,18 +98,20 @@ export class LessonOrchestrator {
   async init() {
     if (this.initialised) return;
     this.initialised = true;
+    this.restorePrefs();
     this.ticker = setInterval(() => this.tick(), 250);
     this.voice.detectSupport();
     void this.loadSampleMaterials();
     void this.detectAi();
     const voices = await loadVoices();
     this.core.browserVoices = voices;
+    const lang = this.state.settings.language;
     if (voices.length) {
       this.narrator.setBackend(new BrowserSpeechBackend());
       const options = voices.map((v) => ({ uri: v.voiceURI, name: v.name, lang: v.lang }));
-      const preferred = this.core.pickVoice("en");
+      const preferred = this.core.pickVoice(lang) ?? this.core.pickVoice("en");
       this.set({ voices: options, engine: "browser", settings: { ...this.state.settings, voiceURI: preferred?.voiceURI ?? SIMULATED_VOICE } });
-      this.narrator.setVoice(preferred ?? null, "en");
+      this.narrator.setVoice(preferred ?? null, preferred?.lang ?? LANGUAGE_LABELS[lang].bcp47);
     } else {
       this.set({ voices: [], engine: "simulated", settings: { ...this.state.settings, voiceURI: SIMULATED_VOICE } });
     }
@@ -91,6 +120,67 @@ export class LessonOrchestrator {
   dispose() {
     if (this.ticker) clearInterval(this.ticker);
     this.narrator.cancelAll();
+  }
+
+  /** Plan and interface language from the URL (?plan=pro&lang=en) or from the last visit. */
+  private restorePrefs() {
+    if (typeof window === "undefined") return;
+    let saved: { plan?: Plan; ui?: UiLanguage } = {};
+    try {
+      saved = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}");
+    } catch {
+      saved = {};
+    }
+    const params = new URLSearchParams(window.location.search);
+    const plan = (params.get("plan") ?? saved.plan) as Plan | undefined;
+    const ui = (params.get("lang") ?? saved.ui) as UiLanguage | undefined;
+    const patch: Partial<LessonState> = {};
+    if (plan === "standard" || plan === "pro") patch.plan = plan;
+    if (ui === "vi" || ui === "en") patch.settings = { ...this.state.settings, uiLanguage: ui, language: ui };
+    this.set({ ...patch, activity: MESSAGES[patch.settings?.uiLanguage ?? this.state.settings.uiLanguage].waitingMaterials });
+  }
+
+  private savePrefs() {
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ plan: this.state.plan, ui: this.state.settings.uiLanguage }));
+    } catch {
+      // Private mode or storage disabled: preferences just aren't remembered.
+    }
+  }
+
+  // ---------------------------------------------------------------- plan
+  /** Switches the demo plan. Standard: chat with the study cat. Pro: the 3D classroom teacher (and chat). */
+  setPlan(plan: Plan) {
+    if (plan === this.state.plan) return;
+    if (plan === "standard") this.stop(false);
+    else this.narrator.cancelAll();
+    this.set({ plan, centerTab: "classroom" });
+    this.set({ activity: this.ready ? (plan === "standard" ? this.t.readyToChat : this.t.readyToTeach) : this.state.activity });
+    this.savePrefs();
+    this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: plan === "standard" ? this.t.planStandard : this.t.planPro });
+    if (plan === "standard") this.greet(true);
+  }
+
+  /** The study cat's opening line in the chat (spoken only after a user action, as browsers require). */
+  private greet(speak: boolean) {
+    if (this.state.plan !== "standard" || !this.ready) return;
+    const P = PHRASES[this.state.settings.language];
+    const topic = lowerFirst(this.slides[0]?.title ?? this.core.textbookTitle());
+    const text = P.chatGreeting(topic);
+    if (!this.greeted) {
+      this.greeted = true;
+      this.core.pushFeed({ kind: "answer", slide: this.state.slideIndex, text, sources: [], author: "companion" });
+    }
+    if (speak) void this.core.speak([{ id: uid("seg"), kind: "intro", text, sources: [] }], "chat");
+  }
+
+  /** The student tapped the study cat (or woke it up): it reacts with a short spoken line. */
+  pokeCompanion(kind: "poke" | "wake" = "poke") {
+    this.set({ poke: this.state.poke + 1 });
+    if (this.state.answering || this.state.listening.active || this.narrator.activeState === "playing") return;
+    const P = PHRASES[this.state.settings.language];
+    const text = kind === "wake" ? P.wake : P.pokes[Math.floor(Math.random() * P.pokes.length)];
+    void this.core.speak([{ id: uid("seg"), kind: "intro", text, sources: [] }], "poke");
   }
 
   // ---------------------------------------------------------------- AI engine
@@ -117,13 +207,7 @@ export class LessonOrchestrator {
     this.core.model = model;
     this.set({ model: { ...this.state.model, engine, label: model.label, simulated: model.simulated, lastError: null } });
     this.prefetch.refresh();
-    if (log) {
-      this.core.pushFeed({
-        kind: "system",
-        slide: this.state.slideIndex,
-        text: engine === "gemini" ? `Coordinator switched the instructor to ${model.label}. Applies from the next response.` : "Coordinator switched to the simulated instructor (no LLM). Applies from the next response.",
-      });
-    }
+    if (log) this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: engine === "gemini" ? this.t.switchedGemini(model.label) : this.t.switchedSimulated });
   }
 
   private onAiFailure(reason: string, midStream: boolean) {
@@ -131,45 +215,73 @@ export class LessonOrchestrator {
     if (/rejected|not found|not set|lacks access/i.test(reason) && this.state.model.engine === "gemini") {
       this.setAiEngine("simulated", false);
       this.set({ model: { ...this.state.model, lastError: reason } });
-      this.core.decision(
-        `Gemini can't be used (${reason}). The simulated instructor handled this response and will continue the lesson. Fix the server configuration and reload, or re-select Gemini in the header to retry.`,
-      );
+      this.core.decision(this.t.geminiUnusable(reason));
       return;
     }
     this.set({ model: { ...this.state.model, lastError: reason } });
-    this.core.decision(
-      midStream ? `Gemini stopped mid-response (${reason}). That response may be incomplete.` : `Gemini is unavailable (${reason}), so the simulated instructor handled this response.`,
-    );
+    this.core.decision(midStream ? this.t.geminiMidStream(reason) : this.t.geminiUnavailable(reason));
   }
 
   // ---------------------------------------------------------------- materials
+  /** Loads the demo files in the teaching language (Vietnamese, or English for any other language). */
   async loadSampleMaterials() {
-    await Promise.all([
-      this.loadTextbook(SAMPLE_TEXTBOOK.url, SAMPLE_TEXTBOOK.name, "sample"),
-      this.loadDeck(() => fetch(SAMPLE_DECK.url).then((r) => r.arrayBuffer()), SAMPLE_DECK.name, "sample"),
-    ]);
+    const set = sampleSetFor(this.state.settings.language);
+    await Promise.all([this.loadSampleTextbook(set), this.loadSampleDeck(set)]);
+  }
+
+  private loadSampleTextbook(set: SampleSet) {
+    const f = SAMPLES[set].textbook;
+    return this.loadTextbook(f.url, f.name, "sample").then((ok) => {
+      this.textbookSample = ok ? set : null;
+    });
+  }
+
+  private loadSampleDeck(set: SampleSet) {
+    const f = SAMPLES[set].deck;
+    return this.loadDeck(() => fetch(f.url).then((r) => r.arrayBuffer()), f.name, "sample").then((ok) => {
+      this.deckSample = ok ? set : null;
+    });
   }
 
   async replaceTextbook(file: File) {
     if (!/\.pdf$/i.test(file.name)) {
-      this.set({ textbook: { ...this.state.textbook, status: "error", error: "Please choose a PDF file." } });
+      this.set({ textbook: { ...this.state.textbook, status: "error", error: this.t.choosePdf } });
       return;
     }
+    this.textbookSample = null;
     await this.loadTextbook(URL.createObjectURL(file), file.name, "upload");
   }
 
   async replaceDeck(file: File) {
     if (!/\.pptx$/i.test(file.name)) {
-      this.set({ deck: { ...this.state.deck, status: "error", error: "Please choose a .pptx file." } });
+      this.set({ deck: { ...this.state.deck, status: "error", error: this.t.choosePptx } });
       return;
     }
+    this.deckSample = null;
     await this.loadDeck(() => file.arrayBuffer(), file.name, "upload");
   }
 
   /** Puts the bundled demo file back after an upload failed or to return to the sample lesson. */
   async restoreSample(kind: "textbook" | "deck") {
-    if (kind === "textbook") await this.loadTextbook(SAMPLE_TEXTBOOK.url, SAMPLE_TEXTBOOK.name, "sample");
-    else await this.loadDeck(() => fetch(SAMPLE_DECK.url).then((r) => r.arrayBuffer()), SAMPLE_DECK.name, "sample");
+    const set = sampleSetFor(this.state.settings.language);
+    if (kind === "textbook") await this.loadSampleTextbook(set);
+    else await this.loadSampleDeck(set);
+  }
+
+  /**
+   * Teaches without a presentation: the lesson's topics are taken from the textbook's sections,
+   * and the classroom shows a chalkboard instead of slides.
+   */
+  removeDeck() {
+    this.resetTeaching();
+    this.deckSample = null;
+    const slides = slidesFromTextbook(this.state.textbook.pages, this.core.textbookTitle());
+    this.set({
+      deck: { status: "ready", fileName: "", source: "upload", progress: 1, slides, derived: true, detail: this.t.noDeckOutline(slides.length) },
+      slideIndex: 0,
+    });
+    this.core.pushFeed({ kind: "system", slide: 0, text: this.t.deckRemoved });
+    this.afterMaterialsChanged();
   }
 
   private resetTeaching() {
@@ -181,52 +293,64 @@ export class LessonOrchestrator {
     this.set({ explanations: {}, completedSlides: [], retrieved: [], prepSteps: [], openCheck: null });
   }
 
-  private async loadTextbook(url: string, fileName: string, source: "sample" | "upload") {
+  private async loadTextbook(url: string, fileName: string, source: "sample" | "upload"): Promise<boolean> {
     this.resetTeaching();
+    const t = this.t;
     const prevUrl = this.state.textbook.url;
     if (prevUrl?.startsWith("blob:") && prevUrl !== url) URL.revokeObjectURL(prevUrl);
-    const base: TextbookMaterial = { status: "uploading", fileName, source, progress: 0.05, pages: [], pageCount: 0, chunkCount: 0, url, detail: "Opening document" };
-    this.set({ textbook: base, activity: "Processing lesson materials" });
+    const base: TextbookMaterial = { status: "uploading", fileName, source, progress: 0.05, pages: [], pageCount: 0, chunkCount: 0, url, detail: t.openingDocument };
+    this.set({ textbook: base, activity: t.processingMaterials });
     try {
       await sleep(250);
       const pages = await extractPdfPages(url, (done, total) =>
-        this.set({ textbook: { ...this.state.textbook, status: "extracting", progress: 0.1 + 0.6 * (done / total), pageCount: total, detail: `Extracting text from page ${done} of ${total}` } }),
+        this.set({ textbook: { ...this.state.textbook, status: "extracting", progress: 0.1 + 0.6 * (done / total), pageCount: total, detail: t.extractingPage(done, total) } }),
       );
-      if (!pages.some((p) => p.text.length > 40)) throw new Error("No selectable text found. Scanned PDFs need OCR, which this demo does not include.");
-      this.set({ textbook: { ...this.state.textbook, status: "indexing", progress: 0.8, pages, detail: "Chunking pages into passages" } });
+      if (!pages.some((p) => p.text.length > 40)) throw new Error(t.noSelectableText);
+      this.set({ textbook: { ...this.state.textbook, status: "indexing", progress: 0.8, pages, detail: t.chunking } });
       await sleep(300);
       const retriever = new KeywordRetriever(pages);
       this.core.retriever = retriever;
-      this.set({ textbook: { ...this.state.textbook, progress: 0.92, detail: "Building keyword index", chunkCount: retriever.passageCount } });
+      this.set({ textbook: { ...this.state.textbook, progress: 0.92, detail: t.buildingIndex, chunkCount: retriever.passageCount } });
       await sleep(300);
-      this.set({ textbook: { ...this.state.textbook, status: "ready", progress: 1, detail: `${retriever.passageCount} passages indexed` }, textbookPage: 1 });
+      this.set({ textbook: { ...this.state.textbook, status: "ready", progress: 1, detail: t.passagesIndexed(retriever.passageCount) }, textbookPage: 1 });
+      // Without a presentation the lesson follows the textbook, so its topics follow the new book.
+      if (this.state.deck.derived) {
+        const slides = slidesFromTextbook(pages, this.core.textbookTitle());
+        this.set({ deck: { ...this.state.deck, slides, detail: t.noDeckOutline(slides.length) }, slideIndex: 0 });
+      }
       this.afterMaterialsChanged();
+      return true;
     } catch (e) {
       this.core.retriever = null;
-      this.set({ textbook: { ...this.state.textbook, status: "error", progress: 0, error: `Could not read this PDF${(e as Error).message ? ` (${(e as Error).message})` : ""}` } });
+      this.set({ textbook: { ...this.state.textbook, status: "error", progress: 0, error: t.cantReadPdf((e as Error).message) } });
+      return false;
     }
   }
 
-  private async loadDeck(read: () => Promise<ArrayBuffer>, fileName: string, source: "sample" | "upload") {
+  private async loadDeck(read: () => Promise<ArrayBuffer>, fileName: string, source: "sample" | "upload"): Promise<boolean> {
     this.resetTeaching();
-    this.set({ deck: { status: "uploading", fileName, source, progress: 0.1, slides: [], detail: "Reading presentation" }, slideIndex: 0 });
+    const t = this.t;
+    this.set({ deck: { status: "uploading", fileName, source, progress: 0.1, slides: [], detail: t.readingDeck }, slideIndex: 0 });
     try {
       const data = await read();
       await sleep(200);
-      this.set({ deck: { ...this.state.deck, status: "extracting", progress: 0.3, detail: "Extracting slide text and speaker notes" } });
-      const slides = await parsePptx(data, (done, total) =>
-        this.set({ deck: { ...this.state.deck, progress: 0.3 + 0.6 * (done / total), detail: `Parsed slide ${done} of ${total}` } }),
-      );
+      this.set({ deck: { ...this.state.deck, status: "extracting", progress: 0.3, detail: t.extractingSlides } });
+      const slides = await parsePptx(data, (done, total) => this.set({ deck: { ...this.state.deck, progress: 0.3 + 0.6 * (done / total), detail: t.parsedSlide(done, total) } }));
       await sleep(250);
-      this.set({ deck: { ...this.state.deck, status: "ready", progress: 1, slides, detail: `${slides.length} slides, ${slides.filter((s) => s.notes).length} with speaker notes` } });
+      this.set({ deck: { ...this.state.deck, status: "ready", progress: 1, slides, detail: t.deckSummary(slides.length, slides.filter((s) => s.notes).length) } });
       this.afterMaterialsChanged();
+      return true;
     } catch (e) {
-      this.set({ deck: { ...this.state.deck, status: "error", progress: 0, error: (e as Error).message || "Could not read this presentation." } });
+      this.set({ deck: { ...this.state.deck, status: "error", progress: 0, error: (e as Error).message || t.cantReadDeck } });
+      return false;
     }
   }
 
   private afterMaterialsChanged() {
-    if (this.ready) this.set({ activity: "Ready to teach. Press Start Lesson." });
+    if (!this.ready) return;
+    this.greeted = false;
+    this.set({ activity: this.state.plan === "standard" ? this.t.readyToChat : this.t.readyToTeach });
+    this.greet(false);
   }
 
   // ---------------------------------------------------------------- lesson control
@@ -238,7 +362,7 @@ export class LessonOrchestrator {
     }
     const startAt = this.state.phase === "complete" ? 0 : this.state.slideIndex;
     this.set({ running: true, paused: false, startedAt: this.state.startedAt ?? Date.now(), phase: "none" });
-    this.core.pushFeed({ kind: "system", slide: startAt, text: `Lesson started by coordinator on slide ${startAt + 1}.` });
+    this.core.pushFeed({ kind: "system", slide: startAt, text: this.t.lessonStarted(startAt + 1) });
     void this.teaching.run(startAt);
   }
 
@@ -246,14 +370,14 @@ export class LessonOrchestrator {
     if (this.state.paused) return;
     if (!this.state.running && !this.narrator.activeState) return;
     this.narrator.pause();
-    this.set({ paused: true, resumeCountdown: null, activity: "Paused by coordinator. Narration position saved." });
+    this.set({ paused: true, resumeCountdown: null, activity: this.t.pausedByCoordinator });
   }
 
   resume() {
     const wasOffer = this.state.resumeCountdown !== null;
     this.set({ paused: false, resumeCountdown: null });
     if (this.narrator.activeState === "paused" || this.narrator.activeState === "suspended") this.narrator.resume();
-    this.set({ activity: wasOffer ? "Resuming the lesson where we left off" : this.core.activityForPhase() });
+    this.set({ activity: wasOffer ? this.t.resumingLesson : this.core.activityForPhase() });
   }
 
   /** Stop: terminates narration and the teaching loop. */
@@ -276,9 +400,9 @@ export class LessonOrchestrator {
       prepSteps: [],
       openCheck: null,
       demo: { active: false, draft: "", step: "" },
-      activity: this.ready ? "Lesson stopped. Press Start Lesson to continue from this slide." : this.state.activity,
+      activity: this.ready ? (this.state.plan === "standard" ? this.t.readyToChat : this.t.lessonStopped) : this.state.activity,
     });
-    if (log && wasActive) this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: "Lesson stopped by coordinator." });
+    if (log && wasActive) this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: this.t.lessonStoppedFeed });
   }
 
   /** Cancels whatever the running lesson is doing and teaches from slide `index`. */
@@ -295,10 +419,10 @@ export class LessonOrchestrator {
   goToSlide(index: number) {
     if (index < 0 || index >= this.slides.length || index === this.state.slideIndex) return;
     if (this.state.running) {
-      this.restartAt(index, {}, `Coordinator moved the lesson to slide ${index + 1}.`);
+      this.restartAt(index, {}, this.t.movedTo(index + 1));
     } else {
       this.narrator.cancelAll();
-      this.set({ slideIndex: index, openCheck: null, phase: this.state.phase === "complete" ? "none" : this.state.phase, activity: this.ready ? `Slide ${index + 1} selected. Press Start Lesson to teach from here.` : this.state.activity });
+      this.set({ slideIndex: index, openCheck: null, phase: this.state.phase === "complete" ? "none" : this.state.phase, activity: this.ready ? this.t.slideSelected(index + 1) : this.state.activity });
     }
   }
 
@@ -344,6 +468,15 @@ export class LessonOrchestrator {
     this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine: uri === SIMULATED_VOICE ? "simulated" : "browser" });
   }
 
+  /** Interface language (Vietnamese or English). The teaching language follows it. */
+  setUiLanguage(ui: UiLanguage) {
+    if (ui === this.state.settings.uiLanguage && ui === this.state.settings.language) return;
+    this.set({ settings: { ...this.state.settings, uiLanguage: ui } });
+    this.savePrefs();
+    this.setLanguage(ui);
+    if (!this.state.running && this.ready) this.set({ activity: this.core.activityForPhase() });
+  }
+
   setLanguage(language: Language) {
     if (language === this.state.settings.language) return;
     const v = this.core.pickVoice(language);
@@ -354,15 +487,24 @@ export class LessonOrchestrator {
     }
     this.set({ settings: { ...this.state.settings, language, voiceURI } });
     this.prefetch.refresh();
+
+    // The demo files come in Vietnamese and English: switch to the set that matches.
+    const set = sampleSetFor(language);
+    const swapTextbook = this.textbookSample !== null && this.textbookSample !== set;
+    const swapDeck = this.deckSample !== null && this.deckSample !== set;
+    if (swapTextbook || swapDeck) {
+      void Promise.all([swapTextbook ? this.loadSampleTextbook(set) : null, swapDeck ? this.loadSampleDeck(set) : null]);
+      return;
+    }
+
     const model = this.core.model;
+    const label = LANGUAGE_LABELS[language].label;
     this.core.pushFeed({
       kind: "system",
       slide: this.state.slideIndex,
-      text: `Teaching language set to ${LANGUAGE_LABELS[language].label}. ${this.appliesFrom()}${
-        model.simulated
-          ? " In simulated mode only the instructor's own phrasing is translated; slide and textbook text stay in their original language."
-          : ` ${model.label} teaches fully in ${LANGUAGE_LABELS[language].label}.`
-      }${!v && this.state.engine === "browser" ? " No matching browser voice was found, so the current voice is kept." : ""}`,
+      text: `${this.t.languageSet(label)} ${this.appliesFrom()}${model.simulated ? this.t.simulatedLanguage : this.t.modelLanguage(model.label, label)}${
+        !v && this.state.engine === "browser" ? this.t.noMatchingVoice : ""
+      }`,
     });
   }
 
@@ -371,18 +513,17 @@ export class LessonOrchestrator {
     const waitSeconds = difficulty === "beginner" ? 10 : difficulty === "advanced" ? 6 : 8;
     this.set({ settings: { ...this.state.settings, difficulty, waitSeconds } });
     this.prefetch.refresh();
-    this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: `Difficulty set to ${difficulty}. ${this.appliesFrom()}` });
+    this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: `${this.t.difficultySet(difficulty)} ${this.appliesFrom()}` });
   }
 
   /** How a language or difficulty change takes effect, for the feed. */
   private appliesFrom() {
     const explained = Object.values(this.state.explanations).some((ex) => ex.complete);
-    return explained
-      ? "Applies from the next explanation; slides already explained are explained again when revisited or repeated."
-      : "Applies from the next explanation.";
+    return explained ? this.t.appliesNextRevisit : this.t.appliesNext;
   }
 
-  setCenterTab(tab: "slides" | "textbook") {
+  setCenterTab(tab: LessonState["centerTab"]) {
+    if (tab !== "textbook") this.core.stageTab = tab;
     this.set({ centerTab: tab });
   }
 
@@ -427,7 +568,7 @@ export class LessonOrchestrator {
       const next = Math.max(0, s.resumeCountdown - 0.25);
       if (next === 0) {
         this.set({ resumeCountdown: null });
-        this.core.pushFeed({ kind: "system", slide: s.slideIndex, text: "No further questions, so the instructor resumed the lesson.", author: "decision" });
+        this.core.decision(this.t.noFurtherQuestions);
         this.resume();
       } else this.set({ resumeCountdown: next });
     }
@@ -441,8 +582,10 @@ export class LessonOrchestrator {
     const run = ++this.demoRun;
     const alive = () => run === this.demoRun;
     const target = Math.min(3, this.slides.length - 1);
-    this.set({ demo: { active: true, draft: "", step: "Starting the lesson on slide 4" } });
-    this.core.pushFeed({ kind: "system", slide: target, text: "Guided demo started. The student in this demo is scripted; the instructor's responses are generated live by the simulated model." });
+    const t = this.t;
+    const question = DEMO_QUESTION[sampleSetFor(this.state.settings.language)];
+    this.set({ demo: { active: true, draft: "", step: t.demoStarting } });
+    this.core.pushFeed({ kind: "system", slide: target, text: t.demoStarted });
     this.goToSlide(target);
     this.set({ slideIndex: target });
     this.startLesson();
@@ -456,20 +599,44 @@ export class LessonOrchestrator {
       await sleep(200);
     }
     if (!alive()) return;
-    this.set({ demo: { active: true, draft: "", step: "A student is typing a question" } });
-    for (let k = 1; k <= DEMO_QUESTION.length && alive(); k++) {
+    this.set({ demo: { active: true, draft: "", step: t.demoTyping } });
+    for (let k = 1; k <= question.length && alive(); k++) {
       this.noteTyping();
-      this.set({ demo: { ...this.state.demo, draft: DEMO_QUESTION.slice(0, k) } });
+      this.set({ demo: { ...this.state.demo, draft: question.slice(0, k) } });
       await sleep(28 + Math.random() * 40);
     }
     if (!alive()) return;
     await sleep(400);
-    this.set({ demo: { active: true, draft: "", step: "Instructor pauses the lesson to answer" } });
-    this.askQuestion(DEMO_QUESTION, "Demo student (scripted)");
+    this.set({ demo: { active: true, draft: "", step: t.demoPausing } });
+    this.askQuestion(question, "Demo student (scripted)");
     await sleep(400); // let the question handler take the floor
     // Wait for the answer and the automatic resume.
     while (alive() && (this.state.answering || this.state.resumeCountdown !== null || this.narrator.activeTag === "answer")) await sleep(250);
     if (!alive()) return;
     this.set({ demo: { active: false, draft: "", step: "" } });
   }
+}
+
+const SKIP_SECTION = /review questions|glossary|câu hỏi ôn tập|thuật ngữ|contents|mục lục|index/i;
+
+/** Lesson topics taken from the textbook when no presentation is given: one per section page. */
+export function slidesFromTextbook(pages: TextbookPage[], bookTitle: string): Slide[] {
+  const short = (s: string) => {
+    const clean = s.replace(/\s+/g, " ").trim();
+    if (clean.length <= 90) return clean.replace(/[.]$/, "");
+    const cut = clean.slice(0, 90);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(","), cut.lastIndexOf(" ")))}…`;
+  };
+  const sections = pages.filter((p, i) => p.heading && !(i === 0 && p.text.length < 400) && !SKIP_SECTION.test(p.heading));
+  const topics: Slide[] = sections.slice(0, 12).map((p, i) => {
+    // The page text starts with the heading; take the first sentences after it.
+    const body = p.text.startsWith(p.heading) ? p.text.slice(p.heading.length) : p.text;
+    const bullets = splitSentences(body)
+      .filter((s) => s.length > 25)
+      .slice(0, 3)
+      .map(short);
+    return { index: i + 1, title: p.heading.replace(/^\d+(\.\d+)*\s+/, ""), bullets, notes: "", isTitleSlide: false };
+  });
+  const title: Slide = { index: 0, title: bookTitle, bullets: topics.slice(0, 3).map((s) => s.title), notes: "", isTitleSlide: true };
+  return [title, ...topics];
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import {
   BookOpen,
   Check,
@@ -14,6 +15,7 @@ import {
   MessageSquareQuote,
   Presentation,
   Repeat2,
+  School,
   ScanText,
   Sparkles,
   TriangleAlert,
@@ -21,14 +23,27 @@ import {
 } from "lucide-react";
 import type { Segment, SegmentKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { useLesson, useOrchestrator } from "./lesson-context";
+import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { SlideCanvas } from "./SlideCanvas";
 import { NarratedText, SourceChips } from "./common";
 import { TextbookViewer } from "./TextbookViewer";
 import { Button } from "./ui/button";
 
+// three.js is only loaded when the Pro classroom is shown.
+const Classroom3D = dynamic(() => import("./Classroom3D").then((m) => m.Classroom3D), { ssr: false, loading: () => <ClassroomLoading /> });
+
+function ClassroomLoading() {
+  const t = useT();
+  return (
+    <div className="flex flex-1 items-center justify-center gap-2 text-sm text-slate-400">
+      <Loader2 className="h-4 w-4 animate-spin" /> {t.loadingClassroom}
+    </div>
+  );
+}
+
 export function PresentationViewer() {
   const s = useLesson();
+  const t = useT();
   const orch = useOrchestrator();
   const slides = s.deck.slides;
   const slide = slides[s.slideIndex];
@@ -48,25 +63,39 @@ export function PresentationViewer() {
       {/* Toolbar */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-3">
         <div className="flex items-center gap-1 rounded-lg bg-white/[0.04] p-0.5">
+          <TabButton active={s.centerTab === "classroom"} onClick={() => orch.setCenterTab("classroom")} icon={<School />}>
+            {t.tabClassroom}
+          </TabButton>
           <TabButton active={s.centerTab === "slides"} onClick={() => orch.setCenterTab("slides")} icon={<Presentation />}>
-            Presentation
+            {t.tabSlides}
           </TabButton>
           <TabButton active={s.centerTab === "textbook"} onClick={() => orch.setCenterTab("textbook")} icon={<BookOpen />}>
-            Textbook
+            {t.tabTextbook}
           </TabButton>
         </div>
         <div className="truncate text-xs text-slate-500">
-          {s.centerTab === "slides" ? (slide ? <span className="text-slate-300">{slide.title}</span> : "No presentation loaded") : s.textbook.fileName}
+          {s.centerTab !== "textbook" ? (
+            slide ? (
+              <span className="text-slate-300">
+                {slide.title}
+                {s.deck.derived && <span className="text-slate-500"> · {t.chalkboardMode}</span>}
+              </span>
+            ) : (
+              t.noPresentation
+            )
+          ) : (
+            s.textbook.fileName
+          )}
         </div>
-        {s.centerTab === "slides" ? (
+        {s.centerTab !== "textbook" ? (
           <div className="flex items-center gap-1">
-            <Button size="iconSm" variant="ghost" onClick={() => orch.prev()} disabled={!slide || s.slideIndex === 0} aria-label="Previous slide">
+            <Button size="iconSm" variant="ghost" onClick={() => orch.prev()} disabled={!slide || s.slideIndex === 0} aria-label={t.previousSlide}>
               <ChevronLeft />
             </Button>
             <span className="min-w-[52px] text-center text-xs tabular-nums text-slate-400">
               {slides.length ? `${s.slideIndex + 1} / ${slides.length}` : "–"}
             </span>
-            <Button size="iconSm" variant="ghost" onClick={() => orch.next()} disabled={!slide || s.slideIndex >= slides.length - 1} aria-label="Next slide">
+            <Button size="iconSm" variant="ghost" onClick={() => orch.next()} disabled={!slide || s.slideIndex >= slides.length - 1} aria-label={t.nextSlide}>
               <ChevronRight />
             </Button>
           </div>
@@ -77,6 +106,15 @@ export function PresentationViewer() {
 
       {s.centerTab === "textbook" ? (
         <TextbookViewer />
+      ) : s.centerTab === "classroom" ? (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Classroom3D />
+          {s.phase === "prepare" && s.running && (
+            <div className="pointer-events-none absolute inset-x-3 top-3">
+              <PrepSteps />
+            </div>
+          )}
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Stage + thumbnails */}
@@ -87,13 +125,13 @@ export function PresentationViewer() {
                   <SlideCanvas slide={slide} total={slides.length} footer={footer} highlight={highlight} />
                   {s.narration.state === "playing" && (s.narration.tag === "lesson" || s.narration.tag === "repeat") && (
                     <div className="absolute right-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" /> AI presenting
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" /> {t.aiPresenting}
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-white/10 text-sm text-slate-500">
-                  {s.deck.status === "error" ? s.deck.error : "Loading presentation…"}
+                  {s.deck.status === "error" ? s.deck.error : t.loadingPresentation}
                 </div>
               )}
             </div>
@@ -110,7 +148,7 @@ export function PresentationViewer() {
                         "group relative w-[104px] shrink-0 cursor-pointer overflow-hidden rounded-[5px] ring-1 transition-all",
                         active ? "ring-2 ring-indigo-400 shadow-[0_0_0_4px_rgba(99,102,241,0.15)]" : "opacity-60 ring-white/10 hover:opacity-100",
                       )}
-                      aria-label={`Go to slide ${sl.index + 1}`}
+                      aria-label={t.goToSlide(sl.index + 1)}
                     >
                       <SlideCanvas slide={sl} total={slides.length} footer="" thumbnail />
                       <span className="absolute bottom-0.5 left-1 rounded bg-black/60 px-1 text-[9px] font-semibold text-white">{sl.index + 1}</span>
@@ -148,19 +186,20 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
   );
 }
 
-const KIND_META: Record<SegmentKind, { label: string; icon: React.ReactNode; color: string }> = {
-  intro: { label: "Introduction", icon: <Presentation />, color: "border-slate-500/40 text-slate-400" },
-  concept: { label: "Concept", icon: <Layers />, color: "border-indigo-400/50 text-indigo-300" },
-  note: { label: "Teaching note", icon: <TriangleAlert />, color: "border-amber-400/50 text-amber-300" },
-  example: { label: "Example", icon: <Lightbulb />, color: "border-emerald-400/50 text-emerald-300" },
-  question: { label: "Check for understanding", icon: <HelpCircle />, color: "border-violet-400/50 text-violet-300" },
-  recap: { label: "Recap", icon: <Repeat2 />, color: "border-cyan-400/50 text-cyan-300" },
-  further: { label: "Further explanation", icon: <Wand2 />, color: "border-fuchsia-400/50 text-fuchsia-300" },
-  closing: { label: "Closing", icon: <MessageSquareQuote />, color: "border-slate-500/40 text-slate-400" },
+const KIND_META: Record<SegmentKind, { icon: React.ReactNode; color: string }> = {
+  intro: { icon: <Presentation />, color: "border-slate-500/40 text-slate-400" },
+  concept: { icon: <Layers />, color: "border-indigo-400/50 text-indigo-300" },
+  note: { icon: <TriangleAlert />, color: "border-amber-400/50 text-amber-300" },
+  example: { icon: <Lightbulb />, color: "border-emerald-400/50 text-emerald-300" },
+  question: { icon: <HelpCircle />, color: "border-violet-400/50 text-violet-300" },
+  recap: { icon: <Repeat2 />, color: "border-cyan-400/50 text-cyan-300" },
+  further: { icon: <Wand2 />, color: "border-fuchsia-400/50 text-fuchsia-300" },
+  closing: { icon: <MessageSquareQuote />, color: "border-slate-500/40 text-slate-400" },
 };
 
 function ExplanationPanel() {
   const s = useLesson();
+  const t = useT();
   const ex = s.explanations[s.slideIndex];
   const scrollRef = useRef<HTMLDivElement>(null);
   const n = s.narration;
@@ -188,19 +227,19 @@ function ExplanationPanel() {
             <Sparkles className="h-3.5 w-3.5" />
           </div>
           <div>
-            <div className="text-[13px] font-semibold text-slate-100">AI explanation · Slide {s.slideIndex + 1}</div>
+            <div className="text-[13px] font-semibold text-slate-100">{t.explanationTitle(s.slideIndex + 1)}</div>
             <div className="text-[10.5px] text-slate-500">
               {ex?.complete
-                ? `Composed from slide ${s.slideIndex + 1}${pages.length ? ` + textbook p. ${pages.join(", ")}` : ""} · ${(ex.by ?? s.model).simulated ? "simulated instructor" : (ex.by ?? s.model).label}`
+                ? t.composedFrom(s.slideIndex + 1, pages, (ex.by ?? s.model).simulated ? t.simulatedInstructor : (ex.by ?? s.model).label)
                 : preparing
-                  ? "Working…"
-                  : "Not yet taught"}
+                  ? t.working
+                  : t.notYetTaught}
             </div>
           </div>
         </div>
         {ex?.complete && (
           <div className="text-[10.5px] tabular-nums text-slate-500">
-            {ex.segments.length} segments · {Math.round(ex.segments.reduce((a, b) => a + b.text.split(/\s+/).length, 0))} words
+            {t.segmentsWords(ex.segments.length, Math.round(ex.segments.reduce((a, b) => a + b.text.split(/\s+/).length, 0)))}
           </div>
         )}
       </div>
@@ -210,8 +249,8 @@ function ExplanationPanel() {
         {!ex && !preparing && (
           <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
             <CircleDashed className="h-6 w-6 text-slate-600" />
-            The AI instructor hasn&apos;t taught this slide yet.
-            <span className="text-slate-600">Press Start Lesson and the instructor will analyse the slide, retrieve textbook passages and explain it.</span>
+            {t.notTaughtTitle}
+            <span className="text-slate-600">{t.notTaughtHint}</span>
           </div>
         )}
         {ex && (
@@ -234,6 +273,7 @@ function ExplanationPanel() {
 
 function SegmentRow({ seg, mode, char, streaming }: { seg: Segment; mode: "active" | "done" | "pending"; char: number; streaming: boolean }) {
   const meta = KIND_META[seg.kind];
+  const t = useT();
   return (
     <li
       data-seg={seg.id}
@@ -245,7 +285,7 @@ function SegmentRow({ seg, mode, char, streaming }: { seg: Segment; mode: "activ
     >
       <div className={cn("mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider [&_svg]:h-3 [&_svg]:w-3", meta.color.split(" ")[1])}>
         {meta.icon}
-        {meta.label}
+        {t.kind[seg.kind]}
         {mode === "active" && (
           <span className="ml-1 flex items-end gap-[2px]">
             {[0, 1, 2].map((k) => (
@@ -264,6 +304,7 @@ function SegmentRow({ seg, mode, char, streaming }: { seg: Segment; mode: "activ
 
 function PrepSteps() {
   const s = useLesson();
+  const t = useT();
   const icons = { analyse: <ScanText />, retrieve: <FileSearch />, generate: <Sparkles /> };
   return (
     <div className="mb-3 grid grid-cols-3 gap-2">
@@ -280,7 +321,7 @@ function PrepSteps() {
             {st.state === "done" ? <Check className="text-emerald-400" /> : st.state === "active" ? <Loader2 className="animate-spin text-indigo-300" /> : <span className="text-slate-600">{icons[st.id]}</span>}
             {st.label}
           </div>
-          <div className="relative mt-0.5 truncate text-[10.5px] text-slate-500">{st.detail ?? "Pending"}</div>
+          <div className="relative mt-0.5 truncate text-[10.5px] text-slate-500">{st.detail ?? t.pending}</div>
         </div>
       ))}
     </div>

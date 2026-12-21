@@ -14,7 +14,7 @@ export function uid(prefix = "id"): string {
 export function splitSentences(text: string): string[] {
   return text
     .replace(/\s+/g, " ")
-    .split(/(?<=[.!?])\s+(?=["'(A-Z0-9])/)
+    .split(/(?<=[.!?])\s+(?=["'(\p{Lu}0-9])/u)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }

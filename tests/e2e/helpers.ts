@@ -1,17 +1,22 @@
 import { expect, type Page } from "@playwright/test";
 import type { LessonState } from "@/lib/orchestrator/lesson";
 
-/** Opens the app, waits for both demo materials, and uses the timed (silent) voice at double speed. */
-export async function openApp(page: Page, opts: { rate?: number } = {}) {
+/**
+ * Opens the app, waits for both demo materials, and uses the timed (silent) voice at double speed.
+ * By default it opens the Pro plan in English on the Presentation tab; pass plan/lang/classroom to change that.
+ */
+export async function openApp(page: Page, opts: { rate?: number; plan?: "standard" | "pro"; lang?: "vi" | "en"; classroom?: boolean } = {}) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto(`/?plan=${opts.plan ?? "pro"}&lang=${opts.lang ?? "en"}`);
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   await page.evaluate((rate) => {
     const L = (window as any).__lesson;
     L.setVoice("__simulated__");
     L.setRate(rate);
   }, opts.rate ?? 2);
+  // Most tests check the 2D slide view; the 3D classroom is tested on its own (and is slow without a GPU).
+  if (!opts.classroom) await page.evaluate(() => (window as any).__lesson.setCenterTab("slides"));
   return { errors };
 }
 

@@ -3,6 +3,7 @@
 import type { Segment } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { looksLikeQuestion } from "@/lib/ai/model";
+import { PHRASES } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
 import { dedupeSources, sleep } from "./state";
 
@@ -30,19 +31,20 @@ export class QuestionHandler {
   private async handle(question: string) {
     const core = this.core;
     if (!core.retriever || !core.ready) {
-      core.pushFeed({ kind: "system", slide: core.state.slideIndex, text: "The instructor can answer once both learning materials have finished processing." });
+      core.pushFeed({ kind: "system", slide: core.state.slideIndex, text: core.t.needMaterials });
       return;
     }
     const startRun = core.runId;
     const slideIdx = core.state.slideIndex;
     const slide = core.slides[slideIdx];
-    const lessonActive = core.state.running || core.narrator.activeState === "suspended";
+    const chat = core.state.plan === "standard";
+    const lessonActive = !chat && (core.state.running || core.narrator.activeState === "suspended");
     const openCheck = core.state.openCheck && core.state.openCheck.slide === slideIdx ? core.state.openCheck : null;
     const isQuestion = looksLikeQuestion(question) || !openCheck;
 
     // 1. Pause current narration (the narrator keeps its exact position).
     core.narrator.pause();
-    core.set({ answering: true, resumeCountdown: null, activity: isQuestion ? "Student question received. Looking it up" : "Checking the student's answer" });
+    core.set({ answering: true, resumeCountdown: null, activity: chat ? core.t.thinking : isQuestion ? core.t.lookingUp : core.t.checkingAnswer });
     if (/don'?t (get|understand)|confus|lost|unclear|again|not sure/i.test(question)) core.needsRecap.add(slideIdx);
 
     // 2. Retrieve. Retrieval itself is instant; the simulated instructor keeps a short visible
@@ -71,6 +73,7 @@ export class QuestionHandler {
           // The simulated model needs to be told it is a check answer; an LLM decides for itself.
           openCheck: core.model.simulated ? (isQuestion ? undefined : (openCheck ?? undefined)) : (openCheck ?? undefined),
           offerResume: lessonActive,
+          mode: chat ? "chat" : "lesson",
         },
         this.answerAbort.signal,
       );
@@ -90,7 +93,7 @@ export class QuestionHandler {
         voice.sync(segments);
         if (voice.started && !announced) {
           announced = true;
-          core.set({ activity: verdict !== null || (core.model.simulated && !isQuestion) ? "Giving feedback on the student's answer" : "Answering the student's question" });
+          core.set({ activity: chat ? core.t.replying : verdict !== null || (core.model.simulated && !isQuestion) ? core.t.givingFeedback : core.t.answering });
         }
       }
     } catch {
@@ -100,7 +103,7 @@ export class QuestionHandler {
       return;
     }
     if (!segments.some((sg) => sg.text.trim())) {
-      const sorry: Segment = { id: uid("seg"), kind: "concept", text: "Sorry, I couldn't put an answer together just now. Could you ask that again?", sources: [] };
+      const sorry: Segment = { id: uid("seg"), kind: "concept", text: PHRASES[core.state.settings.language].sorry, sources: [] };
       segments.splice(0, segments.length, sorry);
       core.patchFeed(feedId, { text: sorry.text, sources: [] });
       voice.sync(segments);
@@ -114,7 +117,7 @@ export class QuestionHandler {
     if (wasCheckAnswer) core.set({ openCheck: null });
 
     // 4. Finish reading the answer aloud (it started while the answer was still streaming).
-    core.set({ activity: wasCheckAnswer ? "Giving feedback on the student's answer" : "Answering the student's question" });
+    core.set({ activity: chat ? core.t.replying : wasCheckAnswer ? core.t.givingFeedback : core.t.answering });
     const r = await voice.close();
     if (r === "cancelled" || startRun !== core.runId) {
       core.set({ answering: false });
@@ -123,7 +126,7 @@ export class QuestionHandler {
 
     // 5. Offer to resume the lesson.
     const stillActive = core.state.running || core.narrator.activeState === "suspended";
-    core.set({ answering: false, resumeCountdown: stillActive ? 10 : null, activity: stillActive ? "Waiting for follow-up questions before resuming" : "Ready for more questions" });
+    core.set({ answering: false, resumeCountdown: stillActive ? 10 : null, activity: stillActive ? core.t.waitingFollowUp : chat ? core.t.readyToChat : core.t.readyForMore });
   }
 
   /** The last few student question / instructor answer pairs from the feed, oldest first. */
