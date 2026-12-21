@@ -71,6 +71,8 @@ test("plan and language switches change the layout and the interface", async ({ 
 });
 
 test("Pro: the classroom board shows the slide, or a chalkboard when the slides are removed", async ({ page }) => {
+  // The 3D classroom renders in software on CI machines without a GPU, which slows everything down.
+  test.slow();
   await openApp(page, { classroom: true });
   const room = page.getByTestId("classroom");
   await expect(room).toBeVisible();
@@ -87,13 +89,13 @@ test("Pro: the classroom board shows the slide, or a chalkboard when the slides 
   // The lesson still runs, teaching the topics taken from the textbook.
   await lesson(page, "goToSlide", 1);
   await lesson(page, "startLesson");
-  await until(page, "s.narration.tag === 'lesson' && s.narration.state === 'playing'");
+  await until(page, "s.narration.tag === 'lesson' && s.narration.state === 'playing'", 180_000);
   s = await state(page);
   expect(s.explanations[1].segments.length).toBeGreaterThan(1);
   await expect(page.getByTestId("classroom-caption")).toBeVisible();
 
   await lesson(page, "stop");
   await lesson(page, "restoreSample", "deck");
-  await until(page, "s.deck.status === 'ready' && !s.deck.derived");
+  await until(page, "s.deck.status === 'ready' && !s.deck.derived", 120_000);
   await expect(room).toHaveAttribute("data-board", "slide");
 });

@@ -90,8 +90,8 @@ export function Classroom3D() {
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     const gpu = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
     const software = /swiftshader|llvmpipe|software|basic render/i.test(gpu);
-    const frameMs = software ? 1000 / 15 : 1000 / 60;
-    renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio, 2));
+    const frameMs = software ? 1000 / 10 : 1000 / 60;
+    renderer.setPixelRatio(software ? 0.75 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
