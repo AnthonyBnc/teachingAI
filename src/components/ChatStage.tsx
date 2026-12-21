@@ -28,11 +28,20 @@ function sentenceAt(text: string, char: number): { sentence: string; offset: num
 }
 
 export function ChatStage() {
+  const [typing, setTyping] = useState(false);
+  return (
+    <main className="relative grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 400px)" }}>
+      <CatStage typing={typing} />
+      <ChatConversation onTyping={setTyping} />
+    </main>
+  );
+}
+
+/** The cat on its stage. On the projector it is shown without the "stop talking" button. */
+export function CatStage({ typing = false, projector = false }: { typing?: boolean; projector?: boolean }) {
   const s = useLesson();
   const t = useT();
   const orch = useOrchestrator();
-  const [typing, setTyping] = useState(false);
-  const messageCount = s.feed.filter((f) => f.kind === "student" || f.kind === "answer" || f.kind === "further").length;
 
   const n = s.narration;
   const speaking = n.state === "playing" && !!n.tag;
@@ -42,82 +51,86 @@ export function ChatStage() {
   const catStatus: "idle" | "thinking" | "speaking" | "listening" = s.listening.active ? "listening" : speaking ? "speaking" : s.answering ? "thinking" : "idle";
 
   return (
-    <main className="relative grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 400px)" }}>
-      {/* Stage */}
-      <section className="chat-stage relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06]">
-        <StageBackdrop />
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/40 py-1.5 pl-1.5 pr-3 shadow-lg backdrop-blur" data-testid="cat-card">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/mascot/idle.png" alt="" className="h-8 w-8 rounded-lg bg-amber-100/90 object-contain p-0.5" />
-          <div className="leading-tight">
-            <div className="text-[14px] font-semibold text-white">{t.companionName}</div>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span className={cn("status-dot h-1.5 w-1.5 rounded-full", catStatus === "idle" ? "bg-emerald-400" : catStatus === "thinking" ? "bg-amber-400" : "bg-teal-300")} data-active={catStatus !== "idle"} />
-              {t.catStatus[catStatus]} · {t.companionRole}
-            </div>
+    <section className="chat-stage relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06]">
+      <StageBackdrop />
+      <div className="absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/40 py-1.5 pl-1.5 pr-3 shadow-lg backdrop-blur" data-testid="cat-card">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/mascot/idle.png" alt="" className="h-8 w-8 rounded-lg bg-amber-100/90 object-contain p-0.5" />
+        <div className="leading-tight">
+          <div className="text-[14px] font-semibold text-white">{t.companionName}</div>
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span className={cn("status-dot h-1.5 w-1.5 rounded-full", catStatus === "idle" ? "bg-emerald-400" : catStatus === "thinking" ? "bg-amber-400" : "bg-teal-300")} data-active={catStatus !== "idle"} />
+            {t.catStatus[catStatus]} · {t.companionRole}
           </div>
         </div>
+      </div>
 
-        {/* Speech bubble */}
-        <div className="relative z-10 mx-auto mt-14 flex min-h-[96px] w-full max-w-xl items-end justify-center px-6">
-          {speaking && sentence ? (
-            <div key={`${n.seg}-${offset}`} className="bubble-in relative rounded-2xl bg-white px-4 py-3 text-[15px] leading-relaxed text-slate-800 shadow-xl" data-testid="speech-bubble">
-              <NarratedText text={sentence} char={n.char - offset} mode="active" light />
-              <span className="absolute -bottom-2 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-white" />
-            </div>
-          ) : s.answering ? (
-            <div className="bubble-in rounded-2xl bg-white/90 px-4 py-2.5 text-slate-500 shadow-xl">
-              <span className="typing-dots">
-                <span>•</span>
-                <span>•</span>
-                <span>•</span>
-              </span>
-            </div>
-          ) : null}
-        </div>
-
-        {/* The cat */}
-        <div className="relative flex min-h-0 flex-1 items-end justify-center pb-6">
-          <div aria-hidden className={cn("cat-glow pointer-events-none absolute bottom-[8%] left-1/2 h-[46%] w-[min(60vh,480px)] -translate-x-1/2 rounded-full", catStatus !== "idle" && "cat-glow-active")} />
-          <div aria-hidden className="stage-sparkles pointer-events-none absolute inset-0">
-            <span style={{ left: "18%", top: "30%" }} />
-            <span style={{ left: "78%", top: "22%", animationDelay: "1.2s" }} />
-            <span style={{ left: "70%", top: "55%", animationDelay: "2.4s" }} />
-            <span style={{ left: "28%", top: "62%", animationDelay: "3.1s" }} />
+      {/* Speech bubble */}
+      <div className="relative z-10 mx-auto mt-14 flex min-h-[96px] w-full max-w-xl items-end justify-center px-6">
+        {speaking && sentence ? (
+          <div key={`${n.seg}-${offset}`} className="bubble-in relative rounded-2xl bg-white px-4 py-3 text-[15px] leading-relaxed text-slate-800 shadow-xl" data-testid="speech-bubble">
+            <NarratedText text={sentence} char={n.char - offset} mode="active" light />
+            <span className="absolute -bottom-2 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-white" />
           </div>
-          <Mascot
-            className="relative h-[min(56vh,440px)] w-[min(56vh,440px)] max-w-[80%] [filter:drop-shadow(0_12px_28px_rgba(0,0,0,0.45))_drop-shadow(0_0_1px_rgba(0,0,0,0.6))]"
-            speaking={speaking}
-            thinking={s.answering && !speaking}
-            listening={s.listening.active}
-            typing={typing}
-            poke={s.poke}
-            activity={lastFeed?.id}
-            onPoke={() => orch.pokeCompanion("poke")}
-            onWake={() => orch.pokeCompanion("wake")}
-            label={t.tapToTalk}
-            sleepingLabel={t.zzz}
-          />
-          {speaking && (
-            <Button size="sm" variant="secondary" className="absolute bottom-4 right-4 z-10" onClick={() => orch.stop(false)}>
-              <Square className="!h-3 !w-3" /> {t.stopSpeaking}
-            </Button>
-          )}
-        </div>
+        ) : s.answering ? (
+          <div className="bubble-in rounded-2xl bg-white/90 px-4 py-2.5 text-slate-500 shadow-xl">
+            <span className="typing-dots">
+              <span>•</span>
+              <span>•</span>
+              <span>•</span>
+            </span>
+          </div>
+        ) : null}
+      </div>
 
-      </section>
-
-      {/* Conversation */}
-      <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02]">
-        <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
-          <MessageCircle className="h-3.5 w-3.5 text-teal-300" />
-          <span className="text-[12px] font-semibold text-slate-200">{t.history}</span>
-          {messageCount > 0 && <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-slate-400">{t.messages(messageCount)}</span>}
+      {/* The cat */}
+      <div className="relative flex min-h-0 flex-1 items-end justify-center pb-6">
+        <div aria-hidden className={cn("cat-glow pointer-events-none absolute bottom-[8%] left-1/2 h-[46%] w-[min(60vh,480px)] -translate-x-1/2 rounded-full", catStatus !== "idle" && "cat-glow-active")} />
+        <div aria-hidden className="stage-sparkles pointer-events-none absolute inset-0">
+          <span style={{ left: "18%", top: "30%" }} />
+          <span style={{ left: "78%", top: "22%", animationDelay: "1.2s" }} />
+          <span style={{ left: "70%", top: "55%", animationDelay: "2.4s" }} />
+          <span style={{ left: "28%", top: "62%", animationDelay: "3.1s" }} />
         </div>
-        <ChatHistory />
-        <ChatInput onTyping={setTyping} />
-      </section>
-    </main>
+        <Mascot
+          className="relative h-[min(56vh,440px)] w-[min(56vh,440px)] max-w-[80%] [filter:drop-shadow(0_12px_28px_rgba(0,0,0,0.45))_drop-shadow(0_0_1px_rgba(0,0,0,0.6))]"
+          speaking={speaking}
+          thinking={s.answering && !speaking}
+          listening={s.listening.active}
+          typing={typing}
+          poke={s.poke}
+          activity={lastFeed?.id}
+          onPoke={() => orch.pokeCompanion("poke")}
+          onWake={() => orch.pokeCompanion("wake")}
+          label={t.tapToTalk}
+          sleepingLabel={t.zzz}
+        />
+        {speaking && !projector && (
+          <Button size="sm" variant="secondary" className="absolute bottom-4 right-4 z-10" onClick={() => orch.stop(false)}>
+            <Square className="!h-3 !w-3" /> {t.stopSpeaking}
+          </Button>
+        )}
+      </div>
+
+    </section>
+  );
+}
+
+/** The conversation; read-only on the projector, where the teacher's device does the typing. */
+export function ChatConversation({ onTyping, readOnly = false }: { onTyping?: (v: boolean) => void; readOnly?: boolean }) {
+  const s = useLesson();
+  const t = useT();
+  const messageCount = s.feed.filter((f) => f.kind === "student" || f.kind === "answer" || f.kind === "further").length;
+  return (
+    <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02]" data-testid="chat-conversation">
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+        <MessageCircle className="h-3.5 w-3.5 text-teal-300" />
+        <span className="text-[12px] font-semibold text-slate-200">{t.history}</span>
+        {messageCount > 0 && <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-slate-400">{t.messages(messageCount)}</span>}
+      </div>
+      <ChatHistory />
+      {!readOnly && <ChatInput onTyping={onTyping ?? (() => {})} />}
+    </section>
   );
 }
 

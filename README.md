@@ -4,12 +4,19 @@ An AI instructor teaches a lesson from two learning materials, a **PowerPoint de
 
 ## Plans (demo)
 
-The app has two screens, modelled on PowerPoint:
+The app works like a PowerPoint slide show with presenter view: the teacher's device (laptop, tablet) is for setup and coordination, and the screen the class looks at (a projector) shows the AI.
 
-- **Setup** (like the normal editing view): slide thumbnails on the left, the selected slide and its speaker notes in the middle, and the settings on the right: plan, lesson materials, AI model, teaching language, difficulty, voice, speed and volume. **Present from beginning** (F5) or **From slide N** (Shift+F5) opens the class screen; in Standard, **Start chatting**.
-- **Class** (like Slide Show): where the student talks with the AI. **Setup** (or Esc) goes back; a running lesson is paused, and the cat stops talking.
+- **Setup** (like PowerPoint's normal view): slide thumbnails on the left, the selected slide and its speaker notes in the middle, and the settings on the right: plan, lesson materials, AI model, teaching language, difficulty, voice, speed and volume.
+- **Present from beginning** (F5) or **From slide N** (Shift+F5) starts the slide show; in Standard, **Start chatting**. **Present on** chooses where, like PowerPoint's *Monitor* setting:
+  - **Automatic**: on the second screen when one is connected, otherwise on this screen.
+  - **Separate window (projector)**: always in a separate window. When the browser can tell where the second screen is (Chrome and Edge, after you allow window management), the window opens there in full screen. Otherwise drag it to the projector and click **Full screen** (or double-click).
+  - **This screen**: the slide show fills this screen; Esc ends it.
+- **Slide show** (the projector window, `/projector`): only the AI. Pro shows the 3D classroom, plus the question being answered. Standard shows the cat and the conversation, without a typing box. Students can still tap the cat.
+- **Presenter console** (the teacher's device while the projector shows the slide show): lesson controls, the slide and its explanation, questions and answers (typed or spoken), and the settings. **End slide show** (or Esc, or closing the projector window) pauses the lesson and returns to setup.
 
-The plan is chosen in setup (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`, and `&screen=class` to open the class screen directly):
+The lesson runs in the teacher's window, including the AI, speech and voice input. The projector window only displays it: the two windows of the same browser stay in sync over a `BroadcastChannel`, with no server involved.
+
+The plan is chosen in setup (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`, and `&screen=class` to open the slide show on this screen directly):
 
 - **Standard: chat with the AI study cat.** The cat does not teach on its own. It waits for the student (high-school level), answers by text or voice from the textbook and slides, handles small talk, and reacts when tapped (laughs, winks, gets dizzy after many taps, dozes off when left alone). While it speaks, its mouth moves with the speech.
 - **Pro: the AI teacher in a 3D classroom**, plus everything in Standard. A 3D teacher, nearly the height of the frame, stands in front of the board and teaches the lesson: the board shows the current slide with the bullet being discussed highlighted, and she points at it. If no presentation is given ("Teach without slides" in the setup screen's materials), the board becomes a chalkboard with topics taken from the textbook. One fixed camera; no viewpoints, role-play mode or VR. Her lips follow the speech (browser voices report word positions; the mouth shape is estimated from the letters being spoken).
@@ -102,6 +109,7 @@ src/lib/
   speech/narrator.ts      Narrator: sentence-level playback with exact position tracking
                           backends: BrowserSpeechBackend (Web Speech API), SimulatedSpeechBackend
   orchestrator/lesson.ts  LessonOrchestrator: public API, materials, settings, lesson controls (no React)
+  projector.ts            second-screen slide show: ProjectorHost (teacher) and RemoteLesson (projector)
   orchestrator/core.ts    shared state store, feed, narration bridge, pause-aware waits
   orchestrator/teaching.ts    per-slide teaching loop, Repeat and Explain Further
   orchestrator/prefetch.ts    prepares the next slide's explanation in the background

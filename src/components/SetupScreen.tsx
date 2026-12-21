@@ -1,9 +1,10 @@
 "use client";
 // The setup screen, modelled on PowerPoint's normal view: slide thumbnails on the left, the selected
-// slide and its speaker notes in the middle, and the settings pane on the right. "Present" opens the
-// class screen, where the student talks with the AI.
-import { useEffect } from "react";
-import { Check, Crown, GraduationCap, Languages, MessageCircle, Mic2, Play, Signal, SlidersHorizontal, Sparkles, StickyNote } from "lucide-react";
+// slide and its speaker notes in the middle, and the settings pane on the right. "Present" starts the
+// slide show: on the projector (second screen) while this device becomes the coordinator's console,
+// or on this screen when there is no second one.
+import { useEffect, useState } from "react";
+import { Check, Crown, GraduationCap, Languages, MessageCircle, Info, Mic2, MonitorPlay, Play, Signal, SlidersHorizontal, Sparkles, StickyNote } from "lucide-react";
 import type { Difficulty, Language, Plan } from "@/lib/types";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { SIMULATED_VOICE } from "@/lib/orchestrator/state";
@@ -15,42 +16,38 @@ import { AiEngineBadge, LanguageToggle } from "./AppControls";
 import { SectionLabel } from "./common";
 import { Button } from "./ui/button";
 import { Slider } from "./ui/slider";
+import { Tip } from "./ui/tooltip";
+import { hasSecondScreen } from "@/lib/projector";
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-export function SetupScreen({ onStart }: { onStart: () => void }) {
+export type Monitor = "auto" | "window" | "this";
+
+export function SetupScreen({
+  onPresent,
+  monitor,
+  onMonitor,
+  notice,
+}: {
+  /** Starts the slide show (Pro: from slide 1, or from the selected slide). */
+  onPresent: (fromStart: boolean) => void;
+  monitor: Monitor;
+  onMonitor: (m: Monitor) => void;
+  notice: string | null;
+}) {
   const s = useLesson();
   const t = useT();
-  const orch = useOrchestrator();
   const pro = s.plan === "pro";
   const ready = s.textbook.status === "ready" && s.deck.status === "ready";
   const slides = s.deck.slides;
-
-  /** Pro: starts the lesson (from slide 1 or from the selected slide) and opens the classroom. */
-  const present = (fromStart: boolean) => {
-    if (!ready) return;
-    if (!pro) {
-      onStart();
-      orch.openChat();
-      return;
-    }
-    const st = orch.getState();
-    orch.setCenterTab("classroom");
-    if (fromStart) {
-      if (st.running) orch.stop(false);
-      orch.goToSlide(0);
-      orch.startLesson();
-    } else if (st.running) {
-      if (st.paused || st.resumeCountdown !== null) orch.resume();
-    } else orch.startLesson();
-    onStart();
-  };
+  const [second, setSecond] = useState(false);
+  useEffect(() => setSecond(hasSecondScreen()), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // F5 / Shift+F5, as in PowerPoint.
       if (e.key !== "F5") return;
       e.preventDefault();
-      present(!e.shiftKey);
+      if (ready) onPresent(!e.shiftKey);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -78,12 +75,31 @@ export function SetupScreen({ onStart }: { onStart: () => void }) {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <LanguageToggle />
+          <div className="flex items-center gap-1.5">
+            <Tip side="bottom" className="max-w-xs" content={t.present.monitorHint(second)}>
+              <span className="flex cursor-help items-center gap-1 text-slate-500" data-testid="monitor-hint">
+                <MonitorPlay className="h-4 w-4" />
+                <Info className="h-3 w-3" />
+              </span>
+            </Tip>
+              <Select value={monitor} onValueChange={(v) => onMonitor(v as Monitor)}>
+                <SelectTrigger className="w-[190px]" aria-label={t.present.monitor}>
+                  <span className="text-slate-500">{t.present.monitor}:</span>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">{t.present.monitorAuto}</SelectItem>
+                  <SelectItem value="window">{t.present.monitorWindow}</SelectItem>
+                  <SelectItem value="this">{t.present.monitorThis}</SelectItem>
+                </SelectContent>
+              </Select>
+          </div>
           {pro && (
-            <Button variant="secondary" onClick={() => present(false)} disabled={!ready} title="Shift+F5">
+            <Button variant="secondary" onClick={() => onPresent(false)} disabled={!ready} title="Shift+F5">
               {t.setup.presentFromCurrent(s.slideIndex + 1)}
             </Button>
           )}
-          <Button variant="primary" onClick={() => present(true)} disabled={!ready} className="px-4" data-testid="start-class">
+          <Button variant="primary" onClick={() => onPresent(true)} disabled={!ready} className="px-4" data-testid="start-class">
             <Play /> {pro ? t.setup.presentFromStart : t.setup.startChat}
             <kbd className="ml-1 rounded bg-white/15 px-1 text-[10px] font-medium">{t.setup.startHint}</kbd>
           </Button>
@@ -93,14 +109,27 @@ export function SetupScreen({ onStart }: { onStart: () => void }) {
       <main className="grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(168px, 208px) minmax(0, 1fr) minmax(320px, 360px)" }}>
         <SlideRail />
         <SlidePreview />
-        <aside className="panel scroll-thin flex min-h-0 flex-col gap-1 overflow-y-auto" aria-label={t.settings}>
-          <PlanCards />
-          <MaterialsPanel />
-          <AiSettings />
-          <VoiceSettings />
-        </aside>
+        <SettingsPane withPlan />
       </main>
+      {notice && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-6" role="alert">
+          <div className="max-w-xl rounded-xl bg-rose-500/90 px-4 py-2 text-[13px] text-white shadow-xl">{notice}</div>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** The settings: plan (setup only), materials, AI and voice. Also shown beside the presenter view. */
+export function SettingsPane({ withPlan = false, className }: { withPlan?: boolean; className?: string }) {
+  const t = useT();
+  return (
+    <aside className={cn("panel scroll-thin flex min-h-0 flex-col gap-1 overflow-y-auto", className)} aria-label={t.settings}>
+      {withPlan && <PlanCards />}
+      <MaterialsPanel />
+      <AiSettings />
+      <VoiceSettings />
+    </aside>
   );
 }
 

@@ -225,6 +225,26 @@ const en = {
     chalkboardNote: "No presentation: the teacher writes the topics from the textbook on a chalkboard.",
     selectSlide: (n: number) => `Select slide ${n}`,
   },
+  present: {
+    projectorTitle: "Slide show",
+    disconnected: "Lost connection to the teacher's device",
+    fullscreen: "Full screen",
+    question: "Question",
+    monitor: "Present on",
+    monitorAuto: "Automatic",
+    monitorWindow: "Separate window (projector)",
+    monitorThis: "This screen",
+    monitorHint: (second: boolean): string =>
+      second
+        ? "A second screen is connected: the slide show opens there, and this device shows the controls."
+        : "No second screen detected: the slide show fills this screen (Esc to end). Choose \"Separate window\" to open it in a window you can move to a projector.",
+    presenting: "Presenting",
+    presentingOn: (placed: boolean): string =>
+      placed ? "on the second screen. This device is the coordinator's console." : "in a separate window. Move it to the projector and click Full screen there.",
+    end: "End slide show",
+    blocked: "The browser blocked the slide show window. Allow pop-ups for this site, then press Present again.",
+    projectorShows: (pro: boolean): string => (pro ? "The projector shows the 3D classroom." : "The projector shows the study cat and the conversation."),
+  },
 };
 
 export type Strings = typeof en;
@@ -433,6 +453,26 @@ const vi: Strings = {
     noNotes: "Slide này không có ghi chú.",
     chalkboardNote: "Không có bài trình chiếu: giáo viên viết các chủ đề từ sách giáo khoa lên bảng đen.",
     selectSlide: (n: number) => `Chọn slide ${n}`,
+  },
+  present: {
+    projectorTitle: "Trình chiếu",
+    disconnected: "Mất kết nối với thiết bị của giáo viên",
+    fullscreen: "Toàn màn hình",
+    question: "Câu hỏi",
+    monitor: "Trình chiếu trên",
+    monitorAuto: "Tự động",
+    monitorWindow: "Cửa sổ riêng (máy chiếu)",
+    monitorThis: "Màn hình này",
+    monitorHint: (second: boolean) =>
+      second
+        ? "Đã có màn hình thứ hai: trình chiếu mở ở đó, còn thiết bị này hiện các nút điều phối."
+        : "Chưa phát hiện màn hình thứ hai: trình chiếu chiếm màn hình này (Esc để kết thúc). Chọn \"Cửa sổ riêng\" để mở trong một cửa sổ có thể kéo sang máy chiếu.",
+    presenting: "Đang trình chiếu",
+    presentingOn: (placed: boolean) =>
+      placed ? "trên màn hình thứ hai. Thiết bị này là bàn điều phối của giáo viên." : "trong cửa sổ riêng. Kéo cửa sổ đó sang máy chiếu rồi bấm Toàn màn hình.",
+    end: "Kết thúc trình chiếu",
+    blocked: "Trình duyệt đã chặn cửa sổ trình chiếu. Hãy cho phép cửa sổ bật lên (pop-up) cho trang này rồi bấm Trình chiếu lại.",
+    projectorShows: (pro: boolean) => (pro ? "Máy chiếu đang hiện lớp học 3D." : "Máy chiếu đang hiện mèo AI và cuộc trò chuyện."),
   },
 };
 

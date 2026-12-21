@@ -1,21 +1,24 @@
 "use client";
-// Two screens, as in PowerPoint: "Setup" (like the normal editing view: plan, materials, slides and
-// AI settings) and the class screen (like Slide Show: the student talks with the AI). Esc goes back
-// to setup; F5 starts presenting from setup.
-import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, Clock, GraduationCap, PlayCircle, Volume2, VolumeX } from "lucide-react";
+// Like PowerPoint: the setup screen (normal view) on the teacher's device, and a slide show the
+// class sees. With a second screen (a projector), "Present" opens the slide show there, and the
+// teacher's device becomes the presenter console: lesson controls, questions and settings. With one
+// screen, the slide show fills this screen and Esc ends it. F5 presents from setup.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, Clock, GraduationCap, PlayCircle, Settings2, Square, Volume2, VolumeX } from "lucide-react";
 import { cn, formatClock } from "@/lib/utils";
 import { LessonProvider, useLesson, useOrchestrator, useT } from "./lesson-context";
-import { ChatStage } from "./ChatStage";
+import { ChatConversation, ChatStage } from "./ChatStage";
 import { PresentationViewer } from "./PresentationViewer";
 import { InstructorPanel, STATUS_META } from "./InstructorPanel";
 import { ControlBar } from "./ControlBar";
-import { SetupScreen } from "./SetupScreen";
+import { SettingsPane, SetupScreen, type Monitor } from "./SetupScreen";
+import { openProjectorWindow, hasSecondScreen, ProjectorHost } from "@/lib/projector";
 import { AiEngineBadge, LanguageToggle } from "./AppControls";
 import { Button } from "./ui/button";
 import { Tip, TooltipProvider } from "./ui/tooltip";
 
-export type Screen = "setup" | "class";
+/** setup; class: the slide show on this screen; presenter: the console while the projector shows the slide show. */
+export type Screen = "setup" | "class" | "presenter";
 
 export function App() {
   return (
@@ -53,32 +56,133 @@ function useScreen() {
   return [screen, setScreen] as const;
 }
 
+const MONITOR_KEY = "ai-teacher-monitor";
+
 function Shell() {
   const s = useLesson();
   const t = useT();
   const orch = useOrchestrator();
   const [screen, setScreen] = useScreen();
+  const [monitor, setMonitorState] = useState<Monitor>("auto");
+  const [placed, setPlaced] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const host = useRef<ProjectorHost | null>(null);
+  const fullscreenShow = useRef(false);
+
+  useEffect(() => {
+    const m = window.localStorage.getItem(MONITOR_KEY);
+    if (m === "auto" || m === "window" || m === "this") setMonitorState(m);
+  }, []);
+  const setMonitor = (m: Monitor) => {
+    setMonitorState(m);
+    try {
+      window.localStorage.setItem(MONITOR_KEY, m);
+    } catch {
+      // Storage disabled: the choice just isn't remembered.
+    }
+  };
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
   useEffect(() => {
     document.documentElement.lang = s.settings.uiLanguage;
-    document.title = `${screen === "setup" ? t.setup.title : s.plan === "pro" ? t.tabClassroom : t.history} · ${t.appName}`;
-  }, [s.settings.uiLanguage, t, screen, s.plan]);
+    const name = screen === "setup" ? t.setup.title : screen === "presenter" ? t.present.presenting : t.present.projectorTitle;
+    document.title = `${name} · ${t.appName}`;
+  }, [s.settings.uiLanguage, t, screen]);
 
-  const leaveClass = useCallback(() => {
+  /** Ends the slide show, like Esc in PowerPoint: the lesson pauses where it is; the cat stops talking. */
+  const endShow = useCallback(() => {
     const st = orch.getState();
-    // Like ending a slide show: the lesson pauses where it is; the cat stops talking.
     if (st.plan === "pro") {
       if (st.running || st.narration.state === "playing") orch.pause();
     } else if (st.narration.state || st.answering) orch.stop(false);
     if (st.listening.active) orch.cancelListening();
+    host.current?.dispose();
+    host.current = null;
+    if (fullscreenShow.current && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    fullscreenShow.current = false;
     setScreen("setup");
   }, [orch, setScreen]);
 
-  useShortcuts(screen, leaveClass);
+  // Closing the teacher's window also ends the slide show on the projector.
+  useEffect(() => {
+    const close = () => host.current?.dispose();
+    window.addEventListener("pagehide", close);
+    return () => window.removeEventListener("pagehide", close);
+  }, []);
 
-  if (screen === "setup") return <SetupScreen onStart={() => setScreen("class")} />;
+  // Leaving full screen (Esc) ends a slide show shown on this screen.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement && fullscreenShow.current) endShow();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [endShow]);
+
+  /** Pro: starts teaching from slide 1 or from the selected slide; Standard: the cat says hello. */
+  const startLesson = (fromStart: boolean) => {
+    const st = orch.getState();
+    if (st.plan !== "pro") {
+      orch.openChat();
+      return;
+    }
+    if (fromStart) {
+      if (st.running) orch.stop(false);
+      orch.goToSlide(0);
+      orch.startLesson();
+    } else if (st.running) {
+      if (st.paused || st.resumeCountdown !== null) orch.resume();
+    } else orch.startLesson();
+  };
+
+  const present = async (fromStart: boolean) => {
+    const st = orch.getState();
+    if (st.textbook.status !== "ready" || st.deck.status !== "ready") return;
+    const external = monitor === "window" || (monitor === "auto" && hasSecondScreen());
+    if (!external) {
+      orch.setCenterTab("classroom");
+      startLesson(fromStart);
+      setScreen("class");
+      // Full screen, as a slide show; it still works (in the window) if the browser refuses.
+      const el = document.documentElement;
+      if (el.requestFullscreen) {
+        el.requestFullscreen()
+          .then(() => (fullscreenShow.current = true))
+          .catch(() => {});
+      }
+      return;
+    }
+    host.current?.dispose();
+    const h = new ProjectorHost(orch, () => {
+      host.current = null;
+      endShow();
+    });
+    const opened = await openProjectorWindow(h.url);
+    if (!opened) {
+      h.dispose();
+      setNotice(t.present.blocked);
+      return;
+    }
+    h.attach(opened.win);
+    host.current = h;
+    setPlaced(opened.placed);
+    // The projector shows the 3D classroom; the console shows the slide and its explanation.
+    if (st.plan === "pro") orch.setCenterTab("slides");
+    startLesson(fromStart);
+    setScreen("presenter");
+  };
+
+  useShortcuts(screen, endShow);
+
+  if (screen === "setup") return <SetupScreen onPresent={(f) => void present(f)} monitor={monitor} onMonitor={setMonitor} notice={notice} />;
+  if (screen === "presenter") return <PresenterView placed={placed} onEnd={endShow} />;
   return (
     <div className="flex h-screen min-h-[640px] flex-col gap-3 p-3" data-plan={s.plan} data-screen="class">
-      <ClassHeader onBack={leaveClass} />
+      <ClassHeader onBack={endShow} />
       {s.plan === "standard" ? (
         <ChatStage />
       ) : (
@@ -89,6 +193,72 @@ function Shell() {
           </main>
           <ControlBar />
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The teacher's console while the projector shows the slide show (PowerPoint's presenter view):
+ * the lesson controls, the questions and answers, and the settings.
+ */
+function PresenterView({ placed, onEnd }: { placed: boolean; onEnd: () => void }) {
+  const s = useLesson();
+  const t = useT();
+  const pro = s.plan === "pro";
+  const [settings, setSettings] = useState(!pro);
+  const meta = STATUS_META[s.status];
+  return (
+    <div className="flex h-screen min-h-[640px] flex-col gap-3 p-3" data-plan={s.plan} data-screen="presenter">
+      <header className="flex h-12 shrink-0 items-center gap-4 px-1">
+        <div className="flex items-center gap-2.5">
+          <span className="relative flex h-3 w-3">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
+            <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
+          </span>
+          <div className="leading-tight">
+            <div className="text-[14px] font-semibold text-white">
+              {t.present.presenting} · {pro ? t.planPro : t.planStandard}
+            </div>
+            <div className="text-[11px] text-slate-400" data-testid="presenting-on">
+              {t.present.presentingOn(placed)} {t.present.projectorShows(pro)}
+            </div>
+          </div>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <div className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1", meta.pill)} data-testid="status-pill">
+            <span className={cn("h-1.5 w-1.5 rounded-full", meta.dot)} />
+            {pro ? t.status[s.status] : s.narration.state === "playing" ? t.chatStatus.teaching : t.chatStatus[s.status]}
+          </div>
+          <AiEngineBadge />
+          {pro && (
+            <Button size="sm" variant={settings ? "primary" : "secondary"} className="h-8" onClick={() => setSettings(!settings)} aria-pressed={settings}>
+              <Settings2 className="!h-3.5 !w-3.5" /> {t.settings}
+            </Button>
+          )}
+          <LanguageToggle />
+          <Button size="sm" variant="danger" className="h-8" onClick={onEnd}>
+            <Square className="!h-3 !w-3" /> {t.present.end}
+          </Button>
+        </div>
+      </header>
+      {pro ? (
+        <>
+          <main
+            className="grid min-h-0 flex-1 gap-3"
+            style={{ gridTemplateColumns: settings ? "minmax(0, 1fr) minmax(300px, 360px) minmax(300px, 340px)" : "minmax(0, 1fr) minmax(320px, 380px)" }}
+          >
+            <PresentationViewer presenter />
+            <InstructorPanel />
+            {settings && <SettingsPane />}
+          </main>
+          <ControlBar />
+        </>
+      ) : (
+        <main className="grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(320px, 380px)" }}>
+          <ChatConversation />
+          <SettingsPane />
+        </main>
       )}
     </div>
   );
@@ -162,19 +332,19 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
   );
 }
 
-function useShortcuts(screen: Screen, leaveClass: () => void) {
+function useShortcuts(screen: Screen, endShow: () => void) {
   const orch = useOrchestrator();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (screen === "class" && e.key === "Escape") {
-        // Esc first closes an open menu or cancels a voice question; only then leaves the class.
-        if (t.closest("[role=listbox], [role=menu], [role=dialog]") || orch.getState().listening.active) return;
+      if (screen !== "setup" && e.key === "Escape") {
+        // Esc first closes an open menu, leaves a text box or cancels a voice question; then it ends the show.
+        if (t.closest("input, textarea, [role=listbox], [role=menu], [role=dialog]") || orch.getState().listening.active) return;
         e.preventDefault();
-        leaveClass();
+        endShow();
         return;
       }
-      if (screen !== "class") return;
+      if (screen === "setup") return;
       // Leave keys alone while typing or operating a control (Space would also click a focused button).
       if (t.closest("input, textarea, [role=slider], [role=combobox], [role=listbox], button")) return;
       const s = orch.getState();
@@ -189,5 +359,5 @@ function useShortcuts(screen: Screen, leaveClass: () => void) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [orch, screen, leaveClass]);
+  }, [orch, screen, endShow]);
 }

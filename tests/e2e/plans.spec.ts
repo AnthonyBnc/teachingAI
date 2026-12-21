@@ -89,7 +89,7 @@ test("Standard: small talk gets a friendly reply, and tapping the cat makes it r
   await expect(page.locator("[data-pose]")).not.toHaveAttribute("data-pose", "idle");
 });
 
-test("setup and class are separate screens; the plan and language are chosen in setup", async ({ page }) => {
+test("with one screen, the slide show fills this screen and Esc ends it; plan and language are chosen in setup", async ({ page }) => {
   test.slow(); // presenting opens the 3D classroom, which renders in software on CI
   const { errors } = await openApp(page, { plan: "pro", lang: "en", screen: "setup" });
   // Setup, like PowerPoint's normal view: slide thumbnails, the selected slide with its notes, and the settings.
@@ -100,7 +100,7 @@ test("setup and class are separate screens; the plan and language are chosen in 
   await expect(page.getByText((await state(page)).deck.slides[3].notes.slice(0, 40))).toBeVisible();
   await expect(page.getByRole("button", { name: "Start Lesson" })).toHaveCount(0);
 
-  // "From slide 4" starts the lesson there and opens the classroom.
+  // "From slide 4" starts the lesson there; with no second screen, the slide show fills this screen.
   await page.getByRole("button", { name: "From slide 4" }).click();
   await expect(page.locator("[data-screen=class]")).toBeVisible();
   await until(page, "s.running && s.slideIndex === 3");
