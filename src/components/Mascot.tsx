@@ -6,11 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useLipSync } from "./use-lipsync";
 
-export const POSES = ["idle", "talk", "greet", "idle-boba", "idle-read", "listen", "think", "idea", "happy", "laugh", "wink", "dash", "cheer", "dizzy", "sleep"] as const;
+export const POSES = ["idle", "talk", "greet", "idle-work", "idle-read", "listen", "think", "happy", "laugh", "dash", "dizzy", "sleep"] as const;
 export type Pose = (typeof POSES)[number];
 
-const REACTIONS: Pose[] = ["laugh", "wink", "cheer", "laugh", "wink", "dash"];
-const IDLE_VARIANTS: Pose[] = ["idle-boba", "idle-read"];
+const REACTIONS: Pose[] = ["laugh", "greet", "happy", "laugh", "greet", "dash"];
+const IDLE_VARIANTS: Pose[] = ["idle-work", "idle-read"];
 const SLEEP_AFTER_MS = 60_000;
 
 export interface MascotProps {
@@ -131,7 +131,7 @@ export function Mascot({ speaking, thinking, listening, typing, poke, activity, 
             // eslint-disable-next-line @next/next/no-img-element
             <img
               key={p}
-              src={`/mascot/${p}.svg`}
+              src={`/mascot/${p}.png`}
               alt=""
               draggable={false}
               className={cn("absolute inset-0 h-full w-full object-contain object-bottom transition-opacity duration-150", p === pose ? "opacity-100" : "opacity-0")}
@@ -140,13 +140,6 @@ export function Mascot({ speaking, thinking, listening, typing, poke, activity, 
           {pose === "talk" && <TalkingMouth />}
         </div>
       </div>
-      {pose === "sleep" && (
-        <div className="zzz pointer-events-none absolute right-[22%] top-[12%] text-2xl font-black text-sky-300">
-          <span style={{ animationDelay: "0s" }}>z</span>
-          <span style={{ animationDelay: "0.8s", left: 10 }}>z</span>
-          <span style={{ animationDelay: "1.6s", left: 20 }}>Z</span>
-        </div>
-      )}
       {/* Soft floor shadow */}
       <div className="pointer-events-none absolute -bottom-2 left-1/2 -z-10 h-6 w-[62%] -translate-x-1/2 rounded-[50%] bg-black/30 blur-md" />
     </button>
@@ -154,7 +147,7 @@ export function Mascot({ speaking, thinking, listening, typing, poke, activity, 
 }
 
 /**
- * The mouth drawn over talk.svg (whose own mouth sits around x 211, y 160 in its 366 x 329
+ * The mouth drawn over talk.png (whose own mouth sits around x 205, y 139 in its 410 x 370
  * viewBox). A fur-coloured patch hides the drawn mouth; the new one follows the lip sync.
  */
 function TalkingMouth() {
@@ -171,14 +164,14 @@ function TalkingMouth() {
       const open = v.open;
       const round = Math.min(1, v.ou + v.oh * 0.6);
       const wide = Math.min(1, v.ee + v.ih * 0.8);
-      const rx = 12 + wide * 5 - round * 4;
-      const ry = 2 + open * 15;
+      const rx = 5.5 + wide * 2.5 - round * 2;
+      const ry = 1 + open * 8;
       inner.current?.setAttribute("rx", rx.toFixed(2));
       inner.current?.setAttribute("ry", ry.toFixed(2));
-      inner.current?.setAttribute("cy", (144 + ry).toFixed(2));
+      inner.current?.setAttribute("cy", (131 + ry).toFixed(2));
       tongue.current?.setAttribute("rx", (rx * 0.62).toFixed(2));
       tongue.current?.setAttribute("ry", Math.max(0, ry * 0.42).toFixed(2));
-      tongue.current?.setAttribute("cy", (144 + ry * 1.55).toFixed(2));
+      tongue.current?.setAttribute("cy", (131 + ry * 1.55).toFixed(2));
       tongue.current?.setAttribute("opacity", open > 0.25 ? "1" : "0");
       closed.current?.setAttribute("opacity", open < 0.12 ? "1" : "0");
       inner.current?.setAttribute("opacity", open < 0.12 ? "0" : "1");
@@ -190,21 +183,21 @@ function TalkingMouth() {
   }, [lip]);
 
   return (
-    <svg ref={root} viewBox="0 0 366 329" preserveAspectRatio="xMidYMax meet" className="pointer-events-none absolute inset-0 h-full w-full" data-testid="cat-mouth" aria-hidden>
+    <svg ref={root} viewBox="0 0 410 370" preserveAspectRatio="xMidYMax meet" className="pointer-events-none absolute inset-0 h-full w-full" data-testid="cat-mouth" aria-hidden>
       <defs>
         <filter id="fur-blur" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="1.6" />
+          <feGaussianBlur stdDeviation="1" />
         </filter>
       </defs>
       {/* Hide the mouth drawn in the artwork */}
-      <ellipse cx="211" cy="161" rx="28" ry="28" fill="#feeed1" filter="url(#fur-blur)" />
+      <ellipse cx="205" cy="139" rx="12" ry="10.5" fill="#ffeccc" filter="url(#fur-blur)" />
       {/* Nose-to-mouth line */}
-      <path d="M211 128 L211 140" stroke="#7a3a14" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M204 121 L204 131" stroke="#5b2a14" strokeWidth="1.5" strokeLinecap="round" />
       {/* Closed: a little cat smile */}
-      <path ref={closed} d="M196 141 Q203.5 149 211 141 Q218.5 149 226 141" fill="none" stroke="#7a3a14" strokeWidth="2.6" strokeLinecap="round" />
+      <path ref={closed} d="M197 131 Q200.5 135.5 204 131 Q207.5 135.5 211 131" fill="none" stroke="#5b2a14" strokeWidth="1.5" strokeLinecap="round" />
       {/* Open */}
-      <ellipse ref={inner} cx="211" cy="146" rx="12" ry="2" fill="#7c2a10" stroke="#5b2108" strokeWidth="2" />
-      <ellipse ref={tongue} cx="211" cy="150" rx="7" ry="2" fill="#f2907c" />
+      <ellipse ref={inner} cx="204" cy="133" rx="6" ry="1.5" fill="#7c2a10" stroke="#4a1d0c" strokeWidth="1.3" />
+      <ellipse ref={tongue} cx="204" cy="135" rx="4" ry="1" fill="#f2907c" />
     </svg>
   );
 }

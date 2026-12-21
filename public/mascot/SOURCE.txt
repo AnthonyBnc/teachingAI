@@ -1,8 +1,15 @@
-AI Cat Mascot — Individual SVG Poses
+AI study cat: poses supplied by the project owner (ai_cat_poses_from_uploaded_image.zip, PNG, 410x369/370).
 
-This archive contains 24 individual SVG files: 12 poses from each of the two generated pose sheets.
-Each SVG contains traced vector paths (not an embedded PNG), so shapes and colors can be edited in vector software such as Inkscape or Illustrator.
-
-The source artwork was raster-generated and then automatically color-quantized and traced. Fine details and edge smoothness may differ slightly from the original raster sheets.
-
-Files are named sheet1_pose_01.svg through sheet1_pose_12.svg and sheet2_pose_01.svg through sheet2_pose_12.svg.
+File in this folder  <-  original file   (used for)
+idle.png             <-  12_proud.png          resting
+talk.png             <-  06_teaching.png       speaking (a mouth that follows the speech is drawn over it)
+greet.png            <-  02_celebrating.png    greeting when the chat opens, reaction to a tap
+idle-work.png        <-  10_working_laptop.png idle fidget
+idle-read.png        <-  07_reading.png        idle fidget
+listen.png           <-  01_laptop_study.png   listening / the student is typing
+think.png            <-  03_thinking.png       preparing an answer
+happy.png            <-  11_idea.png           just finished an answer, reaction to a tap
+laugh.png            <-  05_cheering.png       reaction to a tap
+dash.png             <-  08_running.png        reaction to a tap
+dizzy.png            <-  09_confused.png       many taps in a row
+sleep.png            <-  04_sleeping.png       left alone for a minute

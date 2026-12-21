@@ -150,7 +150,7 @@ function ChatBubble({ item }: { item: FeedItem }) {
     <div className={cn("feed-enter flex gap-2", mine ? "justify-end" : "justify-start")} data-role={mine ? "student" : "companion"}>
       {!mine && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src="/mascot/idle.svg" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-100/90 object-contain p-0.5" />
+        <img src="/mascot/idle.png" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-100/90 object-contain p-0.5" />
       )}
       <div
         className={cn(

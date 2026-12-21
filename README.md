@@ -149,7 +149,7 @@ python3 scripts/generate_samples_vi.py
 
 ### Characters
 
-- **Study cat** (`public/mascot/`): poses from the cat mascot artwork supplied for this project (see `public/mascot/SOURCE.txt`).
+- **Study cat** (`public/mascot/`): the cat poses supplied for this project (PNG; which pose is used when is listed in `public/mascot/SOURCE.txt`).
 - **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). Replace the file with another `.vrm` to change the teacher.
 
 ## Known limitations
