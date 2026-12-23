@@ -164,7 +164,7 @@ python3 scripts/generate_samples_vi.py
 
 ### Characters
 
-- **Study cat** (`public/mascot/`): the cat poses supplied for this project (PNG; which pose is used when is listed in `public/mascot/SOURCE.txt`).
+- **Study cat** (`public/models/cat.glb`, source `models-src/cat.blend`): a 3D cat supplied for this project, with Idle, Typing and Wave animations. Talking and resting use Idle with a head bob; thinking uses Typing; greetings and taps use Wave. Listening tilts its head, it blinks, closes its eyes when it dozes off, and gets dizzy if tapped many times. The model has no mouth shapes, so a mouth attached to its head bone opens with the speech (the same lip sync as the teacher). With the Standard plan it starts downloading as soon as the lesson materials are ready. The drawn poses in `public/mascot/` (listed in `public/mascot/SOURCE.txt`) are shown while it loads, and instead of it where WebGL is unavailable.
 - **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). The file in the repository is a smaller copy (2.5 MB instead of 10.3 MB): face shapes that no expression uses are removed and the textures are WebP, so it looks the same. To change the teacher, replace the file with another VRM 1.0 model and shrink it the same way:
 
   ```bash

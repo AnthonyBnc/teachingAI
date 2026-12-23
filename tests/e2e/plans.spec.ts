@@ -11,6 +11,9 @@ test("Standard: the study cat waits, then answers a Vietnamese question from the
   expect(s.running).toBe(false);
   expect(s.textbook.fileName).toContain("quang-hop");
 
+  // The 3D study cat (public/models/cat.glb) replaces the drawn one once loaded.
+  await expect(page.locator("[data-cat=ready]")).toBeAttached({ timeout: 60_000 });
+
   await page.getByLabel("Câu hỏi của học sinh").fill("Quang hợp là gì?");
   await page.keyboard.press("Enter");
   await expect(page.locator("[data-pose=talk]")).toBeVisible();

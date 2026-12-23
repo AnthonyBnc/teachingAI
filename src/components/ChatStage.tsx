@@ -55,7 +55,7 @@ export function CatStage({ typing = false, projector = false }: { typing?: boole
       <StageBackdrop />
       <div className="absolute left-3 top-3 z-10 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/40 py-1.5 pl-1.5 pr-3 shadow-lg backdrop-blur" data-testid="cat-card">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/mascot/idle.png" alt="" className="h-8 w-8 rounded-lg bg-amber-100/90 object-contain p-0.5" />
+        <img src="/mascot/cat3d-avatar.webp" alt="" className="h-8 w-8 rounded-lg bg-slate-800 object-cover" />
         <div className="leading-tight">
           <div className="text-[14px] font-semibold text-white">{t.companionName}</div>
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
@@ -186,7 +186,7 @@ function ChatBubble({ item }: { item: FeedItem }) {
     <div className={cn("feed-enter group flex gap-2", mine ? "justify-end" : "justify-start")} data-role={mine ? "student" : "companion"}>
       {!mine && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src="/mascot/idle.png" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-amber-100/90 object-contain p-0.5 ring-2 ring-amber-200/20" />
+        <img src="/mascot/cat3d-avatar.webp" alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-slate-800 object-cover ring-2 ring-amber-200/20" />
       )}
       <div className={cn("flex max-w-[85%] flex-col", mine ? "items-end" : "items-start")}>
         <div

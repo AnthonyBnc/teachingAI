@@ -14,6 +14,7 @@ import { ControlBar } from "./ControlBar";
 import { SettingsPane, SetupScreen, type Monitor } from "./SetupScreen";
 import { openProjectorWindow, hasSecondScreen, ProjectorHost } from "@/lib/projector";
 import { prefetchTeacherModel } from "@/lib/teacher-model";
+import { prefetchCatModel } from "@/lib/cat-model";
 import { AiEngineBadge, LanguageToggle } from "./AppControls";
 import { Button } from "./ui/button";
 import { Tip, TooltipProvider } from "./ui/tooltip";
@@ -92,10 +93,16 @@ function Shell() {
   // background, so the classroom is ready (or nearly) by the time the slide show starts.
   const materialsReady = s.textbook.status === "ready" && s.deck.status === "ready";
   useEffect(() => {
-    if (s.plan !== "pro" || !materialsReady) return;
+    if (!materialsReady) return;
     const id = setTimeout(() => {
-      prefetchTeacherModel();
-      void import("./Classroom3D");
+      // Start downloading the 3D character for the chosen plan while the user is still in setup.
+      if (s.plan === "pro") {
+        prefetchTeacherModel();
+        void import("./Classroom3D");
+      } else {
+        prefetchCatModel();
+        void import("./Cat3D");
+      }
     }, 300);
     return () => clearTimeout(id);
   }, [s.plan, materialsReady]);
