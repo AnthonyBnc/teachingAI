@@ -305,11 +305,23 @@ function VoiceSettings() {
   const t = useT();
   const orch = useOrchestrator();
   const { settings } = s;
+  const onServer = s.engine === "server";
   return (
     <div className="space-y-2.5 p-3">
       <SectionLabel icon={<Mic2 className="h-3 w-3" />}>{t.setup.voice}</SectionLabel>
       <Field label={t.voice}>
         <VoicePicker variant="field" />
+        {s.tts.configured && !s.tts.online && s.tts.error && (
+          <p data-testid="tts-status" className="text-[10.5px] leading-relaxed text-amber-200/80">
+            {t.ttsOffline(s.tts.error)}
+          </p>
+        )}
+        {s.tts.online && s.tts.error && !onServer && (
+          <p data-testid="tts-status" className="text-[10.5px] leading-relaxed text-amber-200/80">
+            {t.ttsFailedNote(s.tts.error)}
+          </p>
+        )}
+        {onServer && settings.language !== "vi" && <p className="text-[10.5px] leading-relaxed text-amber-200/80">{t.ttsViOnly}</p>}
       </Field>
       <Field label={t.speed(settings.rate.toFixed(2).replace(/0$/, ""))}>
         <Slider min={0.5} max={2} step={0.05} value={[settings.rate]} onValueChange={([v]) => orch.setRate(v)} aria-label={t.speakingSpeed} />

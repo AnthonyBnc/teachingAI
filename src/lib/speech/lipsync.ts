@@ -3,6 +3,8 @@
 // estimated from the speaking rate, and the letter at that position picks a mouth shape. Vowels
 // open the mouth (a, e, i, o, u shapes), m/b/p close it, spaces and punctuation rest it.
 // Used by the Standard study cat (open/wide/round) and the Pro teacher (VRM expressions).
+// When the voice is real audio (a TTS server), a level source gives its loudness: the letters
+// still pick the shape, and the loudness decides how far the mouth opens.
 
 export interface Visemes {
   aa: number;
@@ -64,6 +66,12 @@ export class LipSync {
   private rate = 1;
   private cur: Visemes = { ...ZERO };
   private last = 0;
+  private levelSource: (() => number | null) | null = null;
+
+  /** Audio loudness (0..1) for each frame, or null while no audio is measured. */
+  setLevelSource(fn: (() => number | null) | null) {
+    this.levelSource = fn;
+  }
 
   /** Call whenever the narration changes: the sentence being spoken, the reported character and whether it is playing. */
   update(text: string, char: number, speaking: boolean, rate: number, now = performance.now()) {
@@ -101,6 +109,17 @@ export class LipSync {
         else target.aa = 0.2 * wobble;
       }
       // "closed" and "rest" leave the mouth shut.
+      const level = this.levelSource?.();
+      if (level != null) {
+        // Real audio: silence closes the mouth, louder sound opens it wider.
+        const gain = level < 0.04 ? 0 : 0.35 + 0.75 * Math.min(1, level);
+        target.aa *= gain;
+        target.ih *= gain;
+        target.ou *= gain;
+        target.ee *= gain;
+        target.oh *= gain;
+        if (gain > 0 && Math.max(target.aa, target.ih, target.ou, target.ee, target.oh) < 0.15) target.aa = 0.25 * gain;
+      }
     }
     const k = Math.min(1, dt * 22);
     const c = this.cur;

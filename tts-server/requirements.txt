@@ -1,0 +1,5 @@
+# VieNeu-TTS (https://github.com/pnnbao97/VieNeu-TTS). Version 3.x runs the v3 Turbo model on
+# ONNX Runtime: no PyTorch and no eSpeak needed on a CPU. Use Python 3.10-3.12.
+vieneu>=3.9
+# vieneu 3.9 calls Tokenizer.encode, which tokenizers 1.0 removed (AttributeError at the first sentence).
+tokenizers>=0.20,<1

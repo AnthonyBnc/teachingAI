@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Play, Square, Volume2, VolumeX } from "lucide-react";
 import { CLOUD_VOICE, SIMULATED_VOICE } from "@/lib/orchestrator/state";
+import { SERVER_VOICE_PREFIX } from "@/lib/speech/server-tts";
 import { voiceQuality } from "@/lib/orchestrator/core";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { cn } from "@/lib/utils";
@@ -20,10 +21,11 @@ export function VoicePicker({ variant = "chip", className }: { variant?: "chip" 
   const root = useRef<HTMLDivElement>(null);
 
   const current = s.settings.voiceURI ?? SIMULATED_VOICE;
-  const isCloud = (uri: string) => uri.startsWith(`${CLOUD_VOICE}:`);
+  const isCloud = (uri: string) => uri.startsWith(`${CLOUD_VOICE}:`) || uri.startsWith(SERVER_VOICE_PREFIX);
   const prefix = LANGUAGE_LABELS[s.settings.language].bcp47;
   // Only the NghiTTS voices are offered (the browser's voice is still used if one fails).
-  const cloud = s.voices.filter((v) => isCloud(v.uri) && v.uri.includes(":piper."));
+  // AI voices only: the VieNeu server's and NghiTTS (the browser's voice still covers failures).
+  const cloud = s.voices.filter((v) => v.server || (isCloud(v.uri) && v.uri.includes(":piper.")));
   const quality = (name: string) => voiceQuality({ name, default: false });
   const list = useRef<HTMLDivElement>(null);
   const currentName = current === SIMULATED_VOICE ? t.silentVoice : (s.voices.find((v) => v.uri === current)?.name ?? t.browserTts);
@@ -114,14 +116,14 @@ export function VoicePicker({ variant = "chip", className }: { variant?: "chip" 
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        data-testid="voice-picker"
+        data-testid={variant === "chip" ? "voice-engine" : "voice-picker"}
         className={cn(
           "flex items-center gap-1.5 text-slate-300 ring-1 ring-white/[0.08] hover:text-white",
           variant === "chip" ? "h-[26px] rounded-full bg-white/[0.04] px-2.5 text-[11px] hover:bg-white/[0.08]" : "h-9 w-full rounded-lg bg-white/[0.04] px-3 text-[13px] hover:bg-white/[0.08]",
         )}
       >
-        {s.engine === "simulated" ? <VolumeX className="h-3 w-3 shrink-0" /> : <Volume2 className={cn("h-3 w-3 shrink-0", s.engine === "cloud" && "text-teal-300")} />}
-        <span className={cn("truncate", variant === "chip" ? "max-w-[180px]" : "flex-1 text-left")}>{variant === "chip" ? (s.engine === "cloud" ? currentName : s.engine === "browser" ? t.browserTts : t.silentNarration) : currentName}</span>
+        {s.engine === "simulated" ? <VolumeX className="h-3 w-3 shrink-0" /> : <Volume2 className={cn("h-3 w-3 shrink-0", (s.engine === "cloud" || s.engine === "server") && "text-teal-300")} />}
+        <span className={cn("truncate", variant === "chip" ? "max-w-[180px]" : "flex-1 text-left")}>{variant === "chip" ? (s.engine === "server" ? t.serverTts : s.engine === "cloud" ? currentName : s.engine === "browser" ? t.browserTts : t.silentNarration) : currentName}</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
       </button>
 

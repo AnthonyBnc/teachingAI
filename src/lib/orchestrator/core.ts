@@ -105,7 +105,7 @@ export class LessonCore {
     }
     const segmentIds = this.jobSegments.get(p.jobId) ?? [];
     const texts = this.jobTexts.get(p.jobId) ?? [];
-    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds } });
+    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds, loading: p.loading } });
 
     // Post the instructor's check question to the interaction feed as it is spoken.
     if (p.tag === "lesson" && p.state === "playing") {
@@ -123,7 +123,7 @@ export class LessonCore {
     this.jobSegments.set(jobId, ids);
     this.jobTexts.set(jobId, texts);
     // Re-emit so the view picks up the ids registered after play() started.
-    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0 });
+    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0, loading: this.narrator.loading });
   }
 
   /** Narrates finished segments; resolves when they have been spoken or the narration was cancelled. */

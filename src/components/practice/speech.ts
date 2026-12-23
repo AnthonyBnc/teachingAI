@@ -7,9 +7,16 @@ export interface VoiceOption {
   name: string;
 }
 
+/** NghiTTS voices, the VieNeu server's voices when it is running, the browser's voice, silence. */
 export async function practiceVoices(): Promise<VoiceOption[]> {
-  const piper = await listPiperVoices();
-  return [...piper.map((v) => ({ id: `${PIPER_PREFIX}${v.id}`, name: v.name })), { id: "browser", name: "Giọng trình duyệt" }, { id: "off", name: "Tắt tiếng" }];
+  const [piper, server] = await Promise.all([
+    listPiperVoices(),
+    fetch("/api/tts", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ online?: boolean; voices?: { id: string; name: string }[] }>) : null))
+      .catch(() => null),
+  ]);
+  const vieneu = server?.online ? (server.voices ?? []).map((v) => ({ id: v.id, name: `VieNeu · ${v.name}` })) : [];
+  return [...piper.map((v) => ({ id: `${PIPER_PREFIX}${v.id}`, name: v.name })), ...vieneu, { id: "browser", name: "Giọng trình duyệt" }, { id: "off", name: "Tắt tiếng" }];
 }
 
 let audio: HTMLAudioElement | null = null;

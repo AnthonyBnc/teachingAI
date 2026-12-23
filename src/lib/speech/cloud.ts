@@ -3,15 +3,15 @@
 // played in an <audio> element: speed and volume change live, and the reading position (for the
 // captions and the lip sync) is estimated from how far the audio has played. If the voice can't
 // be used (model missing, server off), narration falls back to the browser's voice.
-import type { SpeakOptions, SpeechBackend, UtteranceHandle } from "./narrator";
+import type { SpeakCallbacks, SpeakOptions, SpeechBackend, UtteranceHandle } from "./narrator";
 import { synthesize } from "./synth";
 
-type Callbacks = { onBoundary(charIndex: number): void; onEnd(): void };
 
 const CACHE_SIZE = 80;
 
 export class CloudSpeechBackend implements SpeechBackend {
   readonly kind = "cloud" as const;
+  readonly buffered = true;
   /** Audio already fetched, by language and text: pausing and repeating don't spend credits again. */
   private cache = new Map<string, Promise<string>>();
   private failed = false;
@@ -44,7 +44,7 @@ export class CloudSpeechBackend implements SpeechBackend {
     return p;
   }
 
-  speak(text: string, opts: SpeakOptions, cb: Callbacks): UtteranceHandle {
+  speak(text: string, opts: SpeakOptions, cb: SpeakCallbacks): UtteranceHandle {
     if (this.failed) return this.fallback().speak(text, opts, cb);
     let live = true;
     let rate = opts.rate;
@@ -61,6 +61,7 @@ export class CloudSpeechBackend implements SpeechBackend {
       if (!live || inner) return;
       audio?.pause();
       audio = null;
+      cb.onStart?.();
       inner = this.fallback().speak(text, { ...opts, rate, volume }, cb);
     };
 
@@ -84,6 +85,7 @@ export class CloudSpeechBackend implements SpeechBackend {
           cb.onEnd();
         };
         a.onerror = useFallback;
+        a.onplaying = () => cb.onStart?.();
         a.play().catch(useFallback);
       },
       (e: Error) => {

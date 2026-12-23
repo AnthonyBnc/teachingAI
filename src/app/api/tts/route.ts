@@ -1,99 +1,127 @@
-// Text to speech through a VietTTS server (https://github.com/dangvansam/viet-tts), using its
-// OpenAI-compatible endpoint. The browser sends one sentence at a time and gets audio back.
-// Without VIETTTS_URL the app keeps using the browser's voices.
+// Server-side bridge to the text-to-speech service (VieNeu-TTS, see tts-server/). The browser only
+// talks to this route; the service's address and optional token stay on the server.
+//
+//   GET  /api/tts  -> TtsStatus: whether a service is configured, whether it answers, its voices
+//   POST /api/tts  -> audio (WAV) for { text, voice }
+//
+// Environment:
+//   VIENEU_TTS_URL              base URL of the service, e.g. http://127.0.0.1:8001 (unset: off)
+//   VIENEU_TTS_TOKEN            optional; sent as "Authorization: Bearer …" to the service
+//   VIENEU_TTS_TIMEOUT_SECONDS  longest wait for one sentence's audio (default 20)
+import { TTS_MAX_CHARS, type TtsRequest, type TtsStatus } from "@/lib/speech/server-tts";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const env = (name: string) => process.env[name]?.trim() || "";
-/** Where the VietTTS server runs, e.g. http://localhost:8298 or a tunnel to a GPU machine. */
-const baseUrl = () => env("VIETTTS_URL").replace(/\/+$/, "");
-/** The voice chosen first; the coordinator can pick another built-in voice in the app. */
-const defaultVoice = () => env("VIETTTS_VOICE") || "quynh";
-const MAX_CHARS = 1200;
+const baseUrl = () => env("VIENEU_TTS_URL").replace(/\/+$/, "");
+const timeoutMs = () => {
+  const v = Number(process.env.VIENEU_TTS_TIMEOUT_SECONDS);
+  return Number.isFinite(v) && v > 0 ? v * 1000 : 20_000;
+};
+const HEALTH_TIMEOUT_MS = 4_000;
+const MAX_BODY = 8_000; // bytes
+const MAX_AUDIO = 20 * 1024 * 1024; // bytes
+// Voice ids are names such as "Hải Đăng" (VieNeu 3.x) or "Binh" (1.x).
+const VOICE_ID = /^[\p{L}\p{M}\p{N}_ .'-]{1,64}$/u;
 
-/**
- * Built-in voices left out: they imitate real people or copyrighted characters, which a teaching
- * product shouldn't use.
- */
-const EXCLUDED = new Set(["son-tung-mtp", "nsnd-le-chuc", "nguyen-ngoc-ngan", "diep-chi", "doremon", "jack-sparrow"]);
-
-/** VietTTS's built-in voices (from its README), used when the server doesn't list them. */
-const KNOWN: { id: string; gender: "F" | "M" }[] = [
-  { id: "quynh", gender: "F" },
-  { id: "nu-nhe-nhang", gender: "F" },
-  { id: "atuan", gender: "M" },
-  { id: "cdteam", gender: "M" },
-  { id: "cross_lingual_prompt", gender: "F" },
-  { id: "zero_shot_prompt", gender: "F" },
-  ...Array.from({ length: 12 }, (_, i) => ({ id: `speechify_${i + 1}`, gender: "F" as const })),
-];
-const GENDER = new Map(KNOWN.map((v) => [v.id, v.gender]));
-
-interface TtsVoice {
-  id: string;
-  gender: "F" | "M" | null;
+function headers(extra: Record<string, string> = {}): Record<string, string> {
+  const token = env("VIENEU_TTS_TOKEN");
+  return token ? { ...extra, authorization: `Bearer ${token}` } : extra;
 }
 
-async function listVoices(url: string): Promise<TtsVoice[]> {
+const errorJson = (status: number, error: string) => Response.json({ error }, { status });
+
+export async function GET(): Promise<Response> {
+  const base = baseUrl();
+  if (!base) return Response.json({ configured: false, online: false, voices: [] } satisfies TtsStatus);
   try {
-    const res = await fetch(`${url}/v1/voices`, { headers: { Authorization: "Bearer viet-tts" }, signal: AbortSignal.timeout(4000) });
-    if (res.ok) {
-      const data = (await res.json()) as unknown;
-      // Accept a list of names, a list of objects, or { voices: [...] } / { data: [...] }.
-      const raw = Array.isArray(data) ? data : ((data as { voices?: unknown[]; data?: unknown[] }).voices ?? (data as { data?: unknown[] }).data ?? []);
-      const ids = raw
-        .map((v) => (typeof v === "string" ? v : typeof v === "object" && v ? String((v as { name?: unknown; id?: unknown }).name ?? (v as { id?: unknown }).id ?? "") : ""))
-        .map((s) => s.replace(/\.(wav|mp3)$/i, "").trim())
-        .filter((s) => s && !/^\d+$/.test(s));
-      if (ids.length) return ids.filter((id) => !EXCLUDED.has(id)).map((id) => ({ id, gender: GENDER.get(id) ?? null }));
-    }
-  } catch {
-    // Fall back to the known list below.
+    const res = await fetch(`${base}/health`, { headers: headers(), signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS), cache: "no-store" });
+    if (!res.ok) throw new Error(`the service answered ${res.status}`);
+    const data = (await res.json()) as { model?: unknown; voices?: unknown };
+    const voices = Array.isArray(data.voices)
+      ? data.voices
+          .filter((v): v is { id: string; name?: string } => typeof v?.id === "string" && VOICE_ID.test(v.id))
+          .map((v) => ({ id: v.id, name: typeof v.name === "string" && v.name ? v.name.slice(0, 80) : v.id }))
+      : [];
+    return Response.json({ configured: true, online: true, model: typeof data.model === "string" ? data.model.slice(0, 120) : undefined, voices } satisfies TtsStatus);
+  } catch (err) {
+    console.warn(`[api/tts] health check of ${where(base)} failed:`, err);
+    return Response.json({ configured: true, online: false, voices: [], error: describe(err, base) } satisfies TtsStatus);
   }
-  return KNOWN.map((v) => ({ id: v.id, gender: v.gender }));
 }
 
-export async function GET() {
-  const url = baseUrl();
-  if (!url) return Response.json({ configured: false, provider: "viettts", voices: [], defaultVoice: null });
-  const voices = await listVoices(url);
-  const def = voices.some((v) => v.id === defaultVoice()) ? defaultVoice() : (voices[0]?.id ?? defaultVoice());
-  return Response.json({ configured: true, provider: "viettts", voices, defaultVoice: def });
-}
-
-export async function POST(request: Request) {
-  // Refuse requests from other websites.
-  if (request.headers.get("sec-fetch-site") === "cross-site") return Response.json({ error: "Cross-site requests are not allowed." }, { status: 403 });
-  const url = baseUrl();
-  if (!url) return Response.json({ error: "VIETTTS_URL is not set on the server." }, { status: 503 });
-  let body: { text?: unknown; voice?: unknown };
+export async function POST(req: Request): Promise<Response> {
+  const base = baseUrl();
+  if (!base) return errorJson(503, "VIENEU_TTS_URL is not set");
+  const raw = await req.text();
+  if (raw.length > MAX_BODY) return errorJson(413, "Request too large");
+  let body: Partial<TtsRequest>;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
-    return Response.json({ error: "Invalid JSON." }, { status: 400 });
+    return errorJson(400, "Invalid JSON");
   }
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (!text || text.length > MAX_CHARS) return Response.json({ error: "Invalid text." }, { status: 400 });
-  const asked = typeof body.voice === "string" ? body.voice : "";
-  const voice = /^[a-z0-9_-]{1,40}$/i.test(asked) && !EXCLUDED.has(asked) ? asked : defaultVoice();
+  const voice = typeof body.voice === "string" ? body.voice : "";
+  if (!text) return errorJson(400, "Missing text");
+  if (text.length > TTS_MAX_CHARS) return errorJson(413, `Text longer than ${TTS_MAX_CHARS} characters`);
+  if (!VOICE_ID.test(voice)) return errorJson(400, "Invalid voice");
 
   let res: Response;
   try {
-    res = await fetch(`${url}/v1/audio/speech`, {
+    res = await fetch(`${base}/tts`, {
       method: "POST",
-      // VietTTS doesn't check the key yet; it expects this placeholder.
-      headers: { Authorization: "Bearer viet-tts", "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "tts-1", input: text, voice }),
-      signal: request.signal,
+      headers: headers({ "content-type": "application/json" }),
+      body: JSON.stringify({ text, voice } satisfies TtsRequest),
+      signal: AbortSignal.timeout(timeoutMs()),
     });
-  } catch (e) {
-    if (request.signal.aborted) return new Response(null, { status: 499 });
-    console.warn("[api/tts] VietTTS unreachable:", (e as Error).message);
-    return Response.json({ error: "The VietTTS server can't be reached." }, { status: 502 });
+  } catch (err) {
+    console.warn(`[api/tts] synthesis request to ${where(base)} failed:`, err);
+    return errorJson(504, describe(err, base));
   }
   if (!res.ok) {
-    console.warn(`[api/tts] VietTTS error ${res.status}`);
-    return Response.json({ error: `VietTTS error ${res.status}.` }, { status: 502 });
+    let msg = `The TTS service answered ${res.status}`;
+    try {
+      const j = (await res.json()) as { error?: unknown };
+      if (typeof j.error === "string" && j.error) msg = j.error.slice(0, 300);
+    } catch {
+      /* not JSON */
+    }
+    return errorJson(res.status >= 500 ? 502 : res.status, msg);
   }
-  return new Response(res.body, { headers: { "Content-Type": res.headers.get("content-type") || "audio/wav", "Cache-Control": "no-store" } });
+  const type = res.headers.get("content-type") ?? "";
+  if (!/^audio\//.test(type)) return errorJson(502, "The TTS service did not return audio");
+  const audio = await res.arrayBuffer();
+  if (!audio.byteLength || audio.byteLength > MAX_AUDIO) return errorJson(502, "The TTS service returned no usable audio");
+  return new Response(audio, { status: 200, headers: { "content-type": type, "cache-control": "private, max-age=3600" } });
+}
+
+/** host:port of the service, for messages (never the token or any credentials in the URL). */
+function where(base: string): string {
+  try {
+    return new URL(base).host;
+  } catch {
+    return "VIENEU_TTS_URL";
+  }
+}
+
+/**
+ * Node's fetch says only "fetch failed"; the reason is in err.cause (with both IPv4 and IPv6 tried,
+ * in cause.errors). Turn it into something the user can act on.
+ */
+function describe(err: unknown, base: string): string {
+  const e = err as { name?: string; message?: string; cause?: { code?: string; message?: string; errors?: { code?: string }[] } };
+  if (e?.name === "TimeoutError" || e?.name === "AbortError") return `the service at ${where(base)} took too long to answer`;
+  const cause = e?.cause;
+  const codes = [cause?.code, ...(cause?.errors ?? []).map((x) => x?.code)].filter((c): c is string => !!c);
+  const at = where(base);
+  if (codes.includes("ECONNREFUSED")) return `nothing is listening at ${at} (connection refused). Is the service running on that address and port?`;
+  if (codes.includes("ENOTFOUND") || codes.includes("EAI_AGAIN")) return `the host in VIENEU_TTS_URL (${at}) could not be found`;
+  if (codes.includes("ETIMEDOUT") || codes.includes("UND_ERR_CONNECT_TIMEOUT")) return `connecting to ${at} timed out (a firewall, or the wrong address?)`;
+  if (codes.some((c) => c.startsWith("ERR_SSL") || c === "EPROTO") && base.startsWith("https:"))
+    return `VIENEU_TTS_URL starts with https://, but the service at ${at} speaks plain http. Use http://${at}`;
+  if (codes.includes("ECONNRESET") || codes.includes("UND_ERR_SOCKET")) return `the service at ${at} closed the connection`;
+  const detail = codes.length ? codes.join(", ") : cause?.message;
+  return `${e?.message || String(err)}${detail ? ` (${detail})` : ""} at ${at}`.slice(0, 240);
 }

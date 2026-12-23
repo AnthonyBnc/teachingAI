@@ -16,6 +16,8 @@ interface PreviewOptions {
   rate: number;
   volume: number;
   cloudPrefix: string;
+  /** VieNeu server voices ("vieneu:<id>"). */
+  serverPrefix: string;
   silentUri: string;
 }
 
@@ -37,8 +39,9 @@ export function previewVoice(uri: string, o: PreviewOptions, done: (error?: stri
     };
   }
 
-  if (uri.startsWith(`${o.cloudPrefix}:`)) {
-    const voice = uri.slice(o.cloudPrefix.length + 1);
+  const isCloud = uri.startsWith(`${o.cloudPrefix}:`);
+  if (isCloud || uri.startsWith(o.serverPrefix)) {
+    const voice = isCloud ? uri.slice(o.cloudPrefix.length + 1) : uri.slice(o.serverPrefix.length);
     let audio: HTMLAudioElement | null = null;
     let url = "";
     synthesize(text, voice)
