@@ -8,6 +8,7 @@ import { FlashPanel } from "./FlashPanel";
 import { catPose } from "./pose";
 import { QuizPanel } from "./QuizPanel";
 import { RoomBackdrop } from "./RoomBackdrop";
+import type { PokeKind } from "@/lib/cat3d/Cat3D";
 import type { Activity, ActivityDeps } from "./types";
 import { ActivityMenu, CatStage, ChatBubbleButton, ChatDrawer, QuizProgress, SpeechBubble, TopBar } from "./ui";
 import { useCatChat } from "./useCatChat";
@@ -85,6 +86,21 @@ export function PracticeApp() {
     flipped: cards.flipped,
   });
 
+  // Tapping the 3D cat: a short line, then the bubble goes back to what it said before.
+  const POKE_LINES: Record<PokeKind, string[]> = {
+    head: ["Hihi, bạn xoa đầu mình à?", "Mình thích được xoa đầu lắm!", "Meo~ dễ chịu quá!"],
+    body: ["Ối, nhột quá!", "Chào bạn nha!", "Mình đây, mình đây!"],
+    tail: ["Á, đuôi mình đó!", "Đừng kéo đuôi mình nha, hihi!"],
+  };
+  const onPoke = async (kind: PokeKind) => {
+    if (cat.speaking || mic.recording) return;
+    const lines = POKE_LINES[kind];
+    const before = cat.line;
+    // Keep the line up a moment even when the voice is off.
+    await Promise.all([cat.say(lines[Math.floor(Math.random() * lines.length)]), new Promise((r) => setTimeout(r, 1600))]);
+    cat.setLine(before);
+  };
+
   const inQuestion = mode === "quiz" && quiz.q && quiz.phase !== "setup" && quiz.phase !== "done";
 
   return (
@@ -108,7 +124,7 @@ export function PracticeApp() {
         onRepeat={mode === "quiz" && (quiz.phase === "answer" || quiz.phase === "feedback") ? quiz.repeat : undefined}
       />
 
-      <CatStage pose={pose} speaking={cat.speaking} />
+      <CatStage pose={pose} speaking={cat.speaking} onPoke={(k) => void onPoke(k)} />
 
       {/* quiz / flashcards, under the cat */}
       <div className="absolute inset-x-0 bottom-0 z-20 p-3 transition-[right] sm:p-4 sm:pr-[200px] lg:pr-4 [.chat-open_&]:lg:right-[420px]">

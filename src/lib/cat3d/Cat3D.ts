@@ -1,368 +1,486 @@
-// The study cat in 3D (toon-shaded, built from simple shapes so it stays light): orange tabby
-// with glasses, an "AI" headset, a graduation cap, a blue scarf with a badge and a cape. It
-// breathes, blinks, sways its tail, looks at the pointer, moves its mouth with the voice, takes
-// a pose for what it is doing, and reacts when tapped.
+// The study cat in 3D: the rigged model public/models/cat.glb (made in Blender, see
+// models-src/), with its Idle, Typing and Wave animations cross-faded by what the cat is doing.
+// On top of the animation: the head and eyes follow the pointer, the eyes blink, a mouth opens
+// with the voice, props (laptop, book, pen, hologram) appear only while it works, and a tap
+// makes it wave and hop.
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { fetchCatModel } from "@/lib/cat-model";
 
 export type CatPose = "greet" | "talk" | "listen" | "think" | "happy" | "laugh" | "dizzy" | "idle" | "idle-read";
 
-const C = {
-  fur: "#f0913a",
-  furDark: "#c9621c",
-  cream: "#fde6c4",
-  pink: "#f4a3a0",
-  navy: "#1f3758",
-  blue: "#2b5f9e",
-  teal: "#46c3d4",
-  ink: "#3b2314",
-  lens: "#ffffff",
+const MODEL = "/models/cat.glb";
+const PROPS = ["laptop", "book", "pen", "hologram"];
+/** Which animation each pose plays, and whether the cat is at its laptop. */
+const CLIP: Record<CatPose, { clip: "Idle" | "Typing" | "Wave"; props: boolean }> = {
+  greet: { clip: "Wave", props: false },
+  talk: { clip: "Idle", props: false },
+  listen: { clip: "Typing", props: true },
+  think: { clip: "Typing", props: true },
+  happy: { clip: "Wave", props: false },
+  laugh: { clip: "Wave", props: false },
+  dizzy: { clip: "Idle", props: false },
+  idle: { clip: "Idle", props: false },
+  "idle-read": { clip: "Typing", props: true },
 };
 
-function toonGradient() {
-  const data = new Uint8Array([90, 170, 255]);
-  const t = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
-  t.needsUpdate = true;
-  return t;
-}
+const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** The arms are this much of the model's (shrunk toward the shoulder, so the elbow stays round). */
+const ARM_SCALE = 0.72;
+export type PokeKind = "head" | "body" | "tail";
+type Axis = "x" | "y" | "z";
 
-/** Tabby stripes for the fur (vertical stripes in UV space, wavy). */
-function stripes(base: string, dark: string, n: number) {
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 256;
-  const g = c.getContext("2d")!;
-  g.fillStyle = base;
-  g.fillRect(0, 0, 512, 256);
-  g.fillStyle = dark;
-  for (let k = 0; k < n; k++) {
-    const x0 = (k + 0.5) * (512 / n);
-    g.beginPath();
-    for (let y = 30; y <= 150; y += 6) g.lineTo(x0 + Math.sin(y / 18 + k) * 6 - 7 * (1 - (y - 30) / 120), y);
-    for (let y = 150; y >= 30; y -= 6) g.lineTo(x0 + Math.sin(y / 18 + k) * 6 + 7 * (1 - (y - 30) / 120), y);
-    g.fill();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  return t;
-}
-
-function label(text: string, bg: string, fg: string) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d")!;
-  g.fillStyle = bg;
-  g.fillRect(0, 0, 128, 128);
-  g.fillStyle = fg;
-  g.font = "bold 60px sans-serif";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(text, 64, 68);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+/** The bone's local axis that points most along a world direction (at rest). */
+function localAxis(bone: THREE.Object3D, world: THREE.Vector3): Axis {
+  const v = world.clone().applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+  const a = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)];
+  return (["x", "y", "z"] as const)[a.indexOf(Math.max(...a))];
 }
 
 export class Cat3D {
   readonly canvas: HTMLCanvasElement;
   private r: THREE.WebGLRenderer;
   private s = new THREE.Scene();
-  private cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
-  private grad = toonGradient();
-  private outlineMat = new THREE.MeshBasicMaterial({ color: C.ink, side: THREE.BackSide });
+  private cam = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
   private root = new THREE.Group();
-  private body = new THREE.Group();
-  private head = new THREE.Group();
-  private eyes: { open: THREE.Group; closed: THREE.Object3D; spiral: THREE.Object3D; pupil: THREE.Group }[] = [];
-  private lids: THREE.Mesh[] = [];
-  private ears: THREE.Group[] = [];
-  private mouthOpen!: THREE.Mesh;
-  private mouthSmile!: THREE.Object3D;
-  private armL = new THREE.Group();
-  private armR = new THREE.Group();
-  private tail: THREE.Mesh[] = [];
-  private cape!: THREE.Mesh;
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions: Record<string, THREE.AnimationAction> = {};
+  private current: THREE.AnimationAction | null = null;
+  private bones: Record<string, THREE.Object3D> = {};
+  private mouthMesh: THREE.Object3D | null = null;
+  private center = new THREE.Vector3(0.05, 0.56, 0.15);
   private host: HTMLElement | null = null;
   private ro: ResizeObserver | null = null;
   private raf = 0;
   private last = 0;
-  private blink = 2;
+  private time = 0;
+  private blink = 2.5;
   private jaw = 0;
+  private propsShown = 0;
+  private hop = 0;
   private look = new THREE.Vector2();
   private lookTarget = new THREE.Vector2();
-  private pokeT = -10;
-  private pokeKind = 0;
-  private armState = { l: new THREE.Euler(), r: new THREE.Euler() };
+  private extra = { yaw: 0, pitch: 0, roll: 0 };
+  private pokeUntil = 0;
+  private q = new THREE.Quaternion();
+  private qp = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  /** Per bone: the local axis that is "up" (eyes, for blinking). */
+  private axes: Record<string, Axis> = {};
+  /**
+   * The bones adjusted on top of the animation. The mixer only writes a bone when its animated
+   * value changes, so each frame's adjustments are undone after rendering; otherwise they would
+   * pile up frame after frame (arms and eyes shrinking away, the head spinning).
+   */
+  private touched: { bone: THREE.Object3D; q: THREE.Quaternion; s: THREE.Vector3; p: THREE.Vector3 }[] = [];
+  private headY = 0.575;
+  private reaction: { kind: PokeKind; until: number } | null = null;
+  private drag: { x: number; yaw: number } | null = null;
+  private turnYaw = 0;
+  private lastPointer = 0;
+  ready = false;
   pose: CatPose = "greet";
   talking = false;
   /** 0..1 loudness of the voice playing now. */
   mouth: () => number = () => 0;
-  onPoke: (() => void) | null = null;
+  /** Called when the cat is tapped (on its head, body or tail). */
+  onPoke: ((kind: PokeKind) => void) | null = null;
+  /** If set, gets data-mouth = how open the mouth is (for tests). */
+  probe: HTMLElement | null = null;
+  /** Called once the model has loaded. */
+  onReady: (() => void) | null = null;
 
   constructor() {
-    this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.r.setClearColor(0, 0);
     this.r.outputColorSpace = THREE.SRGBColorSpace;
+    this.r.toneMapping = THREE.ACESFilmicToneMapping;
+    this.r.toneMappingExposure = 1.05;
     this.canvas = this.r.domElement;
     Object.assign(this.canvas.style, { display: "block", width: "100%", height: "100%", touchAction: "none" });
-    this.s.add(new THREE.HemisphereLight("#fff6ea", "#b98a6a", 1.6));
-    const key = new THREE.DirectionalLight("#fff1dc", 2.4);
-    key.position.set(2, 4, 5);
-    const rim = new THREE.DirectionalLight("#ffd9b0", 1.2);
-    rim.position.set(-3, 3, -2);
+
+    this.s.add(new THREE.HemisphereLight("#fff7ec", "#c79a78", 1.9));
+    const key = new THREE.DirectionalLight("#fff1dc", 2.2);
+    key.position.set(1.5, 3, 4);
+    const rim = new THREE.DirectionalLight("#ffd8b0", 1.3);
+    rim.position.set(-2.5, 2.5, -2);
     this.s.add(key, rim, this.root);
-    this.build();
+    this.root.add(this.shadow());
+
     this.canvas.addEventListener("pointerdown", (e) => this.onDown(e));
     window.addEventListener("pointermove", this.onPointer);
+    void this.load();
   }
 
-  // ---------------------------------------------------------------- building
-  private mat(color: string, extra: Partial<THREE.MeshToonMaterialParameters> = {}) {
-    return new THREE.MeshToonMaterial({ color, gradientMap: this.grad, ...extra });
-  }
-
-  /** A mesh with a thin dark outline (inverted hull), like the drawn mascot. */
-  private part(geo: THREE.BufferGeometry, material: THREE.Material, outline = 0.025) {
-    const m = new THREE.Mesh(geo, material);
-    if (outline > 0) {
-      const o = new THREE.Mesh(geo, this.outlineMat);
-      geo.computeBoundingSphere();
-      const r = geo.boundingSphere!.radius || 1;
-      o.scale.setScalar(1 + outline / r);
-      m.add(o);
-    }
+  /** A soft round shadow under the cat. */
+  private shadow() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0, "rgba(60,25,15,0.45)");
+    grad.addColorStop(1, "rgba(60,25,15,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(0.05, 0.002, 0.15);
     return m;
   }
 
-  private build() {
-    const furTex = stripes(C.fur, C.furDark, 7);
-    const fur = this.mat("#ffffff", { map: furTex });
-    const furPlain = this.mat(C.fur);
-    const cream = this.mat(C.cream);
-    const navy = this.mat(C.navy);
-    const blue = this.mat(C.blue);
-    const teal = this.mat(C.teal, { emissive: new THREE.Color(C.teal), emissiveIntensity: 0.35 });
-    const ink = new THREE.MeshBasicMaterial({ color: C.ink });
-
-    this.root.add(this.body);
-
-    // Body and belly
-    const torso = this.part(new THREE.SphereGeometry(0.5, 40, 28), fur);
-    torso.scale.set(1, 1.08, 0.9);
-    torso.position.y = 0.62;
-    this.body.add(torso);
-    const belly = this.part(new THREE.SphereGeometry(0.36, 32, 24), cream, 0);
-    belly.scale.set(1, 1.1, 0.6);
-    belly.position.set(0, 0.56, 0.27);
-    this.body.add(belly);
-
-    // Feet
-    for (const s of [-1, 1]) {
-      const foot = this.part(new THREE.SphereGeometry(0.16, 24, 16), cream);
-      foot.scale.set(1, 0.6, 1.3);
-      foot.position.set(s * 0.2, 0.09, 0.2);
-      this.body.add(foot);
-    }
-
-    // Cape behind the body
-    const capeGeo = new THREE.CylinderGeometry(0.42, 0.62, 0.95, 32, 1, true, Math.PI * 0.62, Math.PI * 0.76);
-    this.cape = this.part(capeGeo, this.mat(C.navy, { side: THREE.DoubleSide }), 0);
-    this.cape.position.set(0, 0.62, -0.02);
-    this.body.add(this.cape);
-
-    // Tail: a chain of spheres moved every frame
-    for (let k = 0; k < 12; k++) {
-      const seg = this.part(new THREE.SphereGeometry(0.085 - k * 0.002, 16, 12), k % 3 === 2 ? this.mat(C.furDark) : furPlain, 0.012);
-      this.tail.push(seg);
-      this.body.add(seg);
-    }
-
-    // Arms (pivot at the shoulder)
-    for (const [arm, s] of [
-      [this.armL, -1],
-      [this.armR, 1],
-    ] as const) {
-      arm.position.set(s * 0.4, 0.88, 0.06);
-      const limb = this.part(new THREE.CapsuleGeometry(0.1, 0.3, 8, 16), fur);
-      limb.position.y = -0.2;
-      arm.add(limb);
-      const paw = this.part(new THREE.SphereGeometry(0.12, 20, 14), cream);
-      paw.position.y = -0.4;
-      arm.add(paw);
-      this.body.add(arm);
-    }
-
-    // Scarf and badge
-    const scarf = this.part(new THREE.TorusGeometry(0.33, 0.075, 16, 40), blue, 0.015);
-    scarf.rotation.x = Math.PI / 2 + 0.15;
-    scarf.position.y = 1.02;
-    this.body.add(scarf);
-    const badge = this.part(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 32), teal, 0.01);
-    badge.rotation.x = Math.PI / 2;
-    badge.position.set(0, 0.96, 0.36);
-    this.body.add(badge);
-    const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.09), navy);
-    emblem.rotation.set(Math.PI / 2, 0, Math.PI / 4);
-    emblem.position.set(0, 0.965, 0.385);
-    this.body.add(emblem);
-
-    // Head
-    this.head.position.set(0, 1.3, 0);
-    this.body.add(this.head);
-    const skull = this.part(new THREE.SphereGeometry(0.5, 48, 32), fur);
-    skull.scale.set(1.12, 0.92, 0.86);
-    this.head.add(skull);
-    for (const s of [-1, 1]) {
-      const cheek = this.part(new THREE.SphereGeometry(0.2, 24, 16), furPlain, 0.015);
-      cheek.scale.set(1, 0.8, 0.9);
-      cheek.position.set(s * 0.42, -0.14, 0.12);
-      this.head.add(cheek);
-    }
-    const muzzle = this.part(new THREE.SphereGeometry(0.22, 32, 20), cream, 0);
-    muzzle.scale.set(1.25, 0.8, 0.7);
-    muzzle.position.set(0, -0.15, 0.36);
-    this.head.add(muzzle);
-    const nose = this.part(new THREE.SphereGeometry(0.045, 16, 12), this.mat(C.pink), 0.008);
-    nose.scale.set(1.3, 0.8, 0.8);
-    nose.position.set(0, -0.07, 0.5);
-    this.head.add(nose);
-
-    // Mouth: a smile line, and an open mouth that grows with the voice
-    const smileCurve = (s: number) =>
-      new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.1, 0.505), new THREE.Vector3(s * 0.03, -0.135, 0.5), new THREE.Vector3(s * 0.065, -0.115, 0.485)]);
-    const smile = new THREE.Group();
-    for (const s of [-1, 1]) smile.add(new THREE.Mesh(new THREE.TubeGeometry(smileCurve(s), 12, 0.007, 6), ink));
-    this.mouthSmile = smile;
-    this.head.add(smile);
-    this.mouthOpen = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 12), new THREE.MeshBasicMaterial({ color: "#7c2a10" }));
-    this.mouthOpen.scale.set(1, 0.1, 0.4);
-    this.mouthOpen.position.set(0, -0.15, 0.49);
-    this.head.add(this.mouthOpen);
-
-    // Whiskers
-    for (const s of [-1, 1])
-      for (const k of [0, 1]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.28, 4), ink);
-        w.rotation.z = Math.PI / 2 + s * (0.05 + k * 0.18);
-        w.position.set(s * 0.36, -0.12 - k * 0.04, 0.38);
-        this.head.add(w);
+  private async load() {
+    const gltf = await new GLTFLoader().parseAsync(await fetchCatModel(), MODEL.slice(0, MODEL.lastIndexOf("/") + 1));
+    const scene = gltf.scene;
+    this.root.add(scene);
+    scene.traverse((o) => {
+      if ((o as THREE.Bone).isBone || o.name) this.bones[o.name] ??= o;
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.frustumCulled = false;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        if (mat?.map) mat.map.anisotropy = 8;
       }
+    });
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene);
+    box.getCenter(this.center);
 
-    // Eyes (open, closed "^^", dizzy spiral) and eyelids for blinking
-    for (const s of [-1, 1]) {
-      const eye = new THREE.Group();
-      eye.position.set(s * 0.19, 0.06, 0.4);
-      const white = this.part(new THREE.SphereGeometry(0.11, 24, 16), this.mat("#ffffff"), 0.01);
-      white.scale.set(1, 1.1, 0.5);
-      const pupil = new THREE.Group();
-      const iris = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24), new THREE.MeshBasicMaterial({ color: "#5a3418" }));
-      const dark = new THREE.Mesh(new THREE.CircleGeometry(0.045, 20), new THREE.MeshBasicMaterial({ color: "#1b0f08" }));
-      dark.position.z = 0.001;
-      const shine = new THREE.Mesh(new THREE.CircleGeometry(0.022, 12), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
-      shine.position.set(0.025, 0.03, 0.002);
-      pupil.add(iris, dark, shine);
-      pupil.position.z = 0.056;
-      const open = new THREE.Group();
-      open.add(white, pupil);
-      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.118, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), furPlain);
-      lid.scale.set(1, 1.15, 0.55);
-      lid.rotation.x = -Math.PI / 2;
-      lid.scale.z = 0.01;
-      open.add(lid);
-      this.lids.push(lid);
-      const closed = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-0.07, -0.01, 0.06), new THREE.Vector3(0, 0.04, 0.07), new THREE.Vector3(0.07, -0.01, 0.06)]), 12, 0.012, 6),
-        ink,
-      );
-      const spiralPts: THREE.Vector3[] = [];
-      for (let a = 0; a < Math.PI * 5; a += 0.2) spiralPts.push(new THREE.Vector3(Math.cos(a) * a * 0.006, Math.sin(a) * a * 0.006, 0.06));
-      const spiral = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spiralPts), 80, 0.006, 5), ink);
-      eye.add(open, closed, spiral);
-      this.eyes.push({ open, closed, spiral, pupil });
-      this.head.add(eye);
+    // A mouth that opens with the voice from the "人" under the nose: its top sits where the two
+    // drawn mouth lines split, and it grows downward between them (drawn just behind the lines).
+    const head = this.bone("head");
+    const meshByMat = (name: string) => {
+      let found: THREE.Mesh | null = null;
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!found && m.isMesh && (m.material as THREE.Material)?.name === name) found = m;
+      });
+      return found as THREE.Mesh | null;
+    };
+    const nose = meshByMat("nose");
+    const lines = meshByMat("brown");
+    if (nose && head) {
+      const nb = new THREE.Box3().setFromObject(nose);
+      const nc = nb.getCenter(new THREE.Vector3());
+      const nw = nb.max.x - nb.min.x;
+      // The mouth lines: brown vertices just under the nose.
+      // The "人" lines: brown vertices just under the nose. The short line down from the nose is
+      // left out: the legs start where the lines spread sideways from the middle.
+      const mb = new THREE.Box3();
+      if (lines) {
+        const pos = lines.geometry.attributes.position;
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i < pos.count; i++) {
+          const v = lines.localToWorld(new THREE.Vector3().fromBufferAttribute(pos, i));
+          if (Math.abs(v.x - nc.x) < nw * 1.6 && v.y < nb.min.y + 0.004 && v.y > nb.min.y - 0.06 && v.z > nb.min.z - 0.04) pts.push(v);
+        }
+        const split = Math.max(-Infinity, ...pts.filter((p) => Math.abs(p.x - nc.x) > nw * 0.12).map((p) => p.y));
+        for (const p of pts) if (p.y <= split + 0.002) mb.expandByPoint(p);
+      }
+      // The mouth fills the "人" (from where the lines split to their two ends, so no gap along
+      // them) and drops open below with the voice. It lies on the face: each point is set just
+      // above the fur surface (measured once, in the rest pose) and skinned to the head bone like
+      // the face, so it stays on the face from every angle.
+      const fur = meshByMat("fur") as THREE.SkinnedMesh | null;
+      const headIndex = fur ? fur.skeleton.bones.indexOf(head as THREE.Bone) : -1;
+      if (fur && headIndex >= 0) {
+        const W = mb.isEmpty() ? nw * 1.2 : mb.max.x - mb.min.x;
+        const H = mb.isEmpty() ? nw * 0.5 : mb.max.y - mb.min.y;
+        const apexY = mb.isEmpty() ? nb.min.y : mb.max.y;
+        const x0 = nc.x;
+        // Depth of the face around the mouth, on a small grid (front-on rays at the rest pose).
+        const GX = 9;
+        const GY = 11;
+        const gx0 = x0 - W * 0.7;
+        const gx1 = x0 + W * 0.7;
+        const gy0 = apexY + 0.004;
+        const gy1 = apexY - H - W * 1.1;
+        const grid = new Float32Array(GX * GY);
+        const ray = new THREE.Raycaster();
+        const dirIn = new THREE.Vector3(0, 0, -1);
+        for (let j = 0; j < GY; j++)
+          for (let i = 0; i < GX; i++) {
+            const x = gx0 + ((gx1 - gx0) * i) / (GX - 1);
+            const y = gy0 + ((gy1 - gy0) * j) / (GY - 1);
+            ray.set(new THREE.Vector3(x, y, 2), dirIn);
+            const hit = ray.intersectObject(fur, false)[0];
+            grid[j * GX + i] = hit ? hit.point.z : nb.min.z - 0.01;
+          }
+        const depth = (x: number, y: number) => {
+          const fx = clamp(((x - gx0) / (gx1 - gx0)) * (GX - 1), 0, GX - 1.001);
+          const fy = clamp(((y - gy0) / (gy1 - gy0)) * (GY - 1), 0, GY - 1.001);
+          const i = Math.floor(fx);
+          const j = Math.floor(fy);
+          const tx = fx - i;
+          const ty = fy - j;
+          const g = (a: number, b: number) => grid[b * GX + a];
+          return (g(i, j) * (1 - tx) + g(i + 1, j) * tx) * (1 - ty) + (g(i, j + 1) * (1 - tx) + g(i + 1, j + 1) * tx) * ty;
+        };
+        // Lift above the fur: half way to the painted lines, so the lines stay on top.
+        const lift = mb.isEmpty() ? 0.0008 : clamp((mb.max.z - depth(x0, apexY - H * 0.5)) * 0.5, 0.0004, 0.002);
+        const toLocal = fur.matrixWorld.clone().invert();
+        const N = 26;
+        /**
+         * A filled shape (a centre and an outline around it), skinned to the head and redrawn each
+         * frame. It is split into rings from the centre out, so every point inside it, not just
+         * the edge, follows the curve of the face.
+         */
+        const RINGS = 6;
+        const conformed = (color: string, outline: number, extraLift: number) => {
+          const count = 1 + RINGS * outline;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+          geo.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint16Array(count * 4).map((_, k) => (k % 4 === 0 ? headIndex : 0)), 4));
+          geo.setAttribute("skinWeight", new THREE.BufferAttribute(new Float32Array(count * 4).map((_, k) => (k % 4 === 0 ? 1 : 0)), 4));
+          const at = (ring: number, k: number) => (ring === 0 ? 0 : 1 + (ring - 1) * outline + k);
+          const index: number[] = [];
+          for (let k = 0; k < outline - 1; k++) {
+            index.push(0, at(1, k), at(1, k + 1));
+            for (let r = 1; r < RINGS; r++) index.push(at(r, k), at(r + 1, k), at(r + 1, k + 1), at(r, k), at(r + 1, k + 1), at(r, k + 1));
+          }
+          geo.setIndex(index);
+          const m = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+          m.frustumCulled = false;
+          fur.parent!.add(m);
+          m.position.copy(fur.position);
+          m.quaternion.copy(fur.quaternion);
+          m.scale.copy(fur.scale);
+          m.bind(fur.skeleton, fur.bindMatrix);
+          const pos = geo.attributes.position as THREE.BufferAttribute;
+          const v = new THREE.Vector3();
+          const put = (i: number, x: number, y: number) => {
+            v.set(x, y, depth(x, y) + lift + extraLift).applyMatrix4(toLocal);
+            pos.setXYZ(i, v.x, v.y, v.z);
+          };
+          /** centre, then `outline` points around it */
+          const set = (c: [number, number], pts: [number, number][]) => {
+            put(0, c[0], c[1]);
+            for (let r = 1; r <= RINGS; r++) {
+              const t = r / RINGS;
+              pts.forEach(([x, y], k) => put(at(r, k), c[0] + (x - c[0]) * t, c[1] + (y - c[1]) * t));
+            }
+            pos.needsUpdate = true;
+          };
+          return { mesh: m, set };
+        };
+        const mouthPart = conformed("#5b1d10", N + 3, 0);
+        const tonguePart = conformed("#e8857a", 21, 0.0003);
+        /** The open mouth's outline for an opening d (metres below the line ends), around its centre. */
+        const shapeFor = (d: number): [[number, number], [number, number][]] => {
+          const pts: [number, number][] = [[x0, apexY]];
+          for (let k = 0; k <= N; k++) {
+            const a = (Math.PI * k) / N; // right end → bottom → left end
+            pts.push([x0 + Math.cos(a) * W * 0.5, apexY - H - Math.sin(a) * d]);
+          }
+          pts.push([x0, apexY]);
+          return [[x0, apexY - H - d * 0.3], pts];
+        };
+        const tongueFor = (d: number): [[number, number], [number, number][]] => {
+          const cy = apexY - H - d * 0.62;
+          const pts: [number, number][] = [];
+          for (let k = 0; k <= 20; k++) {
+            const a = (Math.PI * 2 * k) / 20;
+            pts.push([x0 + Math.cos(a) * W * 0.22, cy + Math.sin(a) * d * 0.28]);
+          }
+          return [[x0, cy], pts];
+        };
+        const mouth = new THREE.Group();
+        mouth.userData.update = (jaw: number) => {
+          const d = W * (0.12 + jaw * 0.75);
+          mouthPart.set(...shapeFor(d));
+          tonguePart.set(...tongueFor(d));
+        };
+        mouth.userData.parts = [mouthPart.mesh, tonguePart.mesh];
+        mouth.userData.update(0);
+        this.mouthMesh = mouth;
+      }
     }
 
-    // Glasses
-    const frame = this.mat("#6b3d1f");
-    for (const s of [-1, 1]) {
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.014, 10, 40), frame);
-      rim.position.set(s * 0.19, 0.06, 0.47);
-      this.head.add(rim);
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.125, 32), new THREE.MeshBasicMaterial({ color: C.lens, transparent: true, opacity: 0.12 }));
-      lens.position.set(s * 0.19, 0.06, 0.475);
-      this.head.add(lens);
-      const temple = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.3, 6), frame);
-      temple.rotation.x = Math.PI / 2;
-      temple.position.set(s * 0.33, 0.07, 0.32);
-      this.head.add(temple);
-    }
-    const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 8, 16, Math.PI), frame);
-    bridge.position.set(0, 0.07, 0.48);
-    this.head.add(bridge);
+    this.fixModel(scene);
 
-    // Ears with pink insides
-    for (const s of [-1, 1]) {
-      const ear = new THREE.Group();
-      ear.position.set(s * 0.4, 0.36, 0.02);
-      ear.rotation.z = -s * 0.5;
-      const outer = this.part(new THREE.ConeGeometry(0.16, 0.3, 4, 1), furPlain, 0.015);
-      outer.rotation.y = Math.PI / 4;
-      outer.scale.z = 0.5;
-      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.2, 4, 1), this.mat(C.pink));
-      inner.rotation.y = Math.PI / 4;
-      inner.scale.z = 0.3;
-      inner.position.set(0, -0.02, 0.04);
-      ear.add(outer, inner);
-      this.ears.push(ear);
-      this.head.add(ear);
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const n of ["eye.L", "eye.R"]) {
+      const b = this.bone(n);
+      if (b) this.axes[n] = localAxis(b, up);
+    }
+    for (const n of ["head", "eye.L", "eye.R", "forearm.L", "forearm.R", ...PROPS]) {
+      const b = this.bone(n);
+      if (b) this.touched.push({ bone: b, q: new THREE.Quaternion(), s: new THREE.Vector3(), p: new THREE.Vector3() });
     }
 
-    // Headset: band over the head, "AI" ear cups, microphone
-    const band = this.part(new THREE.TorusGeometry(0.55, 0.035, 10, 40, Math.PI), navy, 0.01);
-    band.position.y = 0.02;
-    band.rotation.z = 0;
-    band.scale.set(1, 0.85, 1);
-    this.head.add(band);
-    const ai = label("AI", "#1f3758", "#7ff0ff");
-    for (const s of [-1, 1]) {
-      const cup = this.part(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 32), [navy, teal, navy] as unknown as THREE.Material, 0.012);
-      cup.rotation.z = Math.PI / 2;
-      cup.position.set(s * 0.55, 0.0, 0.02);
-      this.head.add(cup);
-      const face = new THREE.Mesh(new THREE.CircleGeometry(0.12, 32), new THREE.MeshBasicMaterial({ map: ai }));
-      face.position.set(s * 0.606, 0, 0.02);
-      face.rotation.y = s * Math.PI / 2;
-      this.head.add(face);
+    this.mixer = new THREE.AnimationMixer(scene);
+    for (const clip of gltf.animations) {
+      const a = this.mixer.clipAction(clip);
+      a.setLoop(THREE.LoopRepeat, Infinity);
+      this.actions[clip.name] = a;
     }
-    const boom = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-0.55, -0.05, 0.08), new THREE.Vector3(-0.5, -0.2, 0.3), new THREE.Vector3(-0.3, -0.26, 0.45)]), 16, 0.016, 8),
-      navy,
-    );
-    this.head.add(boom);
-    const mic = this.part(new THREE.SphereGeometry(0.035, 12, 10), navy, 0.008);
-    mic.position.set(-0.29, -0.26, 0.46);
-    this.head.add(mic);
+    this.play(CLIP[this.pose].clip, 0);
+    this.ready = true;
+    this.onReady?.();
+  }
 
-    // Graduation cap with tassel
-    const cap = new THREE.Group();
-    cap.position.set(0.02, 0.47, -0.04);
-    cap.rotation.set(-0.12, 0, 0.1);
-    const crown = this.part(new THREE.CylinderGeometry(0.24, 0.27, 0.14, 32), navy, 0.012);
-    const board = this.part(new THREE.BoxGeometry(0.62, 0.04, 0.62), navy, 0.012);
-    board.position.y = 0.1;
-    board.rotation.y = Math.PI / 4;
-    const button = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 12), teal);
-    button.position.y = 0.13;
-    const cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.13, 0), new THREE.Vector3(0.3, 0.12, 0.15), new THREE.Vector3(0.42, -0.08, 0.2)]), 12, 0.01, 6), teal);
-    cap.add(crown, board, button, cord);
-    this.head.add(cap);
+  /**
+   * Two fixes to the model, made once in its rest pose:
+   * - shorter arms: arm vertices are pulled toward the shoulder (by how much each follows the
+   *   arm), and the elbow bone moves to match, so the arm keeps its shape and bends cleanly;
+   * - the headset's glowing rims were partly tied to the chest, so they stayed behind when the
+   *   head turned: everything cyan above the neck now follows the head.
+   */
+  private fixModel(scene: THREE.Object3D) {
+    const head = this.bone("head");
+    if (head) this.headY = head.getWorldPosition(new THREE.Vector3()).y;
+    const meshes: THREE.SkinnedMesh[] = [];
+    scene.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+    });
+    const v = new THREE.Vector3();
+    for (const side of ["L", "R"]) {
+      const upper = this.bone(`upperarm.${side}`);
+      const fore = this.bone(`forearm.${side}`);
+      if (!upper || !fore) continue;
+      const shoulder = upper.getWorldPosition(new THREE.Vector3());
+      for (const m of meshes) {
+        const bones = m.skeleton.bones;
+        const ui = bones.indexOf(upper as THREE.Bone);
+        const fi = bones.indexOf(fore as THREE.Bone);
+        if (ui < 0 && fi < 0) continue;
+        const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+        const si = m.geometry.attributes.skinIndex;
+        const sw = m.geometry.attributes.skinWeight;
+        for (let i = 0; i < pos.count; i++) {
+          let w = 0;
+          for (let c = 0; c < 4; c++) {
+            const b = si.getComponent(i, c);
+            if (b === ui || b === fi) w += sw.getComponent(i, c);
+          }
+          if (w <= 0.001) continue;
+          v.fromBufferAttribute(pos, i);
+          m.localToWorld(v);
+          v.sub(shoulder).multiplyScalar(1 - (1 - ARM_SCALE) * w).add(shoulder);
+          m.worldToLocal(v);
+          pos.setXYZ(i, v.x, v.y, v.z);
+        }
+        pos.needsUpdate = true;
+        m.geometry.computeVertexNormals();
+      }
+      fore.position.multiplyScalar(ARM_SCALE);
+    }
+    if (head) {
+      for (const m of meshes) {
+        const mat = m.material as THREE.Material;
+        const hi = m.skeleton.bones.indexOf(head as THREE.Bone);
+        if (mat?.name !== "cyan" || hi < 0 || m.name.startsWith("Props")) continue;
+        const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+        const si = m.geometry.attributes.skinIndex as THREE.BufferAttribute;
+        const sw = m.geometry.attributes.skinWeight as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          m.localToWorld(v);
+          if (v.y < this.headY + 0.025) continue; // the badge on the chest stays put
+          si.setXYZW(i, hi, 0, 0, 0);
+          sw.setXYZW(i, 1, 0, 0, 0);
+        }
+        si.needsUpdate = sw.needsUpdate = true;
+      }
+    }
+    this.removeHeadset(meshes);
+    scene.updateMatrixWorld(true);
+    for (const sk of new Set(meshes.map((m) => m.skeleton))) sk.calculateInverses();
+    // The animation sets the elbow back every frame; frame() shortens it again.
+  }
+
+  /**
+   * Removes the headset (ear cups, band, microphone and their glowing rims). They share colours
+   * with the graduation cap and the chest badge, so each separate piece of the navy and cyan
+   * meshes is looked at: pieces on top of the head (the cap) and on the chest (the badge) stay,
+   * the rest is folded into a point inside the head, where it can't be seen.
+   */
+  private removeHeadset(meshes: THREE.SkinnedMesh[]) {
+    const hidden = new THREE.Vector3(0, this.headY + 0.25, -0.02);
+    const v = new THREE.Vector3();
+    for (const m of meshes) {
+      const name = (m.material as THREE.Material)?.name;
+      if ((name !== "navy" && name !== "cyan") || m.name.startsWith("Props")) continue;
+      const g = m.geometry;
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      const world = Array.from({ length: pos.count }, (_, i) => m.localToWorld(new THREE.Vector3().fromBufferAttribute(pos, i)));
+      // Connected pieces (union-find over the triangles).
+      const parent = Array.from({ length: pos.count }, (_, i) => i);
+      const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+      const idx = g.index;
+      const n = idx ? idx.count : pos.count;
+      for (let t = 0; t < n; t += 3) {
+        const a = idx ? idx.getX(t) : t;
+        for (const b of [idx ? idx.getX(t + 1) : t + 1, idx ? idx.getX(t + 2) : t + 2]) parent[find(a)] = find(b);
+      }
+      // Merge pieces that touch (split vertices along seams).
+      const key = (p: THREE.Vector3) => `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`;
+      const seen = new Map<string, number>();
+      world.forEach((p, i) => {
+        const k = key(p);
+        const j = seen.get(k);
+        if (j === undefined) seen.set(k, i);
+        else parent[find(i)] = find(j);
+      });
+      const boxes = new Map<number, THREE.Box3>();
+      world.forEach((p, i) => {
+        const r = find(i);
+        if (!boxes.has(r)) boxes.set(r, new THREE.Box3());
+        boxes.get(r)!.expandByPoint(p);
+      });
+      const remove = new Set<number>();
+      for (const [r, box] of boxes) {
+        const c = box.getCenter(v);
+        const onChest = box.max.y < this.headY + 0.02; // the badge
+        const cap = box.min.y > this.headY + 0.3 && box.max.y > this.headY + 0.45 && Math.abs(c.x) < 0.15; // the cap
+        if (!onChest && !cap) remove.add(r);
+      }
+      if (!remove.size) continue;
+      for (let i = 0; i < pos.count; i++) {
+        if (!remove.has(find(i))) continue;
+        v.copy(hidden);
+        m.worldToLocal(v);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      pos.needsUpdate = true;
+      g.computeBoundingSphere();
+    }
+  }
+
+  private bone(name: string) {
+    return this.bones[name] ?? this.bones[THREE.PropertyBinding.sanitizeNodeName(name)] ?? null;
+  }
+
+  private play(name: string, fade = 0.45) {
+    const next = this.actions[name];
+    if (!next || next === this.current) return;
+    next.reset().setEffectiveWeight(1).play();
+    if (this.current) this.current.crossFadeTo(next, fade, false);
+    this.current = next;
+  }
+
+  /**
+   * Turns a bone by pitch (x), yaw (y) and roll (z) about the scene's own axes, on top of its
+   * animated pose. (The bones' local axes come from Blender and point every which way.)
+   */
+  private turn(bone: THREE.Object3D, pitch: number, yaw: number, roll: number) {
+    this.e.set(pitch, yaw, roll, "YXZ");
+    this.q.setFromEuler(this.e);
+    bone.parent!.getWorldQuaternion(this.qp);
+    // local' = parent⁻¹ · delta · parent · local
+    const conj = this.qp.clone().invert().multiply(this.q).multiply(this.qp);
+    bone.quaternion.premultiply(conj);
   }
 
   // ---------------------------------------------------------------- interaction
   private onPointer = (e: PointerEvent) => {
     const r = this.canvas.getBoundingClientRect();
     if (!r.width) return;
+    this.lastPointer = this.time;
+    if (this.drag) {
+      this.turnYaw = clamp(this.drag.yaw + (e.clientX - this.drag.x) / 160, -1.4, 1.4);
+      return;
+    }
     const x = ((e.clientX - r.left) / r.width) * 2 - 1;
     const y = ((e.clientY - r.top) / r.height) * 2 - 1;
     this.lookTarget.set(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
@@ -372,14 +490,30 @@ export class Cat3D {
     const r = this.canvas.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.cam);
-    if (ray.intersectObject(this.root, true).length) this.poke();
+    const hit = ray.intersectObject(this.root, true)[0];
+    if (!hit) return;
+    // Drag sideways to turn the cat; a tap (little movement) is a poke.
+    const start = { x: e.clientX, y: e.clientY, t: this.time };
+    this.drag = { x: e.clientX, yaw: this.turnYaw };
+    this.canvas.style.cursor = "grabbing";
+    const up = (u: PointerEvent) => {
+      window.removeEventListener("pointerup", up);
+      this.drag = null;
+      this.canvas.style.cursor = "";
+      if (Math.hypot(u.clientX - start.x, u.clientY - start.y) < 8) {
+        const local = this.root.worldToLocal(hit.point.clone());
+        const kind: PokeKind = local.y > this.headY + 0.04 ? "head" : local.x > this.center.x + 0.25 && local.y < this.headY - 0.1 ? "tail" : "body";
+        this.poke(kind);
+      }
+    };
+    window.addEventListener("pointerup", up);
   }
 
-  /** A little reaction: a hop, a wave or a spin. */
-  poke() {
-    this.pokeT = this.last;
-    this.pokeKind = (this.pokeKind + 1) % 3;
-    this.onPoke?.();
+  /** A reaction to a tap: head → happy nod, body → wave and hop, tail → looks back at it. */
+  poke(kind: PokeKind = "body") {
+    this.reaction = { kind, until: this.time + (kind === "tail" ? 1.4 : 1.8) };
+    if (kind === "body") this.pokeUntil = this.time + 1.6;
+    this.onPoke?.(kind);
   }
 
   mount(el: HTMLElement) {
@@ -392,7 +526,7 @@ export class Cat3D {
       const t = now / 1000;
       const dt = Math.min(0.05, t - (this.last || t));
       this.last = t;
-      this.frame(t, dt);
+      this.frame(dt);
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -417,108 +551,115 @@ export class Cat3D {
   }
 
   // ---------------------------------------------------------------- animation
-  private frame(t: number, dt: number) {
-    const pose = this.pose;
-    const k = Math.min(1, dt * 6);
-    const since = t - this.pokeT;
-    const poking = since < 1.2;
+  private frame(dt: number) {
+    this.time += dt;
+    const t = this.time;
+    const poking = t < this.pokeUntil;
+    const react = this.reaction && t < this.reaction.until ? this.reaction.kind : null;
+    const pose: CatPose = poking ? "greet" : react === "head" ? "happy" : this.pose;
+    const spec = CLIP[pose];
 
-    // Whole body: breathing, a hop when happy or poked, a wobble when dizzy
-    const happy = pose === "happy" || pose === "laugh";
-    let hop = happy ? Math.max(0, Math.sin(t * 6)) * 0.06 : 0;
-    let spin = 0;
-    if (poking) {
-      const p = since / 1.2;
-      if (this.pokeKind === 0) hop = Math.sin(p * Math.PI) * 0.25;
-      if (this.pokeKind === 2) spin = p * Math.PI * 2;
+    if (this.mixer) {
+      this.play(spec.clip);
+      // Livelier while happy or talking, calmer while working.
+      const speed = pose === "happy" || pose === "laugh" ? 1.25 : spec.clip === "Typing" ? 0.9 : 1;
+      if (this.current) this.current.timeScale = damp(this.current.timeScale, speed, 4, dt);
+      this.mixer.update(dt);
     }
-    this.root.position.y = hop;
-    this.root.rotation.y = spin + (pose === "dizzy" ? Math.sin(t * 5) * 0.08 : 0);
-    this.body.scale.set(1, 1 + Math.sin(t * 2.2) * 0.012, 1);
-    this.root.rotation.z = pose === "dizzy" ? Math.sin(t * 3) * 0.06 : 0;
-
-    // Head: look at the pointer, tilt for listening/thinking, nod while talking
-    this.look.lerp(this.lookTarget, Math.min(1, dt * 4));
-    const lookX = pose === "think" ? 0.35 : this.look.x;
-    const lookY = pose === "think" ? -0.6 : this.look.y;
-    const talkNod = this.talking ? Math.sin(t * 7) * 0.05 + Math.sin(t * 3.1) * 0.04 : 0;
-    this.head.rotation.y += (lookX * 0.45 - this.head.rotation.y) * k;
-    this.head.rotation.x += (lookY * 0.25 + talkNod - this.head.rotation.x) * k;
-    const tilt = pose === "listen" ? 0.22 : pose === "think" ? -0.15 : pose === "dizzy" ? Math.sin(t * 5) * 0.2 : Math.sin(t * 0.7) * 0.03;
-    this.head.rotation.z += (tilt - this.head.rotation.z) * k;
-    for (const e of this.eyes) {
-      e.pupil.position.x = lookX * 0.02;
-      e.pupil.position.y = -lookY * 0.02;
+    for (const t of this.touched) {
+      t.q.copy(t.bone.quaternion);
+      t.s.copy(t.bone.scale);
+      t.p.copy(t.bone.position);
     }
 
-    // Ears: perk up when listening, twitch now and then
-    this.ears.forEach((ear, i) => {
-      const s = i === 0 ? -1 : 1;
-      const twitch = Math.sin(t * 9 + i) > 0.985 ? 0.25 : 0;
-      const target = -s * (pose === "listen" ? 0.3 : 0.5) + twitch * s;
-      ear.rotation.z += (target - ear.rotation.z) * Math.min(1, dt * 12);
-    });
+    // Props grow in while working and shrink away otherwise.
+    this.propsShown = damp(this.propsShown, spec.props ? 1 : 0, 7, dt);
+    const ps = Math.max(1e-4, this.propsShown);
+    for (const n of PROPS) this.bone(n)?.scale.multiplyScalar(ps);
 
-    // Eyes: blink; "^^" when happy; spirals when dizzy
+    // Head: follow the pointer (less while typing), nod while talking, tilt by mood.
+    // Left alone for a while, the cat looks around by itself.
+    const wander = t - this.lastPointer > 6;
+    const tx = react === "tail" ? 1 : wander ? Math.sin(t * 0.45) * 0.7 + Math.sin(t * 1.3) * 0.15 : this.lookTarget.x;
+    const ty = react === "tail" ? 0.4 : wander ? Math.sin(t * 0.31) * 0.3 : this.lookTarget.y;
+    this.look.x = damp(this.look.x, tx, 3, dt);
+    this.look.y = damp(this.look.y, ty, 3, dt);
+    const working = spec.clip === "Typing";
+    const k = working ? 0.35 : 1;
+    let yaw = clamp(this.look.x, -1, 1) * 0.35 * k;
+    let pitch = clamp(this.look.y, -0.8, 0.6) * 0.18 * k;
+    let roll = Math.sin(t * 0.7) * 0.03;
+    if (this.talking) {
+      pitch += Math.sin(t * 6.5) * 0.05 + Math.sin(t * 2.9) * 0.04;
+      roll += Math.sin(t * 1.7) * 0.05;
+    }
+    if (pose === "think") {
+      yaw = 0.3;
+      pitch = -0.35;
+      roll = -0.12;
+    }
+    if (pose === "listen") roll += 0.16;
+    if (react === "head") pitch += Math.sin(t * 9) * 0.12;
+    if (pose === "dizzy") {
+      roll = Math.sin(t * 5) * 0.25;
+      yaw += Math.sin(t * 3.3) * 0.2;
+    }
+    this.extra.yaw = damp(this.extra.yaw, yaw, 6, dt);
+    this.extra.pitch = damp(this.extra.pitch, pitch, 6, dt);
+    this.extra.roll = damp(this.extra.roll, roll, 6, dt);
+    const head = this.bone("head");
+    if (head) this.turn(head, this.extra.pitch, this.extra.yaw, this.extra.roll);
+
+    // Eyes: look along with the head, blink now and then (squash the eyeballs).
     this.blink -= dt;
-    let lid = 0;
-    if (this.blink < 0.15) lid = Math.sin((Math.PI * Math.max(0, this.blink)) / 0.15);
-    if (this.blink <= 0) this.blink = 2 + Math.random() * 3;
-    const closedEyes = happy || (poking && this.pokeKind === 1);
-    for (const e of this.eyes) {
-      e.open.visible = !closedEyes && pose !== "dizzy";
-      e.closed.visible = closedEyes && pose !== "dizzy";
-      e.spiral.visible = pose === "dizzy";
-      e.spiral.rotation.z = t * 6;
+    let lid = 1;
+    if (this.blink < 0.14) lid = Math.abs(Math.cos((Math.PI * Math.max(0, this.blink)) / 0.14)) * 0.9 + 0.1;
+    if (this.blink <= 0) this.blink = 2.2 + Math.random() * 3.2;
+    const happyEyes = pose === "happy" || pose === "laugh";
+    for (const n of ["eye.L", "eye.R"]) {
+      const eye = this.bone(n);
+      if (!eye) continue;
+      eye.scale[this.axes[n] ?? "y"] *= lid;
     }
-    for (const l of this.lids) l.scale.z = 0.01 + lid * 0.6;
 
-    // Mouth follows the voice
-    const target = this.talking ? this.mouth() : happy ? 0.35 : 0;
-    this.jaw += (target - this.jaw) * Math.min(1, dt * 18);
-    this.mouthOpen.scale.y = 0.1 + this.jaw * 0.9;
-    this.mouthOpen.visible = this.jaw > 0.05;
-    this.mouthSmile.visible = this.jaw < 0.2;
+    // Shorter arms: the elbow sits closer to the shoulder (the arm mesh was shrunk to match).
+    for (const side of ["L", "R"]) this.bone(`forearm.${side}`)?.position.multiplyScalar(ARM_SCALE);
 
-    // Arms by pose
-    const L = new THREE.Euler(0, 0, -0.15);
-    const R = new THREE.Euler(0, 0, 0.15);
-    if (pose === "greet" || (poking && this.pokeKind === 1)) R.set(0, 0, 2.6 + Math.sin(t * 9) * 0.35);
-    else if (pose === "think") R.set(-1.9, 0, 0.9);
-    else if (happy) {
-      L.set(0, 0, -2.4 + Math.sin(t * 6) * 0.2);
-      R.set(0, 0, 2.4 - Math.sin(t * 6) * 0.2);
-    } else if (pose === "talk" || this.talking) {
-      L.set(-0.4 + Math.sin(t * 2.1) * 0.25, 0, -0.35);
-      R.set(-0.7 + Math.sin(t * 2.7 + 1) * 0.3, 0, 0.45 + Math.sin(t * 1.7) * 0.15);
-    } else if (pose === "listen") {
-      L.set(-0.5, 0, -0.2);
-      R.set(-0.5, 0, 0.2);
-    } else if (pose === "dizzy") {
-      L.set(0, 0, -0.9 + Math.sin(t * 4) * 0.3);
-      R.set(0, 0, 0.9 - Math.sin(t * 4) * 0.3);
+    // Mouth follows the voice.
+    // While talking the mouth stays a little open and follows the voice: it opens fast and closes
+    // more slowly, so it doesn't flicker on and off between syllables.
+    const open = this.talking ? 0.3 + 0.7 * clamp(this.mouth(), 0, 1) : happyEyes ? 0.45 : 0;
+    this.jaw = damp(this.jaw, open, open > this.jaw ? 22 : 7, dt);
+    this.probe?.setAttribute("data-mouth", this.jaw.toFixed(2));
+    if (this.mouthMesh) {
+      const { update, parts } = this.mouthMesh.userData as { update(jaw: number): void; parts: THREE.Object3D[] };
+      const show = this.jaw > 0.04;
+      for (const p of parts) p.visible = show;
+      if (show) update(this.jaw);
     }
-    const lerpE = (cur: THREE.Euler, to: THREE.Euler) => cur.set(cur.x + (to.x - cur.x) * k, cur.y + (to.y - cur.y) * k, cur.z + (to.z - cur.z) * k);
-    lerpE(this.armState.l, L);
-    lerpE(this.armState.r, R);
-    this.armL.rotation.copy(this.armState.l);
-    this.armR.rotation.copy(this.armState.r);
 
-    // Tail: an S-curve swaying behind
-    const wag = happy ? 3.5 : 1.4;
-    this.tail.forEach((seg, i) => {
-      const u = i / (this.tail.length - 1);
-      const sway = Math.sin(t * wag - u * 2.2) * 0.18 * u;
-      seg.position.set(0.32 + u * 0.25 + sway, 0.18 + Math.sin(u * Math.PI * 0.9) * 0.55 + u * 0.15, -0.38 - u * 0.12);
-    });
-    this.cape.rotation.y = Math.sin(t * 1.3) * 0.04;
+    // Body: a hop when tapped or happy, a sway when dizzy.
+    const hopTarget = poking ? Math.max(0, Math.sin((this.pokeUntil - t) * Math.PI * 2.5)) * 0.08 : pose === "laugh" ? Math.max(0, Math.sin(t * 7)) * 0.04 : 0;
+    this.hop = damp(this.hop, hopTarget, 14, dt);
+    this.root.position.y = this.hop;
+    this.root.rotation.z = damp(this.root.rotation.z, pose === "dizzy" ? Math.sin(t * 2.6) * 0.06 : 0, 5, dt);
+    // Turned by dragging; springs back to face the student when let go.
+    if (!this.drag) this.turnYaw = damp(this.turnYaw, 0, 2.5, dt);
+    this.root.rotation.y = damp(this.root.rotation.y, this.turnYaw, 12, dt);
 
-    // Camera: the whole cat
+    // Camera: the whole cat, a touch from above.
     const cam = this.cam;
-    const height = 2.25;
-    const dist = Math.max(height / 2 / Math.tan((cam.fov * Math.PI) / 360), 1.1 / cam.aspect / Math.tan((cam.fov * Math.PI) / 360));
-    cam.position.set(0, 1.05, dist + 0.3);
-    cam.lookAt(0, 0.95, 0);
+    const height = 1.3;
+    const width = 1.5;
+    const tan = Math.tan((cam.fov * Math.PI) / 360);
+    const dist = Math.max(height / 2 / tan, width / 2 / (tan * cam.aspect));
+    cam.position.set(this.center.x, this.center.y + 0.12, this.center.z + dist);
+    cam.lookAt(this.center.x, this.center.y - 0.02, this.center.z);
     this.r.render(this.s, cam);
+    for (const t of this.touched) {
+      t.bone.quaternion.copy(t.q);
+      t.bone.scale.copy(t.s);
+      t.bone.position.copy(t.p);
+    }
   }
 }

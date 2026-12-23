@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Layers, ListChecks, Loader2, MessagesSquare, Mic, Send, Square, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Cat3DView } from "./Cat3DView";
+import type { PokeKind } from "@/lib/cat3d/Cat3D";
 import { CatMouth } from "./CatMouth";
 import type { Activity, Pose } from "./types";
 import type { CatVoice } from "./useCatVoice";
@@ -130,7 +131,7 @@ export function SpeechBubble({ label, line, onRepeat }: { label?: string; line: 
   );
 }
 
-export function CatStage({ pose, speaking }: { pose: Pose; speaking: boolean }) {
+export function CatStage({ pose, speaking, onPoke }: { pose: Pose; speaking: boolean; onPoke?(kind: PokeKind): void }) {
   const [mode, setMode] = useState<"3d" | "2d">("3d");
   useEffect(() => {
     try {
@@ -149,7 +150,7 @@ export function CatStage({ pose, speaking }: { pose: Pose; speaking: boolean }) 
         <style>{`@keyframes cat-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}@keyframes cat-talk{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.012)}}`}</style>
         {mode === "3d" ? (
           <div className="h-full w-full max-w-[700px] drop-shadow-[0_18px_24px_rgba(60,20,20,0.3)]">
-            <Cat3DView pose={pose} speaking={speaking} onFail={() => setMode("2d")} />
+            <Cat3DView pose={pose} speaking={speaking} onFail={() => setMode("2d")} onPoke={onPoke} />
           </div>
         ) : (
           <div className="relative aspect-[410/370] h-full max-h-[520px] max-w-[94vw]" style={{ animation: speaking ? "cat-talk .45s ease-in-out infinite" : "cat-bob 3.2s ease-in-out infinite" }}>
