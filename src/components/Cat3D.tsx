@@ -119,12 +119,32 @@ function buildRig(gltf: GLTF): Rig {
   };
 }
 
-export default function Cat3D({ pose, onFail }: { pose: Pose; onFail: () => void }) {
+/** How open the mouth is this frame (0..1), with optional mouth shape (round "o/u", wide "e/i"). */
+export type MouthSource = () => { open: number; round?: number; wide?: number };
+
+/** The study cat in the Standard chat: the 3D scene with the lesson's lip sync. */
+export default function MascotCat3D({ pose, onFail }: { pose: Pose; onFail: () => void }) {
+  const lip = useLipSync();
+  const mouth = useRef<MouthSource>(() => {
+    const v = lip.sample();
+    return { open: v.open, round: Math.min(1, v.ou + v.oh * 0.6), wide: Math.min(1, v.ee + v.ih * 0.8) };
+  });
+  return <Cat3DScene pose={pose} onFail={onFail} mouth={mouth.current} />;
+}
+
+/**
+ * The 3D cat. `mouth` is read every frame while it talks (pose "talk", or `speaking`); pages
+ * without the lesson's lip sync (e.g. practice) pass their own, such as the voice's loudness.
+ */
+export function Cat3DScene({ pose, onFail, mouth, speaking = false }: { pose: Pose; onFail: () => void; mouth: MouthSource; speaking?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const mouthProbe = useRef<HTMLSpanElement>(null);
   const poseRef = useRef(pose);
   poseRef.current = pose;
-  const lip = useLipSync();
+  const speakingRef = useRef(speaking);
+  speakingRef.current = speaking;
+  const mouthRef = useRef(mouth);
+  mouthRef.current = mouth;
   const failRef = useRef(onFail);
   failRef.current = onFail;
 
@@ -218,10 +238,11 @@ export default function Cat3D({ pose, onFail }: { pose: Pose; onFail: () => void
 
       // Touches on top of the animation, eased so pose changes look smooth.
       const k = 1 - Math.exp(-dt * 8);
-      const v = p === "talk" ? lip.sample() : null;
-      const open = v?.open ?? 0;
+      const talking = p === "talk" || speakingRef.current;
+      const v = talking ? mouthRef.current() : null;
+      const open = Math.max(0, Math.min(1, v?.open ?? 0));
       const target = {
-        nod: p === "talk" ? open * 0.07 + Math.sin(t * 6.5) * 0.02 : p === "sleep" ? 0.32 : p === "think" ? 0.06 : 0,
+        nod: talking ? open * 0.07 + Math.sin(t * 6.5) * 0.02 : p === "sleep" ? 0.32 : p === "think" ? 0.06 : 0,
         tiltZ: p === "listen" ? 0.2 : p === "dizzy" ? Math.sin(t * 8) * 0.28 : p === "idle-read" ? 0.08 : 0,
         tiltX: p === "listen" ? -0.06 : 0,
         eyes: p === "sleep" ? 0.1 : 1,
@@ -247,8 +268,8 @@ export default function Cat3D({ pose, onFail }: { pose: Pose; onFail: () => void
       for (const e of rig.eyes) e.scale.y *= eyes;
 
       if (rig.mouth && rig.inner && rig.tongue) {
-        const round = v ? Math.min(1, v.ou + v.oh * 0.6) : 0;
-        const wide = v ? Math.min(1, v.ee + v.ih * 0.8) : 0;
+        const round = v?.round ?? 0;
+        const wide = v?.wide ?? 0;
         rig.mouth.visible = open > 0.08;
         // In units of the nose's width: about as wide as the nose, opening downward.
         const rx = 0.36 + wide * 0.12 - round * 0.1;
@@ -282,11 +303,11 @@ export default function Cat3D({ pose, onFail }: { pose: Pose; onFail: () => void
       renderer.domElement.remove();
       delete el.dataset.cat;
     };
-  }, [lip]);
+  }, []);
 
   return (
     <div ref={host} className="absolute inset-0" data-testid="cat-3d">
-      {pose === "talk" && <span ref={mouthProbe} data-testid="cat-mouth" hidden />}
+      {(pose === "talk" || speaking) && <span ref={mouthProbe} data-testid="cat-mouth" hidden />}
     </div>
   );
 }
