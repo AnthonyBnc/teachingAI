@@ -50,7 +50,7 @@ test("GET reports a service that is configured but down", async () => {
   });
   const status = await (await GET()).json();
   expect(status).toMatchObject({ configured: true, online: false, voices: [] });
-  expect(status.error).toContain("not running");
+  expect(status.error).toContain("nothing is listening at tts.local:8001");
 });
 
 test("POST validates the request before calling the service", async () => {

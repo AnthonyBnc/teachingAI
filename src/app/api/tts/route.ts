@@ -46,7 +46,8 @@ export async function GET(): Promise<Response> {
       : [];
     return Response.json({ configured: true, online: true, model: typeof data.model === "string" ? data.model.slice(0, 120) : undefined, voices } satisfies TtsStatus);
   } catch (err) {
-    return Response.json({ configured: true, online: false, voices: [], error: describe(err) } satisfies TtsStatus);
+    console.warn(`[api/tts] health check of ${where(base)} failed:`, err);
+    return Response.json({ configured: true, online: false, voices: [], error: describe(err, base) } satisfies TtsStatus);
   }
 }
 
@@ -76,7 +77,8 @@ export async function POST(req: Request): Promise<Response> {
       signal: AbortSignal.timeout(timeoutMs()),
     });
   } catch (err) {
-    return errorJson(504, describe(err));
+    console.warn(`[api/tts] synthesis request to ${where(base)} failed:`, err);
+    return errorJson(504, describe(err, base));
   }
   if (!res.ok) {
     let msg = `The TTS service answered ${res.status}`;
@@ -95,9 +97,29 @@ export async function POST(req: Request): Promise<Response> {
   return new Response(audio, { status: 200, headers: { "content-type": type, "cache-control": "private, max-age=3600" } });
 }
 
-function describe(err: unknown): string {
-  const e = err as { name?: string; message?: string; cause?: { code?: string } };
-  if (e?.name === "TimeoutError" || e?.name === "AbortError") return "the service took too long to answer";
-  if (e?.cause?.code === "ECONNREFUSED") return "the service is not running (connection refused)";
-  return (e?.message || String(err)).slice(0, 200);
+/** host:port of the service, for messages (never the token or any credentials in the URL). */
+function where(base: string): string {
+  try {
+    return new URL(base).host;
+  } catch {
+    return "VIENEU_TTS_URL";
+  }
+}
+
+/**
+ * Node's fetch says only "fetch failed"; the reason is in err.cause (with both IPv4 and IPv6 tried,
+ * in cause.errors). Turn it into something the user can act on.
+ */
+function describe(err: unknown, base: string): string {
+  const e = err as { name?: string; message?: string; cause?: { code?: string; message?: string; errors?: { code?: string }[] } };
+  if (e?.name === "TimeoutError" || e?.name === "AbortError") return `the service at ${where(base)} took too long to answer`;
+  const cause = e?.cause;
+  const codes = [cause?.code, ...(cause?.errors ?? []).map((x) => x?.code)].filter((c): c is string => !!c);
+  const at = where(base);
+  if (codes.includes("ECONNREFUSED")) return `nothing is listening at ${at} (connection refused). Is the service running on that address and port?`;
+  if (codes.includes("ENOTFOUND") || codes.includes("EAI_AGAIN")) return `the host in VIENEU_TTS_URL (${at}) could not be found`;
+  if (codes.includes("ETIMEDOUT") || codes.includes("UND_ERR_CONNECT_TIMEOUT")) return `connecting to ${at} timed out (a firewall, or the wrong address?)`;
+  if (codes.includes("ECONNRESET") || codes.includes("UND_ERR_SOCKET")) return `the service at ${at} closed the connection`;
+  const detail = codes.length ? codes.join(", ") : cause?.message;
+  return `${e?.message || String(err)}${detail ? ` (${detail})` : ""} at ${at}`.slice(0, 240);
 }
