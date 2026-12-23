@@ -4,6 +4,8 @@ import type { DeckMaterial, Explanation, FeedItem, LessonStatus, Plan, PrepStep,
 import type { JobState } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
+/** Prefix of the NghiTTS voices run in the browser ("__cloud__:piper.<model>"). */
+export const CLOUD_VOICE = "__cloud__";
 
 export interface VoiceOption {
   uri: string;
@@ -56,7 +58,7 @@ export interface LessonState {
   feed: FeedItem[];
   settings: Settings;
   voices: VoiceOption[];
-  engine: "browser" | "simulated" | "server";
+  engine: "browser" | "simulated" | "server" | "cloud";
   tts: TtsView;
   resumeCountdown: number | null;
   waitCountdown: number | null;

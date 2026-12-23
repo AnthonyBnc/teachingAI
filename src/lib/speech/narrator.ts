@@ -29,7 +29,7 @@ export interface SpeakCallbacks {
 }
 
 export interface SpeechBackend {
-  readonly kind: "browser" | "simulated" | "server";
+  readonly kind: "browser" | "simulated" | "server" | "cloud";
   /**
    * A buffered backend has to fetch audio before it can speak. Until it calls onStart the
    * narrator treats the sentence as loading: the position does not advance and lips stay still.

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Check, Crown, GraduationCap, Languages, MessageCircle, Info, Mic2, MonitorPlay, Play, Signal, SlidersHorizontal, Sparkles, StickyNote } from "lucide-react";
 import type { Difficulty, Language, Plan } from "@/lib/types";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
-import { SIMULATED_VOICE } from "@/lib/orchestrator/state";
+import { VoicePicker } from "./VoicePicker";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { SlideCanvas } from "./SlideCanvas";
@@ -18,7 +18,7 @@ import { Button } from "./ui/button";
 import { Slider } from "./ui/slider";
 import { Tip } from "./ui/tooltip";
 import { hasSecondScreen } from "@/lib/projector";
-import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
 export type Monitor = "auto" | "window" | "this";
 
@@ -305,58 +305,12 @@ function VoiceSettings() {
   const t = useT();
   const orch = useOrchestrator();
   const { settings } = s;
-  const prefix = LANGUAGE_LABELS[settings.language].bcp47;
-  const serverVoices = s.voices.filter((v) => v.server);
-  const browserVoices = s.voices.filter((v) => !v.server);
-  const voicesForLang = browserVoices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
-  const otherVoices = browserVoices.filter((v) => !voicesForLang.includes(v));
   const onServer = s.engine === "server";
   return (
     <div className="space-y-2.5 p-3">
       <SectionLabel icon={<Mic2 className="h-3 w-3" />}>{t.setup.voice}</SectionLabel>
       <Field label={t.voice}>
-        <Select value={settings.voiceURI ?? SIMULATED_VOICE} onValueChange={(v) => orch.setVoice(v)}>
-          <SelectTrigger className="w-full" aria-label={t.voice}>
-            <Mic2 className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <SelectValue placeholder={t.voice} />
-          </SelectTrigger>
-          <SelectContent className="w-[300px]">
-            {serverVoices.length > 0 && (
-              <SelectGroup>
-                <SelectGroupLabel>{t.serverVoices}</SelectGroupLabel>
-                {serverVoices.map((v) => (
-                  <SelectItem key={v.uri} value={v.uri}>
-                    {v.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            {voicesForLang.length > 0 && (
-              <SelectGroup>
-                <SelectGroupLabel>{t.voicesFor(LANGUAGE_LABELS[settings.language].label)}</SelectGroupLabel>
-                {voicesForLang.map((v) => (
-                  <SelectItem key={v.uri} value={v.uri}>
-                    {v.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            {otherVoices.length > 0 && (
-              <SelectGroup>
-                <SelectGroupLabel>{t.otherVoices}</SelectGroupLabel>
-                {otherVoices.slice(0, 40).map((v) => (
-                  <SelectItem key={v.uri} value={v.uri}>
-                    {v.name} ({v.lang})
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            )}
-            <SelectGroup>
-              <SelectGroupLabel>{t.fallback}</SelectGroupLabel>
-              <SelectItem value={SIMULATED_VOICE}>{t.silentVoice}</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <VoicePicker variant="field" />
         {s.tts.configured && !s.tts.online && s.tts.error && (
           <p data-testid="tts-status" className="text-[10.5px] leading-relaxed text-amber-200/80">
             {t.ttsOffline(s.tts.error)}

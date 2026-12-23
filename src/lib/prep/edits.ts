@@ -1,0 +1,61 @@
+// What the teacher wrote in "Soạn bài" for each slide of a deck: the lines the 3D teacher says
+// (used instead of an AI-written explanation) and a check question for the class. Kept in the
+// browser, keyed by the deck's file name, so the same .pptx opened in class picks them up.
+import type { Explanation, Segment } from "@/lib/types";
+
+export interface SlideEdit {
+  /** One sentence per line. */
+  teach: string;
+  question: string;
+}
+
+const key = (deck: string) => `lesson-edits:${deck}`;
+
+export function loadEdits(deck: string): Record<number, SlideEdit> {
+  if (typeof localStorage === "undefined" || !deck) return {};
+  try {
+    return JSON.parse(localStorage.getItem(key(deck)) ?? "{}") as Record<number, SlideEdit>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveEdit(deck: string, slide: number, edit: SlideEdit) {
+  const all = loadEdits(deck);
+  if (!edit.teach.trim() && !edit.question.trim()) delete all[slide];
+  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim() };
+  try {
+    localStorage.setItem(key(deck), JSON.stringify(all));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+export const splitLines = (text: string) =>
+  text
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** The teacher's script for a slide as a ready explanation, or null if they wrote none. */
+export function editedExplanation(deck: string, slide: number, settings: Explanation["settings"]): Explanation | null {
+  const edit = loadEdits(deck)[slide];
+  const lines = edit ? splitLines(edit.teach) : [];
+  if (!lines.length) return null;
+  const segments: Segment[] = lines.map((text, i) => ({
+    id: `edit-${slide}-${i}`,
+    kind: i === 0 ? "intro" : i === lines.length - 1 && lines.length > 2 ? "recap" : "concept",
+    text,
+    sources: [{ kind: "slide", slide, part: "notes" }],
+  }));
+  return {
+    slide,
+    segments,
+    streamedChars: lines.join(" ").length,
+    complete: true,
+    generatedAt: Date.now(),
+    by: { label: "Thầy cô soạn", simulated: false },
+    settings,
+    ...(edit.question ? { checkQuestion: { text: edit.question } } : {}),
+  };
+}

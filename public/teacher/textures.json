@@ -1,0 +1,44 @@
+{
+ "eyes": {
+  "map": "brown_eye"
+ },
+ "$": {
+  "brown_eye": "brown_eye.webp",
+  "ponytail01_diffuse": "ponytail01_diffuse.webp",
+  "teeth": "teeth.webp",
+  "tongue01_diffuse": "tongue01_diffuse.webp",
+  "head": "head.webp",
+  "limbs": "limbs.webp",
+  "nrm": "nrm.webp",
+  "bob02": "bob02.webp",
+  "long01": "long01.webp",
+  "locks": "locks.webp"
+ },
+ "pony": {
+  "map": "ponytail01_diffuse"
+ },
+ "teeth": {
+  "map": "teeth"
+ },
+ "tongue": {
+  "map": "tongue01_diffuse"
+ },
+ "head": {
+  "map": "head"
+ },
+ "limbs": {
+  "map": "limbs"
+ },
+ "pants": {
+  "normalMap": "nrm"
+ },
+ "bob02": {
+  "map": "bob02"
+ },
+ "long01": {
+  "map": "long01"
+ },
+ "locks": {
+  "map": "locks"
+ }
+}
