@@ -1,7 +1,7 @@
 "use client";
 // The Standard plan's study cat in 3D (public/models/cat.glb). Mascot.tsx decides the pose; this
 // plays the model's animations for it (Idle, Typing, Wave) and adds small touches on top: a head
-// bob, a tilt while listening, a wobble when dizzy, closed eyes when asleep, blinking, and a mouth
+// bob, a tilt while listening, a wobble when dizzy, closed eyes when asleep, and a mouth
 // that opens with the speech (the model has no mouth shapes, so a mouth is attached to its head
 // bone, under the painted one, and scaled by the lip sync).
 import { useEffect, useRef } from "react";
@@ -177,7 +177,8 @@ function buildRig(gltf: GLTF): Rig {
   root.traverse((o) => (o.frustumCulled = false));
   root.updateMatrixWorld(true);
   const head = root.getObjectByName("head") ?? null;
-  const eyes = ["eye.L", "eye.R"].map((n) => root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
+  // three.js drops the dot from node names when loading ("eye.L" becomes "eyeL").
+  const eyes = ["eyeL", "eyeR"].map((n) => root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
   const box = new THREE.Box3().setFromObject(root);
   const m = head ? attachMouth(root, head) : null;
   return {
@@ -289,8 +290,12 @@ export function Cat3DScene({ pose, onFail, mouth, speaking = false }: { pose: Po
 
     const clock = new THREE.Clock();
     let t = 0;
-    let nextBlink = 2.5;
-    let blinkUntil = 0;
+    // The animated head and eye values, put back before each update: the mixer only writes a
+    // value when the animation changes it, so otherwise the touches below would pile up frame
+    // after frame whenever the animation holds still.
+    const baseHead = new THREE.Quaternion();
+    const baseEyes: THREE.Vector3[] = [];
+    let haveBase = false;
     const tilt = new THREE.Euler();
     const q = new THREE.Quaternion();
     const smooth = { nod: 0, tiltZ: 0, tiltX: 0, eyes: 1, bounce: 0, sway: 0 };
@@ -308,7 +313,14 @@ export function Cat3DScene({ pose, onFail, mouth, speaking = false }: { pose: Po
         current = next;
       }
       if (current) current.timeScale = want.speed;
+      if (haveBase) {
+        rig.head?.quaternion.copy(baseHead);
+        rig.eyes.forEach((e, i) => e.scale.copy(baseEyes[i]));
+      }
       mixer.update(dt);
+      if (rig.head) baseHead.copy(rig.head.quaternion);
+      rig.eyes.forEach((e, i) => (baseEyes[i] = (baseEyes[i] ?? new THREE.Vector3()).copy(e.scale)));
+      haveBase = true;
 
       // Touches on top of the animation, eased so pose changes look smooth.
       const k = 1 - Math.exp(-dt * 8);
@@ -332,14 +344,8 @@ export function Cat3DScene({ pose, onFail, mouth, speaking = false }: { pose: Po
       // Whole-body moves in world units (the model's own root has no animation of its own).
       rig.root.position.y = smooth.bounce;
       rig.root.rotation.y = smooth.sway;
-      // Blink every few seconds (eyes closed while asleep).
-      let eyes = smooth.eyes;
-      if (t > nextBlink) {
-        blinkUntil = t + 0.12;
-        nextBlink = t + 2.5 + Math.random() * 3;
-      }
-      if (p !== "sleep" && t < blinkUntil) eyes = Math.min(eyes, 0.12);
-      for (const e of rig.eyes) e.scale.y *= eyes;
+      // The animations blink by themselves (scaling the eyes along z); asleep, they stay shut.
+      for (const e of rig.eyes) e.scale.z *= smooth.eyes;
 
       if (rig.mouth && rig.inner && rig.tongue) {
         const round = v?.round ?? 0;
