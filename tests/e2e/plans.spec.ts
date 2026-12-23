@@ -129,8 +129,8 @@ test("with one screen, the slide show fills this screen and Esc ends it; plan an
   await expect(page.getByRole("button", { name: "Bắt đầu bài học" })).toBeVisible();
   await until(page, "s.running");
   expect((await state(page)).slideIndex).toBe(0);
-  // The choice is remembered.
-  await page.goto("/");
+  // The choice is remembered. ("/" alone is the landing page; ?mode=class opens the class app.)
+  await page.goto("/?mode=class");
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   const s = await state(page);
   expect(s.plan).toBe("pro");
