@@ -23,7 +23,7 @@ export interface UtteranceHandle {
 }
 
 export interface SpeechBackend {
-  readonly kind: "browser" | "simulated";
+  readonly kind: "browser" | "simulated" | "cloud";
   speak(text: string, opts: SpeakOptions, cb: { onBoundary(charIndex: number): void; onEnd(): void }): UtteranceHandle;
 }
 

@@ -1,0 +1,128 @@
+"use client";
+// Practice mode: the study cat stands in a room and practises the lesson with the student —
+// quiz (asks, listens, grades, explains), flashcards, or free questions — by voice or text.
+import { useCallback, useRef, useState } from "react";
+import { DEMO_CONTEXT, DEMO_QUESTIONS } from "@/lib/practice/bank";
+import { ChatPanel } from "./ChatPanel";
+import { FlashPanel } from "./FlashPanel";
+import { catPose } from "./pose";
+import { QuizPanel } from "./QuizPanel";
+import { RoomBackdrop } from "./RoomBackdrop";
+import type { Activity, ActivityDeps } from "./types";
+import { ActivityMenu, CatStage, ChatBubbleButton, ChatDrawer, QuizProgress, SpeechBubble, TopBar } from "./ui";
+import { useCatChat } from "./useCatChat";
+import { useCatVoice } from "./useCatVoice";
+import { useFlashcards } from "./useFlashcards";
+import { useMic } from "./useMic";
+import { useQuiz } from "./useQuiz";
+
+const GREETING = "Chào bạn! Mình là mèo học tập. Hôm nay mình cùng ôn bài nhé, chọn chủ đề rồi bấm Bắt đầu!";
+
+export function PracticeApp() {
+  const cat = useCatVoice(GREETING);
+  const [activity, setActivity] = useState<Activity>("quiz");
+  const [reply, setReply] = useState("");
+  const [chatOpen, setChatOpen] = useState(false);
+  /** What the student is doing right now: the open chat takes over from quiz/flashcards. */
+  const mode: Activity = chatOpen ? "chat" : activity;
+  const [autoListen, setAutoListen] = useState(true);
+  const autoRef = useRef(autoListen);
+  autoRef.current = autoListen;
+
+  // A finished spoken reply goes to whichever activity is open (set below, once they exist).
+  const onSpokenRef = useRef<(text: string) => void>(() => {});
+  const mic = useMic({ onText: setReply, onFinal: (t) => onSpokenRef.current(t) });
+
+  const clearInput = useCallback(() => setReply(""), []);
+  const listenNext = useCallback(() => {
+    if (autoRef.current) mic.start();
+  }, [mic.start]); // eslint-disable-line react-hooks/exhaustive-deps
+  const deps: ActivityDeps = { cat, stopMic: mic.stop, listenNext, clearInput };
+
+  const quiz = useQuiz(deps);
+  const deck = quiz.questions.length ? quiz.questions : DEMO_QUESTIONS;
+  const cards = useFlashcards(deck, deps);
+  const chat = useCatChat(deck === DEMO_QUESTIONS ? DEMO_CONTEXT : "", deps);
+
+  onSpokenRef.current = mode === "chat" ? (t) => void chat.send(t) : mode === "flash" ? () => !cards.flipped && cards.flip() : (t) => void quiz.submit(t);
+
+  const reset = () => {
+    cat.hush();
+    mic.stop();
+    mic.setError(null);
+    setReply("");
+  };
+  const resume = (a: Activity) => {
+    if (a === "flash") cards.open();
+    else cat.setLine(quiz.resumeLine());
+  };
+  const switchActivity = (a: Activity) => {
+    if (a === activity && !chatOpen) return;
+    reset();
+    setChatOpen(false);
+    setActivity(a);
+    resume(a);
+  };
+  const toggleChat = () => {
+    reset();
+    if (chatOpen) {
+      setChatOpen(false);
+      cat.setLine(activity === "flash" ? cards.current.prompt : quiz.resumeLine());
+    } else {
+      setChatOpen(true);
+      chat.open();
+    }
+  };
+
+  const pose = catPose({
+    activity: mode,
+    speaking: cat.speaking,
+    recording: mic.recording,
+    thinking: (mode === "chat" && chat.busy) || (activity === "quiz" && (quiz.phase === "loading" || quiz.phase === "checking" || quiz.phase === "chatting") && !cat.speaking),
+    quizPhase: quiz.phase,
+    lastCorrect: quiz.last?.correct,
+    goodScore: quiz.score >= quiz.questions.length / 2,
+    flipped: cards.flipped,
+  });
+
+  const inQuestion = mode === "quiz" && quiz.q && quiz.phase !== "setup" && quiz.phase !== "done";
+
+  return (
+    <div className={`fx relative h-[100dvh] min-h-[560px] w-full overflow-hidden bg-[#eab996] text-slate-800 ${chatOpen ? "chat-open" : ""}`}>
+      <RoomBackdrop />
+      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#2a1418]/55" />
+
+      <TopBar
+        cat={cat}
+        nav={<ActivityMenu value={chatOpen ? ("chat" as Activity) : activity} onChange={switchActivity} />}
+        progress={
+          activity === "quiz" && quiz.questions.length > 0 && quiz.phase !== "setup" ? (
+            <QuizProgress total={quiz.questions.length} index={quiz.index} correct={quiz.questions.map((_, i) => quiz.results[i]?.correct)} done={quiz.phase === "done"} />
+          ) : null
+        }
+      />
+
+      <SpeechBubble
+        label={inQuestion ? `Câu ${quiz.index + 1}/${quiz.questions.length}` : undefined}
+        line={cat.line}
+        onRepeat={mode === "quiz" && (quiz.phase === "answer" || quiz.phase === "feedback") ? quiz.repeat : undefined}
+      />
+
+      <CatStage pose={pose} speaking={cat.speaking} />
+
+      {/* quiz / flashcards, under the cat */}
+      <div className="absolute inset-x-0 bottom-0 z-20 p-3 transition-[right] sm:p-4 sm:pr-[200px] lg:pr-4 [.chat-open_&]:lg:right-[420px]">
+        <div className="mx-auto max-w-[760px] rounded-3xl bg-white/90 p-3 shadow-2xl backdrop-blur sm:p-4">
+          {activity === "quiz" && <QuizPanel quiz={quiz} mic={mic} reply={chatOpen ? "" : reply} setReply={setReply} autoListen={autoListen} setAutoListen={setAutoListen} />}
+          {activity === "flash" && <FlashPanel cards={cards} mic={mic} />}
+        </div>
+      </div>
+
+      {/* free questions: a chat drawer on the right */}
+      <ChatDrawer open={chatOpen} onClose={toggleChat}>
+        <ChatPanel chat={chat} mic={mic} reply={chatOpen ? reply : ""} setReply={setReply} />
+      </ChatDrawer>
+      <ChatBubbleButton open={chatOpen} onClick={toggleChat} />
+    </div>
+  );
+}

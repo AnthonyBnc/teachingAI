@@ -19,11 +19,14 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
+import { CloudSpeechBackend } from "@/lib/speech/cloud";
+import { listPiperVoices, PIPER_PREFIX } from "@/lib/speech/synth";
+import { previewVoice } from "@/lib/speech/preview";
 import { LessonCore } from "./core";
 import { MESSAGES } from "./messages";
 import { ExplanationPrefetcher } from "./prefetch";
 import { QuestionHandler } from "./questions";
-import { SIMULATED_VOICE, sleep, type AiEngine, type LessonState } from "./state";
+import { CLOUD_VOICE, SIMULATED_VOICE, sleep, type AiEngine, type LessonState } from "./state";
 import { TeachingLoop } from "./teaching";
 import { VoiceInput } from "./voice-input";
 
@@ -115,6 +118,41 @@ export class LessonOrchestrator {
     } else {
       this.set({ voices: [], engine: "simulated", settings: { ...this.state.settings, voiceURI: SIMULATED_VOICE } });
     }
+    await this.detectCloudVoice();
+  }
+
+  /**
+   * Adds the AI voices: NghiTTS voices whose model files are in public/piper/models (run in the
+   * browser), and the VietTTS server's voices when VIETTTS_URL is set. Narration then uses one of
+   * them (VietTTS first); the browser's voice stays as fallback. They read English lessons too.
+   */
+  private async detectCloudVoice() {
+    let status: { configured?: boolean; voices?: { id: string; gender: "F" | "M" | null }[]; defaultVoice?: string | null } = {};
+    const [piper] = await Promise.all([
+      listPiperVoices(),
+      fetch("/api/tts", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.ok) status = await res.json();
+        })
+        .catch(() => {}),
+    ]);
+    const server = status.configured ? (status.voices ?? []) : [];
+    const options = [
+      ...server.map((v) => ({ uri: `${CLOUD_VOICE}:${v.id}`, name: this.t.cloudVoiceName(v.id, v.gender), lang: "vi-VN" })),
+      ...piper.map((v) => ({ uri: `${CLOUD_VOICE}:${PIPER_PREFIX}${v.id}`, name: this.t.piperVoiceName(v.name), lang: "vi-VN" })),
+    ];
+    if (!options.length) return;
+    this.set({ voices: [...options, ...this.state.voices] });
+    const first = server.length ? (status.defaultVoice ?? server[0].id) : `${PIPER_PREFIX}${piper[0].id}`;
+    this.setVoice(`${CLOUD_VOICE}:${first}`);
+  }
+
+  /** The VietTTS voice chosen, when the server voice is in use. */
+  private cloudVoiceId = "";
+
+  private cloudBackend: CloudSpeechBackend | null = null;
+  private localEngine(): "browser" | "simulated" {
+    return this.core.browserVoices.length ? "browser" : "simulated";
   }
 
   dispose() {
@@ -463,7 +501,44 @@ export class LessonOrchestrator {
     this.set({ settings: { ...this.state.settings, volume } });
   }
 
+  private stopPreview: (() => void) | null = null;
+
+  /**
+   * Plays a sample sentence in a voice without choosing it. A lesson or answer being read aloud is
+   * paused first (Resume continues it). `done` gets an error message if the sample couldn't play.
+   */
+  previewVoice(uri: string, done: (error?: string) => void) {
+    this.stopVoicePreview();
+    if (this.state.narration.state === "playing") this.pause();
+    const { language, rate, volume } = this.state.settings;
+    this.stopPreview = previewVoice(uri, { browserVoices: this.core.browserVoices, language, rate, volume, cloudPrefix: CLOUD_VOICE, silentUri: SIMULATED_VOICE }, (error) => {
+      this.stopPreview = null;
+      done(error);
+    });
+  }
+
+  stopVoicePreview() {
+    this.stopPreview?.();
+    this.stopPreview = null;
+  }
+
   setVoice(uri: string) {
+    if (uri.startsWith(`${CLOUD_VOICE}:`)) {
+      this.cloudVoiceId = uri.slice(CLOUD_VOICE.length + 1);
+      // One backend for the session, so audio already fetched isn't made twice.
+      this.cloudBackend ??= new CloudSpeechBackend(
+        () => (this.core.browserVoices.length ? new BrowserSpeechBackend() : new SimulatedSpeechBackend()),
+        (reason) => {
+          this.set({ engine: this.localEngine() });
+          this.core.decision(this.t.cloudFailed(reason));
+        },
+        () => this.cloudVoiceId,
+      );
+      this.cloudBackend.reset();
+      this.narrator.setBackend(this.cloudBackend);
+      this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine: "cloud" });
+      return;
+    }
     if (uri === SIMULATED_VOICE) {
       this.narrator.setBackend(new SimulatedSpeechBackend());
     } else {
@@ -488,7 +563,8 @@ export class LessonOrchestrator {
     const v = this.core.pickVoice(language);
     let voiceURI = this.state.settings.voiceURI;
     if (v && voiceURI !== SIMULATED_VOICE) {
-      voiceURI = v.voiceURI;
+      // With the server voice, the browser voice is only the fallback: update it, keep the choice.
+      if (!voiceURI?.startsWith(CLOUD_VOICE)) voiceURI = v.voiceURI;
       this.narrator.setVoice(v, v.lang);
     }
     this.set({ settings: { ...this.state.settings, language, voiceURI } });

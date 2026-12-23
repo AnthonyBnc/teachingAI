@@ -4,6 +4,8 @@ import type { DeckMaterial, Explanation, FeedItem, LessonStatus, Plan, PrepStep,
 import type { JobState } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
+/** Prefix of the server voices ("__cloud__:<VietTTS voice id>"), offered when the server has VIETTTS_URL. */
+export const CLOUD_VOICE = "__cloud__";
 
 export interface VoiceOption {
   uri: string;
@@ -44,7 +46,7 @@ export interface LessonState {
   feed: FeedItem[];
   settings: Settings;
   voices: VoiceOption[];
-  engine: "browser" | "simulated";
+  engine: "browser" | "simulated" | "cloud";
   resumeCountdown: number | null;
   waitCountdown: number | null;
   waitTotal: number;

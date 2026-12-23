@@ -4,7 +4,7 @@
 // teacher's device becomes the presenter console: lesson controls, questions and settings. With one
 // screen, the slide show fills this screen and Esc ends it. F5 presents from setup.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Clock, GraduationCap, PlayCircle, Settings2, Square, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, Clock, GraduationCap, PlayCircle, Settings2, Square } from "lucide-react";
 import { cn, formatClock } from "@/lib/utils";
 import { LessonProvider, useLesson, useOrchestrator, useT } from "./lesson-context";
 import { ChatConversation, ChatStage } from "./ChatStage";
@@ -15,6 +15,7 @@ import { SettingsPane, SetupScreen, type Monitor } from "./SetupScreen";
 import { openProjectorWindow, hasSecondScreen, ProjectorHost } from "@/lib/projector";
 import { prefetchTeacherModel } from "@/lib/teacher-model";
 import { AiEngineBadge, LanguageToggle } from "./AppControls";
+import { VoicePicker } from "./VoicePicker";
 import { Button } from "./ui/button";
 import { Tip, TooltipProvider } from "./ui/tooltip";
 
@@ -326,12 +327,7 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
           </div>
         )}
         <AiEngineBadge />
-        <Tip side="bottom" content={s.engine === "browser" ? t.browserTtsHint : t.silentHint}>
-          <div className="hidden cursor-help items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-400 ring-1 ring-white/[0.06] xl:flex">
-            {s.engine === "browser" ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
-            {s.engine === "browser" ? t.browserTts : t.silentNarration}
-          </div>
-        </Tip>
+        <VoicePicker />
         {pro && (
           <Tip side="bottom" content={t.guidedDemoHint}>
             <Button size="sm" variant="secondary" onClick={() => orch.runGuidedDemo()} disabled={!ready || s.demo.active} className="hidden h-8 lg:inline-flex">
