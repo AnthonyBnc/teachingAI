@@ -5,8 +5,7 @@
 // Backends:
 //  - BrowserSpeechBackend: the Web Speech API (speechSynthesis), when the browser has voices.
 //  - SimulatedSpeechBackend: a silent, timed word-by-word playback for browsers without voices.
-// A cloud TTS service can be added as another backend (e.g. audio elements per sentence,
-// where speed and volume change live via playbackRate and volume).
+//  - ServerSpeechBackend (server-tts.ts): audio from a TTS server such as VieNeu-TTS, through /api/tts.
 
 export interface SpeakOptions {
   rate: number;
@@ -22,9 +21,25 @@ export interface UtteranceHandle {
   setVolume?(volume: number): void;
 }
 
+export interface SpeakCallbacks {
+  onBoundary(charIndex: number): void;
+  onEnd(): void;
+  /** Buffered backends call this when sound actually starts (after the audio has loaded). */
+  onStart?(): void;
+}
+
 export interface SpeechBackend {
-  readonly kind: "browser" | "simulated";
-  speak(text: string, opts: SpeakOptions, cb: { onBoundary(charIndex: number): void; onEnd(): void }): UtteranceHandle;
+  readonly kind: "browser" | "simulated" | "server";
+  /**
+   * A buffered backend has to fetch audio before it can speak. Until it calls onStart the
+   * narrator treats the sentence as loading: the position does not advance and lips stay still.
+   */
+  readonly buffered?: boolean;
+  speak(text: string, opts: SpeakOptions, cb: SpeakCallbacks): UtteranceHandle;
+  /** Fetches audio for a sentence that is about to be spoken, so it starts without a gap. */
+  prefetch?(text: string, opts: SpeakOptions): void;
+  /** The current loudness of the playing audio, 0..1, for backends that play real audio. */
+  level?(): number;
 }
 
 export class BrowserSpeechBackend implements SpeechBackend {
@@ -117,6 +132,8 @@ export interface NarrationProgress {
   state: JobState;
   /** Number of jobs waiting underneath the active one (e.g. a lesson interrupted by a question). */
   depth: number;
+  /** A buffered backend is fetching the audio of the current sentence. */
+  loading: boolean;
 }
 
 const CHARS_PER_SECOND = 14; // used to estimate position when a voice reports no word boundaries
@@ -140,7 +157,7 @@ export class Narrator {
   private backend: SpeechBackend;
   private stack: Job[] = [];
   private nextId = 1;
-  private utter: { job: Job; start: number; end: number; handle: UtteranceHandle; startedAt: number; boundary: number | null } | null = null;
+  private utter: { job: Job; start: number; end: number; handle: UtteranceHandle; startedAt: number; boundary: number | null; loading: boolean } | null = null;
   private listeners = new Set<(p: NarrationProgress | null) => void>();
   private opts: SpeakOptions = { rate: 1, volume: 0.8, voice: null, lang: "en" };
 
@@ -152,8 +169,14 @@ export class Narrator {
     return this.backend.kind;
   }
 
+  /** The backend's current audio loudness (0..1), or null when it plays no measurable audio. */
+  level(): number | null {
+    if (!this.backend.level) return null;
+    return this.utter && !this.utter.loading ? this.backend.level() : 0;
+  }
+
   setBackend(backend: SpeechBackend) {
-    if (backend.kind === this.backend.kind) return;
+    if (backend === this.backend || (backend.kind === this.backend.kind && backend.kind !== "server")) return;
     const top = this.top;
     const wasPlaying = top?.state === "playing";
     if (wasPlaying) this.halt();
@@ -172,7 +195,8 @@ export class Narrator {
 
   private emit() {
     const top = this.top;
-    const p = top ? { jobId: top.id, tag: top.tag, seg: top.seg, char: top.char, state: top.state, depth: this.stack.length - 1 } : null;
+    const loading = !!this.utter && this.utter.job === top && this.utter.loading;
+    const p = top ? { jobId: top.id, tag: top.tag, seg: top.seg, char: top.char, state: top.state, depth: this.stack.length - 1, loading } : null;
     this.listeners.forEach((l) => l(p));
   }
 
@@ -212,6 +236,11 @@ export class Narrator {
 
   get activeTag(): string | null {
     return this.top?.tag ?? null;
+  }
+
+  /** The current sentence's audio is still being fetched (buffered backends). */
+  get loading(): boolean {
+    return !!this.utter && this.utter.loading;
   }
 
   get activeState(): JobState | null {
@@ -300,7 +329,8 @@ export class Narrator {
     u.handle.cancel();
     const text = u.job.segments[u.job.seg] ?? "";
     let pos: number;
-    if (u.boundary !== null) pos = u.start + u.boundary;
+    if (u.loading) pos = u.start;
+    else if (u.boundary !== null) pos = u.start + u.boundary;
     else pos = u.start + Math.floor(((performance.now() - u.startedAt) / 1000) * CHARS_PER_SECOND * this.opts.rate);
     u.job.char = snapToWordStart(text, Math.min(pos, u.end));
   }
@@ -330,10 +360,17 @@ export class Narrator {
       end,
       startedAt: performance.now(),
       boundary: null as number | null,
+      loading: !!this.backend.buffered,
       handle: null as unknown as UtteranceHandle,
     };
     this.utter = u;
     u.handle = this.backend.speak(chunk, this.opts, {
+      onStart: () => {
+        if (this.utter !== u || !u.loading) return;
+        u.loading = false;
+        u.startedAt = performance.now();
+        this.emit();
+      },
       onBoundary: (i) => {
         if (this.utter !== u) return;
         u.boundary = i;
@@ -353,6 +390,27 @@ export class Narrator {
       },
     });
     this.emit();
+    if (this.backend.prefetch) {
+      const next = this.nextChunk(job, end);
+      if (next) this.backend.prefetch(next, this.opts);
+    }
+  }
+
+  /** The sentence that follows the one ending at `end` in the current segment, if already written. */
+  private nextChunk(job: Job, end: number): string | null {
+    let seg = job.seg;
+    let from = end;
+    let text = job.segments[seg] ?? "";
+    if (from >= text.trimEnd().length) {
+      seg++;
+      from = 0;
+      text = job.segments[seg] ?? "";
+    }
+    while (from < text.length && /\s/.test(text[from])) from++;
+    if (from >= text.length) return null;
+    const last = seg === job.segments.length - 1;
+    const stop = sentenceEnd(text, from, !(job.open && last));
+    return stop > from ? text.slice(from, stop) : null;
   }
 
   private finish(job: Job) {

@@ -326,10 +326,10 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
           </div>
         )}
         <AiEngineBadge />
-        <Tip side="bottom" content={s.engine === "browser" ? t.browserTtsHint : t.silentHint}>
-          <div className="hidden cursor-help items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-400 ring-1 ring-white/[0.06] xl:flex">
-            {s.engine === "browser" ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
-            {s.engine === "browser" ? t.browserTts : t.silentNarration}
+        <Tip side="bottom" content={s.engine === "server" ? t.serverTtsHint : s.engine === "browser" ? t.browserTtsHint : t.silentHint}>
+          <div data-testid="voice-engine" className="hidden cursor-help items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-400 ring-1 ring-white/[0.06] xl:flex">
+            {s.engine === "simulated" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+            {s.engine === "server" ? t.serverTts : s.engine === "browser" ? t.browserTts : t.silentNarration}
           </div>
         </Tip>
         {pro && (

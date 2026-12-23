@@ -57,6 +57,8 @@ Open http://localhost:3000. The header shows **Gemini (model) · keyword retriev
 
 For a production server, build first (`npm run build`, then `npm start`). Restart the server after changing `.env.local`. Requires Node 20+. `npm install` copies the pdf.js worker and fonts into `public/` (the `postinstall` script).
 
+**Natural Vietnamese voice (optional).** By default the teacher speaks with the browser's voices. For the [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) voice, run the small Python service in `tts-server/` and set `VIENEU_TTS_URL` in `.env.local`. Its voices then appear in **Setup → Giọng đọc**, and the lips follow the real audio. If the service stops answering, the browser voice takes over. See [tts-server/README.md](tts-server/README.md).
+
 **Keep the key secret.** It is read only by the server route `src/app/api/ai/route.ts` and never reaches the browser. `.env.local` is git-ignored; don't commit it, and don't deploy this demo publicly without adding authentication, since anyone who can open the page can spend your Gemini quota.
 
 ## Tests
@@ -146,7 +148,7 @@ To change the teaching style, edit `src/lib/ai/prompts.ts`. To use a different L
 | Retrieval | `KeywordRetriever` | an embedding + vector-DB implementation of `Retriever` (`search`, `bestSentences`, `nextSentence`). |
 | Documents | `parsePptx`, `extractPdfPages` | server-side processing (e.g. slide images via LibreOffice, OCR for scanned PDFs). |
 | Speech input | `listenOnce` in `speech/listener.ts` | a cloud or self-hosted speech-to-text service with the same callbacks. |
-| Voice | `BrowserSpeechBackend` | a cloud TTS backend implementing `SpeechBackend`. With audio elements, `setRate` / `setVolume` can apply live. |
+| Voice | `tts-server/server.py` | any TTS service with the same `GET /health` and `POST /tts` API (see `tts-server/README.md`); or another `SpeechBackend`. |
 
 ## Demo materials
 
