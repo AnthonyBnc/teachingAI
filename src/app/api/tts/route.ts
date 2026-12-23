@@ -22,7 +22,8 @@ const timeoutMs = () => {
 const HEALTH_TIMEOUT_MS = 4_000;
 const MAX_BODY = 8_000; // bytes
 const MAX_AUDIO = 20 * 1024 * 1024; // bytes
-const VOICE_ID = /^[\w.-]{1,64}$/;
+// Voice ids are names such as "Hải Đăng" (VieNeu 3.x) or "Binh" (1.x).
+const VOICE_ID = /^[\p{L}\p{M}\p{N}_ .'-]{1,64}$/u;
 
 function headers(extra: Record<string, string> = {}): Record<string, string> {
   const token = env("VIENEU_TTS_TOKEN");

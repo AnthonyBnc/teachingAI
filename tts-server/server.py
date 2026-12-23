@@ -5,12 +5,12 @@ A small HTTP server around the `vieneu` package (https://github.com/pnnbao97/Vie
 The Next.js app calls it through /api/tts, one sentence at a time.
 
     GET  /health  -> {"ok": true, "model": "...", "voices": [{"id": "Binh", "name": "..."}]}
-    POST /tts     {"text": "...", "voice": "Binh"} -> audio/wav (24 kHz, mono, 16-bit)
+    POST /tts     {"text": "...", "voice": "Hải Đăng"} -> audio/wav (mono, 16-bit; 48 kHz for v3 Turbo)
 
 Run (see tts-server/README.md):
 
     python tts-server/server.py                       # default model, CPU
-    python tts-server/server.py --device cuda         # on a GPU
+    python tts-server/server.py --mode v3nano         # faster, lower quality, for weak CPUs
     python tts-server/server.py --mock                # no model: a tone per sentence, to test the wiring
 
 Set VIENEU_TTS_TOKEN to require "Authorization: Bearer <token>" on every request.
@@ -37,7 +37,8 @@ from pathlib import Path
 SAMPLE_RATE = 24_000
 MAX_CHARS = 600
 MAX_BODY = 8_000
-VOICE_ID = re.compile(r"^[\w.-]{1,64}$")
+# Voice ids are names such as "Hải Đăng" (VieNeu 3.x) or "Binh" (1.x).
+VOICE_ID = re.compile(r"^[\w .'-]{1,64}$")
 
 
 def wav_bytes(samples, sample_rate: int = SAMPLE_RATE) -> bytes:
@@ -78,39 +79,94 @@ class MockEngine:
         return out, SAMPLE_RATE
 
 
+def _import_vieneu():
+    """The VieNeu SDK: `vieneu` (2.x/3.x, v3 Turbo by default) or the older `vieneu_tts` (1.x)."""
+    try:
+        from vieneu import Vieneu
+
+        return Vieneu, "v3"
+    except ModuleNotFoundError as err:
+        if err.name != "vieneu":
+            sys.exit(f"VieNeu-TTS is installed but one of its dependencies is missing: {err}")
+    except ImportError as err:
+        sys.exit(f"VieNeu-TTS could not be loaded: {err}")
+    try:
+        from vieneu_tts import Vieneu
+
+        return Vieneu, "v1"
+    except ModuleNotFoundError as err:
+        if err.name != "vieneu_tts":
+            sys.exit(f"VieNeu-TTS is installed but one of its dependencies is missing: {err}")
+    except ImportError as err:
+        sys.exit(f"VieNeu-TTS could not be loaded: {err}")
+    sys.exit(
+        f"The vieneu package is not installed for this Python ({sys.executable}).\n"
+        f"Install it with: \"{sys.executable}\" -m pip install -r tts-server/requirements.txt"
+    )
+
+
 class VieNeuEngine:
     """The VieNeu-TTS model with its preset voices, plus cloned voices from --voices-dir."""
 
-    def __init__(self, backbone: str | None, device: str, codec: str | None, voices_dir: Path | None):
-        try:
-            from vieneu_tts import Vieneu
-        except ImportError:
-            sys.exit("The vieneu package is not installed. Run: pip install -r tts-server/requirements.txt (see tts-server/README.md)")
-        kwargs = {"backbone_device": device, "codec_device": device}
-        if backbone:
-            kwargs["backbone_repo"] = backbone
-        if codec:
-            kwargs["codec_repo"] = codec
-        print(f"Loading VieNeu-TTS ({backbone or 'package default model'}) on {device}…", flush=True)
+    def __init__(self, mode: str, device: str, precision: str | None, backbone: str | None, voices_dir: Path | None):
+        Vieneu, self.api = _import_vieneu()
+        kwargs: dict = {}
+        if self.api == "v3":
+            # 2.x/3.x: mode "v3turbo" (default, 48 kHz) or "v3nano" (weak CPUs, 24 kHz).
+            kwargs["mode"] = mode
+            if device != "auto":
+                kwargs["device"] = device
+            if precision and mode == "v3turbo":
+                kwargs["precision"] = precision
+            if backbone:
+                kwargs["backbone_repo"] = backbone
+            label = f"VieNeu-TTS {mode}" + (f" ({backbone})" if backbone else "")
+        else:
+            dev = "cpu" if device == "auto" else device
+            kwargs.update(backbone_device=dev, codec_device=dev)
+            if backbone:
+                kwargs["backbone_repo"] = backbone
+            label = f"VieNeu-TTS 1.x ({backbone or 'package default model'})"
+        print(f"Loading {label}… (the first start downloads the model)", flush=True)
         started = time.time()
         self.tts = Vieneu(**kwargs)
         print(f"Model loaded in {time.time() - started:.1f}s", flush=True)
-        self.model = backbone or "VieNeu-TTS (package default)"
+        self.model = label
         self.sample_rate = getattr(self.tts, "sample_rate", SAMPLE_RATE)
-        presets = getattr(self.tts, "_preset_voices", {}) or {}
-        self._names = {vid: label for vid, label in presets.items()}
+
+        # Preset voices: 3.x lists (label, id) pairs, 1.x lists ids. The model's default voice goes first,
+        # so the app picks it.
+        self._names: dict[str, str] = {}
+        for item in self.tts.list_preset_voices():
+            vid, name = (item[1], item[0]) if isinstance(item, (tuple, list)) else (item, item)
+            if VOICE_ID.match(str(vid)):
+                self._names[str(vid)] = str(name).lstrip("⭐ ").strip() or str(vid)
+        default = getattr(self.tts, "_default_voice", None)
+        if default in self._names:
+            self._names = {default: self._names[default], **{k: v for k, v in self._names.items() if k != default}}
+
         self._refs: dict[str, dict] = {}
         self._clones: dict[str, tuple[Path, str]] = {}
         if voices_dir:
-            # A cloned voice is <id>.wav (3-10 s of clear speech) plus <id>.txt (its exact transcript).
-            # Only clone a voice with the speaker's consent.
+            # A cloned voice is <id>.wav (3-10 s of clear speech), plus <id>.txt (its exact
+            # transcript) for VieNeu 1.x. Only clone a voice with the speaker's consent.
             for wav in sorted(voices_dir.glob("*.wav")):
+                if not VOICE_ID.match(wav.stem):
+                    continue
                 txt = wav.with_suffix(".txt")
-                if VOICE_ID.match(wav.stem) and txt.exists():
+                if self.api == "v3":
+                    if not hasattr(self.tts, "add_voice"):
+                        print(f"[voices] {mode} has preset voices only; skipping {wav.name}", flush=True)
+                        continue
+                    self.tts.add_voice(wav.stem, str(wav))
+                elif txt.exists():
                     self._clones[wav.stem] = (wav, txt.read_text(encoding="utf-8").strip())
-                    self._names[wav.stem] = f"{wav.stem} (cloned)"
+                else:
+                    print(f"[voices] {wav.name} needs {txt.name} (its transcript); skipping", flush=True)
+                    continue
+                self._names[wav.stem] = f"{wav.stem} (cloned)"
         if not self._names:
-            sys.exit("No voices: the vieneu package has no preset voices and --voices-dir has none.")
+            sys.exit("No voices: the model has no preset voices and --voices-dir has none.")
 
     def voices(self):
         return [{"id": vid, "name": name} for vid, name in self._names.items()]
@@ -125,8 +181,11 @@ class VieNeuEngine:
         return self._refs[voice]
 
     def synthesize(self, text: str, voice: str):
-        ref = self._ref(voice)
-        wav = self.tts.infer(text, ref_codes=ref["codes"], ref_text=ref["text"])
+        if self.api == "v3":
+            wav = self.tts.infer(text, voice=voice)
+        else:
+            ref = self._ref(voice)
+            wav = self.tts.infer(text, ref_codes=ref["codes"], ref_text=ref["text"])
         return wav, self.sample_rate
 
 
@@ -224,14 +283,15 @@ def main():
     p = argparse.ArgumentParser(description="VieNeu-TTS voice service for the AI Virtual Teacher")
     p.add_argument("--host", default=os.environ.get("VIENEU_HOST", "127.0.0.1"), help="address to listen on (default 127.0.0.1)")
     p.add_argument("--port", type=int, default=int(os.environ.get("VIENEU_PORT", "8001")))
-    p.add_argument("--backbone", default=os.environ.get("VIENEU_BACKBONE") or None, help="model repo or GGUF path (default: the package's default model)")
-    p.add_argument("--codec", default=os.environ.get("VIENEU_CODEC") or None, help="codec repo (default: the package's default)")
-    p.add_argument("--device", default=os.environ.get("VIENEU_DEVICE", "cpu"), help="cpu or cuda")
-    p.add_argument("--voices-dir", type=Path, default=None, help="folder of cloned voices: <id>.wav + <id>.txt")
+    p.add_argument("--mode", default=os.environ.get("VIENEU_MODE", "v3turbo"), choices=["v3turbo", "v3nano"], help="VieNeu 3.x model: v3turbo (default, best) or v3nano (weak CPUs)")
+    p.add_argument("--precision", default=os.environ.get("VIENEU_PRECISION") or None, choices=["fp32", "int8"], help="v3turbo on CPU: fp32 (default) or int8 (faster, needs a VNNI CPU)")
+    p.add_argument("--device", default=os.environ.get("VIENEU_DEVICE", "auto"), help="auto (default), cpu or cuda")
+    p.add_argument("--backbone", default=os.environ.get("VIENEU_BACKBONE") or None, help="model repo (default: the package's default model)")
+    p.add_argument("--voices-dir", type=Path, default=None, help="folder of cloned voices: <id>.wav (+ <id>.txt for VieNeu 1.x)")
     p.add_argument("--mock", action="store_true", help="no model: answer with a tone, to test the app's wiring")
     args = p.parse_args()
 
-    engine = MockEngine() if args.mock else VieNeuEngine(args.backbone, args.device, args.codec, args.voices_dir)
+    engine = MockEngine() if args.mock else VieNeuEngine(args.mode, args.device, args.precision, args.backbone, args.voices_dir)
     service = Service(engine, os.environ.get("VIENEU_TTS_TOKEN", "").strip())
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(service))
     if not args.mock:

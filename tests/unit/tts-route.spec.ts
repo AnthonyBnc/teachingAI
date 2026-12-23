@@ -71,6 +71,9 @@ test("POST returns the service's audio", async () => {
   expect(res.headers.get("content-type")).toBe("audio/wav");
   expect(new Uint8Array(await res.arrayBuffer()).slice(0, 4)).toEqual(new Uint8Array([82, 73, 70, 70]));
   expect(seen[0]).toMatchObject({ url: "http://tts.local:8001/tts", auth: null, body: { text: "Xin chào các em.", voice: "Binh" } });
+  // VieNeu 3.x voices are Vietnamese names with spaces.
+  expect((await post({ text: "Xin chào.", voice: "Hải Đăng" })).status).toBe(200);
+  expect(seen[1].body).toEqual({ text: "Xin chào.", voice: "Hải Đăng" });
 });
 
 test("POST passes on service errors without audio", async () => {

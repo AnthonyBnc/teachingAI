@@ -22,42 +22,43 @@ Then do step 3.
 
 ## 2. Install and run the model
 
-Needs Python 3.10+ and [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (Ubuntu:
-`sudo apt install espeak-ng`; macOS: `brew install espeak-ng`; Windows: the installer from its releases page).
+Use **Python 3.10, 3.11 or 3.12** (3.13 and 3.14 may lack some of the packages). Create an environment
+for the service and install into it. On Windows:
 
 ```bash
-python3 -m venv .venv-tts
+py -3.12 -m venv .venv-tts
 ```
 
 ```bash
-source .venv-tts/bin/activate
+.venv-tts\Scripts\python -m pip install -r tts-server/requirements.txt
 ```
 
 ```bash
-pip install -r tts-server/requirements.txt
+.venv-tts\Scripts\python tts-server/server.py
 ```
 
-On Windows, install with
-`pip install vieneu --extra-index-url https://pnnbao97.github.io/llama-cpp-python-v0.3.16/cpu/`.
+On macOS / Linux, use `python3.12 -m venv .venv-tts`, then `.venv-tts/bin/python` in the other two commands.
 
-Start the service (the first start downloads the model from Hugging Face):
-
-```bash
-python tts-server/server.py
-```
+Calling the environment's own `python` means you don't have to activate it, and the package and the
+server always use the same Python. The first start downloads the model from Hugging Face; wait for
+the line `VieNeu TTS service on http://127.0.0.1:8001 …` before starting the app.
 
 Options:
 
 | Option | Default | |
 | --- | --- | --- |
-| `--backbone` | the package default (`pnnbao-ump/VieNeu-TTS-0.3B-q4-gguf`) | model repo or local GGUF file |
-| `--device` | `cpu` | `cuda` on an NVIDIA GPU |
-| `--codec` | the package default | audio codec repo |
+| `--mode` | `v3turbo` | `v3nano`: about 3x faster, lower quality, for weak CPUs |
+| `--precision` | `fp32` | `int8`: v3 Turbo on CPU about 1.6x faster (needs a CPU with VNNI) |
+| `--device` | `auto` | `cpu` or `cuda` |
+| `--backbone` | the package default | another model repo (e.g. a fine-tune) |
 | `--voices-dir` | none | cloned voices, see below |
 | `--host` / `--port` | `127.0.0.1` / `8001` | use `--host 0.0.0.0` only behind a firewall or with a token |
 
 It prints the time each sentence takes. For a lesson to flow, a sentence should take less time to
-make than to play. On a CPU, the quantized 0.3B GGUF models are the fastest.
+make than to play. On an ordinary desktop CPU, v3 Turbo makes speech faster than real time; if it
+can't keep up on your machine, try `--precision int8` or `--mode v3nano`.
+
+The service also works with the older VieNeu 1.x package (`vieneu_tts`), if that is what is installed.
 
 ## 3. Point the app at it
 
@@ -86,24 +87,22 @@ the browser never sees them. A serverless host such as Vercel can't run the mode
 
 ## Cloned voices
 
-Put `<id>.wav` (3–10 seconds of clear speech) and `<id>.txt` (its exact transcript) in a folder and
-start with `--voices-dir that-folder`. Each pair becomes a voice. Only clone a voice with the
-speaker's consent.
+Put `<id>.wav` files (3–10 seconds of clear speech each) in a folder and start with
+`--voices-dir that-folder`. Each file becomes a voice named after it. (VieNeu 1.x also needs
+`<id>.txt` with the exact transcript; v3 Nano can't clone.) Only clone a voice with the speaker's
+consent.
 
 ## Licences
 
-- **VieNeu-TTS-0.3B** (the package default, and its GGUF versions): CC BY-NC 4.0, **non-commercial
-  use only** unless the author gives permission.
-- **VieNeu-TTS 0.5B**: Apache 2.0 (pass its repo with `--backbone`).
-
-Check the model card of the version you use before using it in a product. The package also adds an
-inaudible watermark (Perth) to the audio.
+The `vieneu` package (3.x) and the v3 Turbo model are published under Apache 2.0. Check the model card
+of the version you use before putting it in a product: older models differ (VieNeu-TTS-0.3B from 1.x
+is CC BY-NC 4.0, non-commercial only).
 
 ## API
 
 | Request | Answer |
 | --- | --- |
-| `GET /health` | `{"ok": true, "model": "...", "voices": [{"id": "Binh", "name": "Bình (nam miền Bắc)"}]}` |
-| `POST /tts` with `{"text": "...", "voice": "Binh"}` | `audio/wav`, 24 kHz mono 16-bit |
+| `GET /health` | `{"ok": true, "model": "...", "voices": [{"id": "Hải Đăng", "name": "Hải Đăng — …"}]}` (default voice first) |
+| `POST /tts` with `{"text": "...", "voice": "Hải Đăng"}` | `audio/wav`, mono 16-bit (48 kHz for v3 Turbo) |
 
 Any service with this API works, so another TTS model can replace VieNeu without changing the app.
