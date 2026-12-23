@@ -36,11 +36,85 @@ let parsed: Promise<GLTF> | null = null;
 function loadCat(): Promise<GLTF> {
   parsed ??= fetchCatModel()
     .then((bytes) => new GLTFLoader().parseAsync(bytes, "/models/"))
+    .then((gltf) => {
+      softenWave(gltf);
+      return gltf;
+    })
     .catch((e) => {
       parsed = null;
       throw e;
     });
   return parsed;
+}
+
+/**
+ * The model's Wave bends the right elbow about 90 degrees with a twist, which the round arm can't
+ * take: it creases on the inside and bulges at the joint. This keeps less than half of that bend
+ * and lifts the upper arm (up and out, beside the head) so the paw still ends up high, keeping the
+ * paw's back-and-forth swing as it was. The fix fades in as the arm rises, so raising and lowering
+ * the arm look as before.
+ */
+const ELBOW_KEEP = 0.45;
+const LIFT_UP = -55 * THREE.MathUtils.DEG2RAD; // about the cat's left-right axis
+const LIFT_OUT = 40 * THREE.MathUtils.DEG2RAD; // about its front-back axis, away from the face
+
+function softenWave(gltf: GLTF) {
+  const clip = gltf.animations.find((c) => c.name === "Wave");
+  const upper = clip?.tracks.find((t) => t.name === "upperarmR.quaternion");
+  const fore = clip?.tracks.find((t) => t.name === "forearmR.quaternion");
+  const upperBone = gltf.scene.getObjectByName("upperarmR");
+  const foreBone = gltf.scene.getObjectByName("forearmR");
+  const chest = upperBone?.parent;
+  if (!upper || !fore || !upperBone || !foreBone || !chest) return;
+  gltf.scene.updateMatrixWorld(true);
+
+  const quat = (v: ArrayLike<number>, i: number) => new THREE.Quaternion().fromArray(v as number[], i * 4);
+  // How far the arm is raised at each key (0 at the start pose, 1 when fully up) by the upper arm.
+  const sampler = new THREE.QuaternionLinearInterpolant(upper.times, upper.values, 4, new Float32Array(4));
+  const start = quat(upper.values, 0);
+  const raise = (time: number) => quat(sampler.evaluate(time), 0).angleTo(start);
+  let most = 0;
+  for (const t of upper.times) most = Math.max(most, raise(t));
+  if (most < 0.3) return;
+  const weight = (time: number) => THREE.MathUtils.smoothstep(raise(time) / most, 0.15, 0.85);
+
+  // The upper arm: rotated in the chest's space (up, then out).
+  const chestQ = chest.getWorldQuaternion(new THREE.Quaternion());
+  const lift = new THREE.Quaternion()
+    .setFromAxisAngle(new THREE.Vector3(0, 0, 1), LIFT_OUT)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), LIFT_UP));
+  const liftLocal = chestQ.clone().invert().multiply(lift).multiply(chestQ);
+  const ident = new THREE.Quaternion();
+  for (let i = 0; i < upper.times.length; i++) {
+    const q = quat(upper.values, i);
+    q.premultiply(ident.clone().slerp(liftLocal, weight(upper.times[i])));
+    q.toArray(upper.values as unknown as number[], i * 4);
+  }
+
+  // The forearm: the held bend is pulled toward the bind pose; the wave's swing around it stays.
+  const keys = fore.times.length;
+  const held = new THREE.Vector4();
+  let n = 0;
+  const first = quat(fore.values, 0);
+  for (let i = 0; i < keys; i++) {
+    if (weight(fore.times[i]) < 0.95) continue;
+    const q = quat(fore.values, i);
+    if (q.dot(first) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    held.add(new THREE.Vector4(q.x, q.y, q.z, q.w));
+    n++;
+  }
+  if (!n) return;
+  held.normalize();
+  const mean = new THREE.Quaternion(held.x, held.y, held.z, held.w);
+  const softened = foreBone.quaternion.clone().slerp(mean, ELBOW_KEEP);
+  const meanInv = mean.clone().invert();
+  for (let i = 0; i < keys; i++) {
+    const q = quat(fore.values, i);
+    const swing = meanInv.clone().multiply(q); // this key's offset from the held bend
+    const target = softened.clone().multiply(swing);
+    q.slerp(target, weight(fore.times[i]));
+    q.toArray(fore.values as unknown as number[], i * 4);
+  }
 }
 
 interface Rig {
