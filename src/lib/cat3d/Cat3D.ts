@@ -211,8 +211,7 @@ export class Cat3D {
     this.head.position.set(0, 1.3, 0);
     this.body.add(this.head);
     const skull = this.part(new THREE.SphereGeometry(0.5, 48, 32), fur);
-    skull.scale.set(1.12, 0.92, 0.95);
-    skull.rotation.y = Math.PI / 2;
+    skull.scale.set(1.12, 0.92, 0.86);
     this.head.add(skull);
     for (const s of [-1, 1]) {
       const cheek = this.part(new THREE.SphereGeometry(0.2, 24, 16), furPlain, 0.015);
@@ -305,8 +304,8 @@ export class Cat3D {
     // Ears with pink insides
     for (const s of [-1, 1]) {
       const ear = new THREE.Group();
-      ear.position.set(s * 0.3, 0.36, -0.02);
-      ear.rotation.z = -s * 0.35;
+      ear.position.set(s * 0.4, 0.36, 0.02);
+      ear.rotation.z = -s * 0.5;
       const outer = this.part(new THREE.ConeGeometry(0.16, 0.3, 4, 1), furPlain, 0.015);
       outer.rotation.y = Math.PI / 4;
       outer.scale.z = 0.5;
@@ -347,10 +346,10 @@ export class Cat3D {
 
     // Graduation cap with tassel
     const cap = new THREE.Group();
-    cap.position.set(0.02, 0.43, -0.02);
-    cap.rotation.set(-0.12, 0, 0.12);
-    const crown = this.part(new THREE.CylinderGeometry(0.3, 0.33, 0.16, 32), navy, 0.012);
-    const board = this.part(new THREE.BoxGeometry(0.78, 0.04, 0.78), navy, 0.012);
+    cap.position.set(0.02, 0.47, -0.04);
+    cap.rotation.set(-0.12, 0, 0.1);
+    const crown = this.part(new THREE.CylinderGeometry(0.24, 0.27, 0.14, 32), navy, 0.012);
+    const board = this.part(new THREE.BoxGeometry(0.62, 0.04, 0.62), navy, 0.012);
     board.position.y = 0.1;
     board.rotation.y = Math.PI / 4;
     const button = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 12), teal);
@@ -456,7 +455,7 @@ export class Cat3D {
     this.ears.forEach((ear, i) => {
       const s = i === 0 ? -1 : 1;
       const twitch = Math.sin(t * 9 + i) > 0.985 ? 0.25 : 0;
-      const target = -s * (pose === "listen" ? 0.15 : 0.35) + twitch * s;
+      const target = -s * (pose === "listen" ? 0.3 : 0.5) + twitch * s;
       ear.rotation.z += (target - ear.rotation.z) * Math.min(1, dt * 12);
     });
 

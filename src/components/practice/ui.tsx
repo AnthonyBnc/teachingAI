@@ -159,7 +159,7 @@ export function CatStage({ pose, speaking }: { pose: Pose; speaking: boolean }) 
           </div>
         )}
       </div>
-      <div className="fx-seg absolute bottom-5 left-5 z-20 rounded-lg bg-white/80 text-xs shadow max-sm:hidden" role="group" aria-label="Kiểu mèo">
+      <div className="fx-seg absolute bottom-5 left-20 z-20 rounded-lg bg-white/80 text-xs shadow max-sm:hidden" role="group" aria-label="Kiểu mèo">
         {(["3d", "2d"] as const).map((m) => (
           <button key={m} aria-pressed={mode === m} onClick={() => choose(m)} className="!min-h-8 !px-3 !py-1 font-semibold uppercase">
             {m}
