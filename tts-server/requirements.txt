@@ -1,0 +1,3 @@
+# VieNeu-TTS (https://github.com/pnnbao97/VieNeu-TTS). Also needs eSpeak NG installed on the system.
+# On Windows install with: pip install vieneu --extra-index-url https://pnnbao97.github.io/llama-cpp-python-v0.3.16/cpu/
+vieneu>=1.1.2

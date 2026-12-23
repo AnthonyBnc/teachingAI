@@ -9,6 +9,16 @@ export interface VoiceOption {
   uri: string;
   name: string;
   lang: string;
+  /** A voice of the TTS server (VieNeu-TTS) rather than of the browser. */
+  server?: boolean;
+}
+
+/** The TTS server, as the app sees it. */
+export interface TtsView {
+  configured: boolean;
+  online: boolean;
+  model: string;
+  error: string | null;
 }
 
 export interface NarrationView {
@@ -19,6 +29,8 @@ export interface NarrationView {
   depth: number;
   texts: string[];
   segmentIds: string[];
+  /** The voice is fetching the current sentence's audio (TTS server). */
+  loading?: boolean;
 }
 
 export type AiEngine = "gemini" | "simulated";
@@ -44,7 +56,8 @@ export interface LessonState {
   feed: FeedItem[];
   settings: Settings;
   voices: VoiceOption[];
-  engine: "browser" | "simulated";
+  engine: "browser" | "simulated" | "server";
+  tts: TtsView;
   resumeCountdown: number | null;
   waitCountdown: number | null;
   waitTotal: number;
@@ -99,6 +112,7 @@ export function initialState(): LessonState {
     settings: { rate: 1, volume: 0.8, voiceURI: null, language: "vi", uiLanguage: "vi", difficulty: "intermediate", waitSeconds: 8 },
     voices: [],
     engine: "simulated",
+    tts: { configured: false, online: false, model: "", error: null },
     resumeCountdown: null,
     waitCountdown: null,
     waitTotal: 0,

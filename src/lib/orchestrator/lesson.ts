@@ -19,11 +19,12 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
+import { SERVER_VOICE_PREFIX, ServerSpeechBackend, type TtsError, type TtsStatus } from "@/lib/speech/server-tts";
 import { LessonCore } from "./core";
 import { MESSAGES } from "./messages";
 import { ExplanationPrefetcher } from "./prefetch";
 import { QuestionHandler } from "./questions";
-import { SIMULATED_VOICE, sleep, type AiEngine, type LessonState } from "./state";
+import { SIMULATED_VOICE, sleep, type AiEngine, type LessonState, type VoiceOption } from "./state";
 import { TeachingLoop } from "./teaching";
 import { VoiceInput } from "./voice-input";
 
@@ -58,6 +59,8 @@ export class LessonOrchestrator {
   private voice = new VoiceInput(this.core, (text) => this.askQuestion(text, "Student (spoken)"));
   private geminiModel: TeachingModel | null = null;
   private initialised = false;
+  /** The user picked a voice themselves, so a TTS server found later doesn't replace it. */
+  private voiceChosen = false;
   private demoRun = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
   /** Which language's demo files are loaded, if the loaded files are the demo files. */
@@ -115,6 +118,33 @@ export class LessonOrchestrator {
     } else {
       this.set({ voices: [], engine: "simulated", settings: { ...this.state.settings, voiceURI: SIMULATED_VOICE } });
     }
+    await this.detectTts();
+  }
+
+  /**
+   * Looks for the TTS server (VieNeu-TTS behind /api/tts). Its voices join the voice list and,
+   * when the lesson is in Vietnamese, the first one becomes the voice.
+   */
+  private async detectTts() {
+    let status: TtsStatus | null = null;
+    try {
+      const res = await fetch("/api/tts", { cache: "no-store" });
+      if (res.ok) status = (await res.json()) as TtsStatus;
+    } catch {
+      status = null;
+    }
+    if (!status?.configured) return;
+    const server: VoiceOption[] = status.online ? status.voices.map((v) => ({ uri: SERVER_VOICE_PREFIX + v.id, name: v.name, lang: "vi-VN", server: true })) : [];
+    this.set({
+      tts: { configured: true, online: status.online, model: status.model ?? "", error: status.error ?? null },
+      voices: [...server, ...this.state.voices.filter((v) => !v.server)],
+    });
+    if (server.length && !this.voiceChosen && this.state.settings.language === "vi") this.applyVoice(server[0].uri);
+  }
+
+  /** The loudness of the voice playing in this window (0..1), or null when it isn't real audio. */
+  audioLevel(): number | null {
+    return this.narrator.level();
   }
 
   dispose() {
@@ -464,14 +494,35 @@ export class LessonOrchestrator {
   }
 
   setVoice(uri: string) {
+    this.voiceChosen = true;
+    this.applyVoice(uri);
+  }
+
+  private applyVoice(uri: string) {
+    let engine: LessonState["engine"];
     if (uri === SIMULATED_VOICE) {
       this.narrator.setBackend(new SimulatedSpeechBackend());
+      engine = "simulated";
+    } else if (uri.startsWith(SERVER_VOICE_PREFIX)) {
+      this.narrator.setBackend(new ServerSpeechBackend(uri.slice(SERVER_VOICE_PREFIX.length), (err) => this.onTtsFailure(uri, err)));
+      engine = "server";
+      if (this.state.tts.error) this.set({ tts: { ...this.state.tts, error: null } });
     } else {
       const v = this.core.browserVoices.find((x) => x.voiceURI === uri) ?? null;
       this.narrator.setBackend(new BrowserSpeechBackend());
       this.narrator.setVoice(v, v?.lang ?? LANGUAGE_LABELS[this.state.settings.language].bcp47);
+      engine = "browser";
     }
-    this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine: uri === SIMULATED_VOICE ? "simulated" : "browser" });
+    this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine });
+  }
+
+  /** The TTS server failed: continue the same sentence with a browser voice (or silently). */
+  private onTtsFailure(uri: string, err: TtsError) {
+    if (this.state.settings.voiceURI !== uri) return;
+    const fallback = this.core.pickVoice(this.state.settings.language)?.voiceURI ?? SIMULATED_VOICE;
+    this.applyVoice(fallback);
+    this.set({ tts: { ...this.state.tts, error: err.message } });
+    this.core.decision(this.t.ttsFailed(err.message));
   }
 
   /** Interface language (Vietnamese or English). The teaching language follows it. */
@@ -487,11 +538,17 @@ export class LessonOrchestrator {
     if (language === this.state.settings.language) return;
     const v = this.core.pickVoice(language);
     let voiceURI = this.state.settings.voiceURI;
-    if (v && voiceURI !== SIMULATED_VOICE) {
+    const onServer = !!voiceURI?.startsWith(SERVER_VOICE_PREFIX);
+    if (v && voiceURI !== SIMULATED_VOICE && !onServer) {
       voiceURI = v.voiceURI;
       this.narrator.setVoice(v, v.lang);
     }
     this.set({ settings: { ...this.state.settings, language, voiceURI } });
+    // The TTS server's voices are Vietnamese: other languages use a browser voice, and coming
+    // back to Vietnamese returns to the server voice unless the user chose another one.
+    const serverVoice = this.state.voices.find((x) => x.server);
+    if (onServer && language !== "vi") this.applyVoice(v?.voiceURI ?? SIMULATED_VOICE);
+    else if (!onServer && language === "vi" && serverVoice && !this.voiceChosen) this.applyVoice(serverVoice.uri);
     this.prefetch.refresh();
 
     // The demo files come in Vietnamese and English: switch to the set that matches.
