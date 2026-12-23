@@ -53,6 +53,15 @@ test("GET reports a service that is configured but down", async () => {
   expect(status.error).toContain("nothing is listening at tts.local:8001");
 });
 
+test("GET explains an https URL pointing at the plain-http service", async () => {
+  process.env.VIENEU_TTS_URL = "https://127.0.0.1:8001";
+  fakeService(() => {
+    throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ERR_SSL_PACKET_LENGTH_TOO_LONG" } });
+  });
+  const status = await (await GET()).json();
+  expect(status.error).toContain("Use http://127.0.0.1:8001");
+});
+
 test("POST validates the request before calling the service", async () => {
   process.env.VIENEU_TTS_URL = "http://tts.local:8001";
   fakeService(wav);

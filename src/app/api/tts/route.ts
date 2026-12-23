@@ -119,6 +119,8 @@ function describe(err: unknown, base: string): string {
   if (codes.includes("ECONNREFUSED")) return `nothing is listening at ${at} (connection refused). Is the service running on that address and port?`;
   if (codes.includes("ENOTFOUND") || codes.includes("EAI_AGAIN")) return `the host in VIENEU_TTS_URL (${at}) could not be found`;
   if (codes.includes("ETIMEDOUT") || codes.includes("UND_ERR_CONNECT_TIMEOUT")) return `connecting to ${at} timed out (a firewall, or the wrong address?)`;
+  if (codes.some((c) => c.startsWith("ERR_SSL") || c === "EPROTO") && base.startsWith("https:"))
+    return `VIENEU_TTS_URL starts with https://, but the service at ${at} speaks plain http. Use http://${at}`;
   if (codes.includes("ECONNRESET") || codes.includes("UND_ERR_SOCKET")) return `the service at ${at} closed the connection`;
   const detail = codes.length ? codes.join(", ") : cause?.message;
   return `${e?.message || String(err)}${detail ? ` (${detail})` : ""} at ${at}`.slice(0, 240);
