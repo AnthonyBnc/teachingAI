@@ -23,7 +23,7 @@ const POSE: Record<Pose, CatPose> = {
   laugh: "laugh",
   dash: "laugh",
   dizzy: "dizzy",
-  sleep: "idle",
+  sleep: "sleep",
 };
 
 /** The study cat in the Standard chat, with the lesson's lip sync. */
