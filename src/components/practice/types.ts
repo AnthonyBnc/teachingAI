@@ -21,4 +21,6 @@ export interface ActivityDeps {
   listenNext(): void;
   /** Empties the answer box. */
   clearInput(): void;
+  /** Plus plan: AI topics, AI grading and asking the cat. */
+  plus: boolean;
 }

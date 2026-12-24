@@ -2,6 +2,7 @@
 // Practice mode: the study cat stands in a room and practises the lesson with the student —
 // quiz (asks, listens, grades, explains), flashcards, or free questions — by voice or text.
 import { useCallback, useRef, useState } from "react";
+import { RotateCcw, Sparkles } from "lucide-react";
 import { DEMO_CONTEXT, DEMO_QUESTIONS } from "@/lib/practice/bank";
 import { ChatPanel } from "./ChatPanel";
 import { FlashPanel } from "./FlashPanel";
@@ -10,7 +11,7 @@ import { QuizPanel } from "./QuizPanel";
 import { RoomBackdrop } from "./RoomBackdrop";
 import type { PokeKind } from "@/lib/cat3d/Cat3D";
 import type { Activity, ActivityDeps } from "./types";
-import { ActivityMenu, CatStage, ChatBubbleButton, ChatDrawer, QuizProgress, SpeechBubble, TopBar } from "./ui";
+import { ActivityMenu, CatStage, PlanSwitch, SpeedPicker, type NavTool, type Plan, ChatBubbleButton, ChatDrawer, QuizProgress, SpeechBubble, TopBar } from "./ui";
 import { useCatChat } from "./useCatChat";
 import { useCatVoice } from "./useCatVoice";
 import { useFlashcards } from "./useFlashcards";
@@ -19,8 +20,15 @@ import { useQuiz } from "./useQuiz";
 
 const GREETING = "Chào bạn! Mình là mèo học tập. Hôm nay mình cùng ôn bài nhé, chọn chủ đề rồi bấm Bắt đầu!";
 
-export function PracticeApp() {
-  const cat = useCatVoice(GREETING);
+export function PracticeApp({ initialPlan = "standard" }: { initialPlan?: Plan }) {
+  const [plan, setPlanState] = useState<Plan>(initialPlan);
+  const plus = plan === "plus";
+  // Switching plan keeps the page (and the 3D cat) as it is: only the URL and the features change.
+  const setPlan = (p: Plan) => {
+    setPlanState(p);
+    window.history.replaceState(null, "", `/practice?plan=${p}`);
+  };
+  const cat = useCatVoice(GREETING, plus);
   const [activity, setActivity] = useState<Activity>("quiz");
   const [reply, setReply] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
@@ -38,7 +46,7 @@ export function PracticeApp() {
   const listenNext = useCallback(() => {
     if (autoRef.current) mic.start();
   }, [mic.start]); // eslint-disable-line react-hooks/exhaustive-deps
-  const deps: ActivityDeps = { cat, stopMic: mic.stop, listenNext, clearInput };
+  const deps: ActivityDeps = { cat, stopMic: mic.stop, listenNext, clearInput, plus };
 
   const quiz = useQuiz(deps);
   const deck = quiz.questions.length ? quiz.questions : DEMO_QUESTIONS;
@@ -75,6 +83,36 @@ export function PracticeApp() {
     }
   };
 
+  // Functions in the top nav (Plus ones are locked on Standard).
+  const tools: NavTool[] = [
+    {
+      id: "ai-topic",
+      label: "Chủ đề AI",
+      Icon: Sparkles,
+      plus: true,
+      active: !chatOpen && activity === "quiz" && quiz.phase === "setup" && !quiz.useDemo,
+      onClick: () => {
+        reset();
+        setChatOpen(false);
+        setActivity("quiz");
+        quiz.aiTopic();
+      },
+    },
+    {
+      id: "retry",
+      label: quiz.wrongCount ? `Ôn câu sai (${quiz.wrongCount})` : "Ôn câu sai",
+      Icon: RotateCcw,
+      plus: true,
+      disabled: !quiz.wrongCount,
+      onClick: () => {
+        reset();
+        setChatOpen(false);
+        setActivity("quiz");
+        quiz.retryWrong();
+      },
+    },
+  ];
+
   const pose = catPose({
     activity: mode,
     speaking: cat.speaking,
@@ -110,7 +148,17 @@ export function PracticeApp() {
 
       <TopBar
         cat={cat}
-        nav={<ActivityMenu value={chatOpen ? ("chat" as Activity) : activity} onChange={switchActivity} />}
+        plan={
+          <PlanSwitch
+            plan={plan}
+            onChange={(p) => {
+              if (p === "standard" && chatOpen) toggleChat();
+              setPlan(p);
+            }}
+          />
+        }
+        extra={plus ? <SpeedPicker /> : undefined}
+        nav={<ActivityMenu value={chatOpen ? ("chat" as Activity) : activity} onChange={switchActivity} tools={tools} locked={!plus} onUnlock={() => setPlan("plus")} />}
         progress={
           activity === "quiz" && quiz.questions.length > 0 && quiz.phase !== "setup" ? (
             <QuizProgress total={quiz.questions.length} index={quiz.index} correct={quiz.questions.map((_, i) => quiz.results[i]?.correct)} done={quiz.phase === "done"} />
@@ -129,16 +177,22 @@ export function PracticeApp() {
       {/* quiz / flashcards, under the cat */}
       <div className="absolute inset-x-0 bottom-0 z-20 p-3 transition-[right] sm:p-4 sm:pr-[200px] lg:pr-4 [.chat-open_&]:lg:right-[420px]">
         <div className="mx-auto max-w-[760px] rounded-3xl bg-white/90 p-3 shadow-2xl backdrop-blur sm:p-4">
-          {activity === "quiz" && <QuizPanel quiz={quiz} mic={mic} reply={chatOpen ? "" : reply} setReply={setReply} autoListen={autoListen} setAutoListen={setAutoListen} />}
+          {activity === "quiz" && (
+            <QuizPanel quiz={quiz} mic={mic} reply={chatOpen ? "" : reply} setReply={setReply} autoListen={autoListen} setAutoListen={setAutoListen} plus={plus} onUnlock={() => setPlan("plus")} />
+          )}
           {activity === "flash" && <FlashPanel cards={cards} mic={mic} />}
         </div>
       </div>
 
-      {/* free questions: a chat drawer on the right */}
-      <ChatDrawer open={chatOpen} onClose={toggleChat}>
-        <ChatPanel chat={chat} mic={mic} reply={chatOpen ? reply : ""} setReply={setReply} />
-      </ChatDrawer>
-      <ChatBubbleButton open={chatOpen} onClick={toggleChat} />
+      {/* free questions (Plus): a chat drawer on the right */}
+      {plus && (
+        <>
+          <ChatDrawer open={chatOpen} onClose={toggleChat}>
+            <ChatPanel chat={chat} mic={mic} reply={chatOpen ? reply : ""} setReply={setReply} />
+          </ChatDrawer>
+          <ChatBubbleButton open={chatOpen} onClick={toggleChat} />
+        </>
+      )}
     </div>
   );
 }

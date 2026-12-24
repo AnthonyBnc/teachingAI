@@ -11,7 +11,7 @@ import type { ActivityDeps, QuizPhase, QuizResult } from "./types";
 const looksLikeQuestion = (text: string) =>
   /\?\s*$|^(tại sao|vì sao|sao |cho mình hỏi|mèo ơi|giải thích|là gì|thế nào|như thế nào|nghĩa là gì)|( là gì| thế nào| như nào| nghĩa là gì)\s*$/i.test(text.trim());
 
-export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) {
+export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: ActivityDeps) {
   const [phase, setPhase] = useState<QuizPhase>("setup");
   const [topic, setTopic] = useState("");
   const [useDemo, setUseDemo] = useState(true);
@@ -43,7 +43,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) 
 
   const start = async () => {
     setResults([]);
-    if (useDemo || !topic.trim()) {
+    if (!plus || useDemo || !topic.trim()) {
       setQuestions(DEMO_QUESTIONS);
       return void ask(DEMO_QUESTIONS, 0);
     }
@@ -76,7 +76,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) 
 
   const submit = async (text: string) => {
     if (!q || !text.trim() || phase === "checking" || phase === "feedback" || phase === "chatting") return;
-    if (askMode || (looksLikeQuestion(text) && !(q.options && matchOption(text, q.options)))) return askBack(text.trim());
+    if (plus && (askMode || looksLikeQuestion(text)) && (askMode || !(q.options && matchOption(text, q.options)))) return askBack(text.trim());
     stopMic();
     cat.hush();
     const answer = q.options ? (matchOption(text, q.options) ?? text.trim()) : text.trim();
@@ -85,7 +85,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) 
     cat.setLine("Để mình xem nào…");
     let correct = gradeLocally(q, answer);
     let feedback = "";
-    if (!q.options) {
+    if (plus && !q.options) {
       const verdict = await checkAnswer(q, answer, context);
       if (verdict) ({ correct, feedback } = verdict);
     }
@@ -93,6 +93,20 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) 
     setResults((rs) => [...rs, { question: q, reply: answer, correct, feedback }]);
     setPhase("feedback");
     await cat.say(feedback);
+  };
+
+  /** Plus: a hint from the AI without giving the answer away. */
+  const hint = () => askBack("Cho mình một gợi ý cho câu này, đừng nói đáp án nhé.");
+
+  /** Plus: practise again only the questions answered wrong. */
+  const wrongCount = results.filter((r) => !r.correct).length;
+  const retryWrong = () => {
+    const wrong = results.filter((r) => !r.correct).map((r) => r.question);
+    if (!wrong.length) return;
+    cat.hush();
+    setResults([]);
+    setQuestions(wrong);
+    void ask(wrong, 0);
   };
 
   const next = async () => {
@@ -110,13 +124,20 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput }: ActivityDeps) 
     cat.setLine("Bạn muốn ôn chủ đề nào tiếp?");
   };
 
+  /** Plus: back to the topic box, ready for the AI to write questions. */
+  const aiTopic = () => {
+    changeTopic();
+    setUseDemo(false);
+    cat.setLine("Bạn muốn ôn chủ đề gì? Gõ vào ô Chủ đề khác, mình sẽ soạn câu hỏi cho bạn!");
+  };
+
   /** The bubble's line when coming back to this activity. */
   const resumeLine = () => (phase === "setup" ? "Chọn chủ đề rồi bấm Bắt đầu nhé!" : phase === "done" ? "Đây là kết quả của bạn." : (q?.prompt ?? ""));
 
   /** Reads the question (or the feedback) again. */
   const repeat = () => void cat.say(phase === "feedback" && last ? last.feedback : (q?.prompt ?? cat.line));
 
-  return { phase, topic, setTopic, useDemo, setUseDemo, questions, index, q, results, last, score, lastReply, askMode, setAskMode, start, submit, next, changeTopic, resumeLine, repeat };
+  return { hint, retryWrong, wrongCount, aiTopic, phase, topic, setTopic, useDemo, setUseDemo, questions, index, q, results, last, score, lastReply, askMode, setAskMode, start, submit, next, changeTopic, resumeLine, repeat };
 }
 
 export type Quiz = ReturnType<typeof useQuiz>;

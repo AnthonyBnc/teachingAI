@@ -20,6 +20,12 @@ export async function practiceVoices(): Promise<VoiceOption[]> {
 }
 
 let audio: HTMLAudioElement | null = null;
+let rate = 1;
+/** Reading speed (Plus): 0.75 slow … 1.25 fast. */
+export function setSpeechRate(r: number) {
+  rate = r;
+  if (audio) audio.playbackRate = r;
+}
 let token = 0;
 
 // ---- lip sync: how open the cat's mouth should be right now (0..1)
@@ -78,6 +84,7 @@ function browserSpeak(text: string, my: number): Promise<void> {
     const vi = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("vi"));
     if (vi) u.voice = vi;
     u.lang = vi?.lang ?? "vi-VN";
+    u.rate = rate;
     u.onstart = () => (browserTalking = true);
     u.onend = u.onerror = () => {
       browserTalking = false;
@@ -100,6 +107,7 @@ export async function speak(text: string, voice: string, onLoading?: (loading: b
     if (my !== token) return;
     const url = URL.createObjectURL(blob);
     const a = new Audio(url);
+    a.playbackRate = rate;
     audio = a;
     connectAnalyser(a);
     await new Promise<void>((resolve) => {

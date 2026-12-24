@@ -58,10 +58,13 @@ export function Landing() {
             <div className="grid gap-3 self-center px-5 pb-8 sm:py-8 sm:pr-[clamp(16px,2.6vw,40px)]">
               <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] font-black uppercase">AI đọc</h2>
               <p className="-mt-2 font-semibold">Bản Standard</p>
-              <p className="max-w-[34ch]">Mèo đọc câu hỏi, học sinh trả lời bằng giọng nói, gõ hoặc bấm. Có hỏi đáp, flashcard và hỏi mèo tự do.</p>
+              <p className="max-w-[34ch]">Mèo đọc câu hỏi, học sinh trả lời bằng giọng nói, gõ hoặc bấm. Standard: hỏi đáp và flashcard với bài mẫu. Plus: thêm chủ đề bất kỳ do AI soạn và chấm, gợi ý, ôn lại câu sai, hỏi mèo, đủ giọng đọc và chỉnh tốc độ.</p>
               <div className="mt-2 flex flex-wrap gap-2.5">
-                <Link href="/practice" className="fx-btn">
+                <Link href="/practice?plan=standard" className="fx-btn">
                   Vào lớp với mèo
+                </Link>
+                <Link href="/practice?plan=plus" className="fx-btn ghost">
+                  Bản Plus
                 </Link>
                 <button className="fx-btn ghost" onClick={() => void tryVoice("cat", "Xin chào cả lớp! Mình là mèo AI, hôm nay mình học cùng các bạn nhé.")}>
                   {playing === "cat" ? "Dừng" : "Nghe thử"}

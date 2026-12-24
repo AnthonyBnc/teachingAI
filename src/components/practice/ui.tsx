@@ -1,6 +1,7 @@
 "use client";
 // Building blocks of the practice screen.
 import { useEffect, useState } from "react";
+import { setSpeechRate } from "./speech";
 import Link from "next/link";
 import { ArrowLeft, Layers, ListChecks, Loader2, MessagesSquare, Mic, Send, Square, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -51,7 +52,11 @@ export function AnswerBox(props: { mic: MicState; value: string; onChange(v: str
           placeholder={mic.recording ? "Mình đang nghe…" : props.placeholder}
           className={cn("h-12 min-w-0 flex-1 rounded-full border-2 bg-white px-4 text-[15px] outline-none focus:border-indigo-400", mic.recording ? "border-rose-300" : "border-slate-200")}
         />
-        <button type="submit" disabled={!value.trim() || busy} className="flex h-12 items-center gap-1.5 rounded-full bg-indigo-600 px-4 font-semibold text-white shadow hover:bg-indigo-500 disabled:opacity-40">
+        <button
+          type="submit"
+          disabled={!value.trim() || busy}
+          className="flex h-12 items-center gap-1.5 rounded-full bg-indigo-600 px-4 font-semibold text-white shadow hover:bg-indigo-500 disabled:opacity-40"
+        >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           <span className="max-sm:hidden">{props.sendLabel}</span>
         </button>
@@ -65,30 +70,95 @@ const ACTIVITIES = [
   { id: "flash", label: "Flashcard", Icon: Layers },
 ] as const;
 
-/** Quiz / flashcards, as a nav in the top bar. */
-export function ActivityMenu({ value, onChange }: { value: Activity; onChange(a: Activity): void }) {
+/** A function in the top nav beside the activities; Plus ones are locked (link to Plus) on Standard. */
+export interface NavTool {
+  id: string;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  plus?: boolean;
+  active?: boolean;
+  disabled?: boolean;
+  onClick(): void;
+}
+
+const navBtn = (on: boolean) => cn("flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm font-semibold transition sm:px-3.5", on ? "bg-indigo-600 text-white shadow" : "text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent");
+
+/** Quiz / flashcards and the other functions, as a nav in the top bar. */
+export function ActivityMenu({ value, onChange, tools = [], locked = false, onUnlock }: { value: Activity; onChange(a: Activity): void; tools?: NavTool[]; locked?: boolean; onUnlock?(): void }) {
   return (
-    <nav className="flex h-10 gap-1 rounded-full bg-white/85 p-1 shadow-sm backdrop-blur" aria-label="Chọn hoạt động">
+    <nav className="no-scrollbar flex h-10 min-w-0 max-w-full gap-1 overflow-x-auto rounded-full bg-white/85 p-1 shadow-sm backdrop-blur" aria-label="Chọn hoạt động">
       {ACTIVITIES.map(({ id, label, Icon }) => (
-        <button key={id} onClick={() => onChange(id)} aria-pressed={value === id} className={cn("flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-3.5 text-sm font-semibold transition", value === id ? "bg-indigo-600 text-white shadow" : "text-slate-600 hover:bg-slate-100")}>
-          <Icon className="h-4 w-4" /> {label}
+        <button key={id} onClick={() => onChange(id)} aria-pressed={value === id} className={navBtn(value === id)}>
+          <Icon className="h-4 w-4" /> <span className={cn(value !== id && "max-sm:hidden")}>{label}</span>
+        </button>
+      ))}
+      {tools.map(({ id, label, Icon, plus, active, disabled, onClick }) =>
+        plus && locked ? (
+          <button key={id} onClick={onUnlock} title="Có trong bản Plus" className={navBtn(false)}>
+            <Icon className="h-4 w-4 opacity-60" /> <span className="opacity-60 max-sm:hidden">{label}</span>
+            <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold uppercase text-white">Plus</span>
+          </button>
+        ) : (
+          <button key={id} onClick={onClick} disabled={disabled} aria-pressed={!!active} aria-label={label} className={navBtn(!!active)}>
+            <Icon className="h-4 w-4" /> <span className={cn(!active && "max-sm:hidden")}>{label}</span>
+          </button>
+        ),
+      )}
+    </nav>
+  );
+}
+
+export type Plan = "standard" | "plus";
+
+/** Standard / Plus switch: Plus adds free chat with the cat. */
+export function PlanSwitch({ plan, onChange }: { plan: Plan; onChange(p: Plan): void }) {
+  return (
+    <nav className="flex h-10 shrink-0 gap-1 rounded-full bg-white/85 p-1 shadow-sm backdrop-blur" aria-label="Chọn gói">
+      {(["standard", "plus"] as const).map((p) => (
+        <button key={p} onClick={() => onChange(p)} aria-pressed={plan === p} className={cn("flex h-8 items-center whitespace-nowrap rounded-full px-2.5 text-sm font-bold transition sm:px-3", plan === p ? (p === "plus" ? "bg-amber-500 text-white shadow" : "bg-slate-800 text-white shadow") : "text-slate-600 hover:bg-slate-100")}>
+          {p === "plus" ? "Plus" : "Standard"}
         </button>
       ))}
     </nav>
   );
 }
 
-export function TopBar({ cat, nav, progress }: { cat: CatVoice; nav?: React.ReactNode; progress?: React.ReactNode }) {
+/** Plus: reading speed of the cat's voice. */
+export function SpeedPicker() {
+  const [r, setR] = useState(1);
+  const choose = (v: number) => {
+    setR(v);
+    setSpeechRate(v);
+  };
   return (
-    <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 p-3 sm:p-4">
+    <select value={r} onChange={(e) => choose(Number(e.target.value))} aria-label="Tốc độ đọc" className="h-10 rounded-full bg-white/80 px-3 text-sm font-medium text-slate-700 shadow-sm outline-none backdrop-blur max-sm:hidden">
+      <option value={0.75}>Chậm 0.75×</option>
+      <option value={1}>Tốc độ 1×</option>
+      <option value={1.25}>Nhanh 1.25×</option>
+    </select>
+  );
+}
+
+export function TopBar({ cat, nav, progress, plan, extra }: { cat: CatVoice; nav?: React.ReactNode; progress?: React.ReactNode; plan?: React.ReactNode; extra?: React.ReactNode }) {
+  return (
+    <header className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 p-3 sm:flex-nowrap sm:p-4">
       <Link href="/" className="flex h-10 items-center gap-1.5 rounded-full bg-white/80 px-3.5 text-sm font-medium text-slate-700 shadow-sm backdrop-blur hover:bg-white">
         <ArrowLeft className="h-4 w-4" /> <span className="max-sm:hidden">Trang chủ</span>
       </Link>
-      {nav}
+      {plan}
+      {/* phones: the activities get their own row (the chat button sits at its right end) */}
+      <div className="flex min-w-0 max-sm:order-last max-sm:w-[calc(100%-56px)]">{nav}</div>
       <span className="max-md:hidden">{progress}</span>
-      <div className="ml-auto flex h-10 items-center gap-1.5 rounded-full bg-white/80 pl-3 pr-1.5 shadow-sm backdrop-blur">
+      <div className="ml-auto" />
+      {extra}
+      <div className="flex h-10 items-center gap-1.5 rounded-full bg-white/80 pl-3 pr-1.5 shadow-sm backdrop-blur">
         {cat.loading ? <Loader2 className="h-4 w-4 animate-spin text-slate-500" /> : <Volume2 className="h-4 w-4 text-slate-500" />}
-        <select value={cat.voice} onChange={(e) => cat.setVoice(e.target.value)} className="h-8 w-[22px] rounded-full bg-transparent pr-1 text-sm text-slate-700 outline-none sm:w-auto sm:max-w-[200px]" aria-label="Giọng đọc">
+        <select
+          value={cat.voice}
+          onChange={(e) => cat.setVoice(e.target.value)}
+          className="h-8 w-[22px] rounded-full bg-transparent pr-1 text-sm text-slate-700 outline-none sm:w-auto sm:max-w-[200px]"
+          aria-label="Giọng đọc"
+        >
           {cat.voices.map((v) => (
             <option key={v.id} value={v.id}>
               {v.name}
@@ -105,7 +175,13 @@ export function QuizProgress({ total, index, correct, done }: { total: number; i
   return (
     <div className="flex h-10 items-center gap-1.5 rounded-full bg-white/80 px-3.5 shadow-sm backdrop-blur" aria-label={`Câu ${index + 1} trên ${total}`}>
       {Array.from({ length: total }, (_, i) => (
-        <span key={i} className={cn("h-2.5 w-2.5 rounded-full", correct[i] === true ? "bg-emerald-500" : correct[i] === false ? "bg-rose-500" : i === index && !done ? "bg-indigo-500 ring-2 ring-indigo-200" : "bg-slate-300")} />
+        <span
+          key={i}
+          className={cn(
+            "h-2.5 w-2.5 rounded-full",
+            correct[i] === true ? "bg-emerald-500" : correct[i] === false ? "bg-rose-500" : i === index && !done ? "bg-indigo-500 ring-2 ring-indigo-200" : "bg-slate-300",
+          )}
+        />
       ))}
       <span className="ml-1.5 text-sm font-semibold text-slate-700">
         {correct.filter(Boolean).length}/{total}
@@ -131,19 +207,9 @@ export function SpeechBubble({ label, line, onRepeat }: { label?: string; line: 
   );
 }
 
-export function CatStage({ pose, speaking, onPoke }: { pose: Pose; speaking: boolean; onPoke?(kind: PokeKind): void }) {
-  const [mode, setMode] = useState<"3d" | "2d">("3d");
-  useEffect(() => {
-    try {
-      if (localStorage.getItem("practice-cat") === "2d") setMode("2d");
-    } catch {}
-  }, []);
-  const choose = (m: "3d" | "2d") => {
-    setMode(m);
-    try {
-      localStorage.setItem("practice-cat", m);
-    } catch {}
-  };
+export function CatStage({ pose, speaking, onPoke, allow3d = true }: { pose: Pose; speaking: boolean; onPoke?(kind: PokeKind): void; allow3d?: boolean }) {
+  // Always the 3D cat; the 2D picture only if WebGL fails.
+  const [mode, setMode] = useState<"3d" | "2d">(allow3d ? "3d" : "2d");
   return (
     <>
       <div className="pointer-events-none absolute inset-x-0 bottom-[160px] top-[240px] z-0 flex items-end justify-center transition-[right] sm:bottom-[180px] sm:top-[210px] [.chat-open_&]:lg:right-[420px]">
@@ -153,19 +219,17 @@ export function CatStage({ pose, speaking, onPoke }: { pose: Pose; speaking: boo
             <Cat3DView pose={pose} speaking={speaking} onFail={() => setMode("2d")} onPoke={onPoke} />
           </div>
         ) : (
-          <div className="relative aspect-[410/370] h-full max-h-[520px] max-w-[94vw]" style={{ animation: speaking ? "cat-talk .45s ease-in-out infinite" : "cat-bob 3.2s ease-in-out infinite" }}>
+          <div
+            className="relative aspect-[410/370] h-full max-h-[520px] max-w-[94vw]"
+            style={{
+              animation: speaking ? "cat-talk .45s ease-in-out infinite" : "cat-bob 3.2s ease-in-out infinite",
+            }}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/mascot/${pose}.webp`} alt="Mèo học tập" className="absolute inset-0 h-full w-full object-contain object-bottom drop-shadow-[0_18px_24px_rgba(60,20,20,0.35)]" />
             {pose === "talk" && <CatMouth />}
           </div>
         )}
-      </div>
-      <div className="fx-seg absolute bottom-5 left-20 z-20 rounded-lg bg-white/80 text-xs shadow max-sm:hidden" role="group" aria-label="Kiểu mèo">
-        {(["3d", "2d"] as const).map((m) => (
-          <button key={m} aria-pressed={mode === m} onClick={() => choose(m)} className="!min-h-8 !px-3 !py-1 font-semibold uppercase">
-            {m}
-          </button>
-        ))}
       </div>
     </>
   );
