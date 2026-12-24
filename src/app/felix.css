@@ -46,3 +46,6 @@
 .fx-sw button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--navy); }
 .fx-grid-bg { background-color: var(--mist); background-image: linear-gradient(#ffffff80 1px, transparent 1px), linear-gradient(90deg, #ffffff80 1px, transparent 1px); background-size: 28px 28px; }
 .fx-wall-bg { background: linear-gradient(var(--wall) 0 74%, var(--wain) 74% 100%); }
+
+.no-scrollbar{scrollbar-width:none}
+.no-scrollbar::-webkit-scrollbar{display:none}
