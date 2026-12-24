@@ -11,6 +11,9 @@ test("Standard: the study cat waits, then answers a Vietnamese question from the
   expect(s.running).toBe(false);
   expect(s.textbook.fileName).toContain("quang-hop");
 
+  // The 3D study cat (public/models/cat.glb) replaces the drawn one once loaded.
+  await expect(page.locator("[data-cat=ready]")).toBeAttached({ timeout: 60_000 });
+
   await page.getByLabel("Câu hỏi của học sinh").fill("Quang hợp là gì?");
   await page.keyboard.press("Enter");
   await expect(page.locator("[data-pose=talk]")).toBeVisible();
@@ -33,6 +36,45 @@ test("Standard: the study cat waits, then answers a Vietnamese question from the
   expect(errors).toEqual([]);
 });
 
+test("Standard: quick actions stay on the topic just discussed, and the cat says mình/bạn", async ({ page }) => {
+  await openApp(page, { plan: "standard", lang: "vi" });
+  const box = page.getByLabel("Câu hỏi của học sinh");
+  const answers = (s: Awaited<ReturnType<typeof state>>) => s.feed.filter((f) => f.kind === "answer").length;
+  const ask = async (send: () => Promise<void>) => {
+    const before = answers(await state(page));
+    await send();
+    await until(page, `!s.answering && s.feed.filter((f) => f.kind === 'answer').length > ${before}`);
+    return lastFeed(await state(page), "answer").text;
+  };
+  const teacher = /(^|\s)(em|cô|các em)(\s|[,.!?])/i;
+
+  const first = await ask(async () => {
+    await box.fill("Vì sao lá cây có màu xanh?");
+    await page.keyboard.press("Enter");
+  });
+  expect(first).toContain("xanh lục");
+  expect(first).not.toMatch(teacher);
+
+  const quick = page.getByTestId("quick-actions");
+  const summary = await ask(() => quick.getByRole("button", { name: "Tóm tắt" }).click());
+  expect(summary).toContain("Mình tóm tắt nhanh");
+  expect(summary).toContain("xanh lục");
+  expect(summary).not.toContain("Tóm tắt đầu vào");
+
+  const quiz = await ask(() => quick.getByRole("button", { name: "Đố mình" }).click());
+  expect(quiz).toMatch(/^Đố bạn nè!/);
+  expect(quiz).not.toMatch(/bước sóng/);
+  expect((await state(page)).openCheck).not.toBeNull();
+
+  const verdict = await ask(async () => {
+    await box.fill("sắc tố màu xanh lục hấp thụ ánh sáng cho quang hợp");
+    await page.keyboard.press("Enter");
+  });
+  expect(verdict).toMatch(/^(Chính xác|Bạn đúng một phần|Chưa đúng lắm)/);
+  expect(verdict).not.toMatch(teacher);
+  expect((await state(page)).openCheck).toBeNull();
+});
+
 test("Standard: small talk gets a friendly reply, and tapping the cat makes it react", async ({ page }) => {
   await openApp(page, { plan: "standard", lang: "en" });
   await page.getByLabel("Student question").fill("Hi there!");
@@ -50,24 +92,51 @@ test("Standard: small talk gets a friendly reply, and tapping the cat makes it r
   await expect(page.locator("[data-pose]")).not.toHaveAttribute("data-pose", "idle");
 });
 
-test("plan and language switches change the layout and the interface", async ({ page }) => {
-  await openApp(page, { plan: "pro", lang: "en" });
-  await expect(page.getByRole("button", { name: "Start Lesson" })).toBeVisible();
-  await page.getByRole("radio", { name: "Standard" }).click();
-  await expect(page.getByTestId("chat-history")).toBeVisible();
+test("with one screen, the slide show fills this screen and Esc ends it; plan and language are chosen in setup", async ({ page }) => {
+  test.slow(); // presenting opens the 3D classroom, which renders in software on CI
+  const { errors } = await openApp(page, { plan: "pro", lang: "en", screen: "setup" });
+  // Setup, like PowerPoint's normal view: slide thumbnails, the selected slide with its notes, and the settings.
+  await expect(page.locator("[data-screen=setup]")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Select slide/ })).toHaveCount(8);
+  await page.getByRole("button", { name: "Select slide 4" }).click();
+  expect((await state(page)).slideIndex).toBe(3);
+  await expect(page.getByText((await state(page)).deck.slides[3].notes.slice(0, 40))).toBeVisible();
   await expect(page.getByRole("button", { name: "Start Lesson" })).toHaveCount(0);
+
+  // "From slide 4" starts the lesson there; with no second screen, the slide show fills this screen.
+  await page.getByRole("button", { name: "From slide 4" }).click();
+  await expect(page.locator("[data-screen=class]")).toBeVisible();
+  await until(page, "s.running && s.slideIndex === 3");
+  expect(new URL(page.url()).searchParams.get("screen")).toBe("class");
+  await expect(page.getByRole("button", { name: "Start Lesson" })).toBeVisible();
+
+  // Esc goes back to setup and pauses the lesson.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-screen=setup]")).toBeVisible();
+  expect((await state(page)).paused).toBe(true);
+
+  // The plan and language are chosen in setup.
+  await page.getByRole("radio", { name: "Standard" }).click();
+  expect((await state(page)).plan).toBe("standard");
   await page.getByRole("radio", { name: "vi" }).click();
-  await expect(page.getByPlaceholder("Nhắn tin cho mèo AI…")).toBeVisible();
-  // Switching the interface to Vietnamese also switches the teaching language and the demo materials.
   await until(page, "s.settings.language === 'vi' && s.textbook.fileName.includes('quang-hop') && s.textbook.status === 'ready'");
+  await page.getByRole("button", { name: /Bắt đầu trò chuyện/ }).click();
+  await expect(page.getByPlaceholder("Nhắn tin cho mèo AI…")).toBeVisible();
+  await page.getByTestId("back-to-setup").click();
   await page.getByRole("radio", { name: "Pro" }).click();
+  // F5 presents from the beginning, as in PowerPoint.
+  await page.keyboard.press("F5");
   await expect(page.getByRole("button", { name: "Bắt đầu bài học" })).toBeVisible();
-  // The choice is remembered.
-  await page.goto("/");
+  await until(page, "s.running");
+  expect((await state(page)).slideIndex).toBe(0);
+  // The choice is remembered. ("/" alone is the landing page; ?mode=class opens the class app.)
+  await page.goto("/?mode=class");
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   const s = await state(page);
   expect(s.plan).toBe("pro");
   expect(s.settings.uiLanguage).toBe("vi");
+  await expect(page.locator("[data-screen=setup]")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("Pro: the classroom board shows the slide, or a chalkboard when the slides are removed", async ({ page }) => {

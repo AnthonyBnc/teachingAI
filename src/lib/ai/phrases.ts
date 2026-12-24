@@ -48,6 +48,36 @@ type Dict = {
   pokes: string[];
   /** Said when the companion wakes up after dozing off. */
   wake: string;
+  /** The study cat's own wording in chat (it talks as a friend, "mình/bạn", not as the teacher). */
+  buddy: Buddy;
+};
+
+type Buddy = {
+  goodQuestion: string[];
+  answerGood: string;
+  answerPartial: string;
+  answerMiss: string;
+  answerNoRef: string;
+  sorry: string;
+  /** "Summarize": what was just discussed, or the lesson when nothing was discussed yet. */
+  summaryIntro: string;
+  lessonSummaryIntro: string;
+  points: string[];
+  /** "Give an example". */
+  exampleIntro: (page: number) => string;
+  noExample: (page: number) => string;
+  noExampleAtAll: string;
+  /** "Explain simpler". */
+  simplerIntro: string;
+  remember: string;
+  /** Joins a glossary term and its meaning ("Chlorophyll" + "is" + "the green pigment..."). */
+  isWord: string;
+  /** "Quiz me". */
+  quizIntro: string;
+  quizAgain: string;
+  quizFallback: (point: string) => string;
+  quizWhatIs: (term: string) => string;
+  quizHint: string;
 };
 
 const en: Dict = {
@@ -84,6 +114,28 @@ const en: Dict = {
   moving: (n) => `Moving on to slide ${n}.`,
   noAnswersYet: "No responses yet, so let's keep going.",
   sorry: "Sorry, I couldn't put an answer together just now. Could you ask that again?",
+  buddy: {
+    goodQuestion: ["Good question!", "Ooh, nice one.", "Great question!"],
+    answerGood: "Yes, that's right! Nice work!",
+    answerPartial: "You're on the right track! Here's the full picture.",
+    answerMiss: "Not quite, but that's okay. Let's look at it together.",
+    answerNoRef: "Thanks for your answer!",
+    sorry: "Sorry, I couldn't answer that just now. Could you ask me again?",
+    summaryIntro: "Here's a quick summary of what we just talked about.",
+    lessonSummaryIntro: "Here are the main ideas of the lesson.",
+    points: ["First:", "Second:", "Third:"],
+    exampleIntro: (p) => `Here's an example from page ${p} of the textbook:`,
+    noExample: (p) => `The textbook doesn't give an example for this exact point, but here's something related from page ${p}:`,
+    noExampleAtAll: "The textbook doesn't give an example for this, and I don't want to make one up.",
+    simplerIntro: "Let me put it more simply.",
+    remember: "The key word to remember:",
+    isWord: "is",
+    quizIntro: "Quiz time!",
+    quizAgain: "Let's see if you remember:",
+    quizWhatIs: (t) => `What is ${t}?`,
+    quizFallback: (b) => `Can you explain in your own words: ${b.replace(/[.?]$/, "")}?`,
+    quizHint: "Type your answer and I'll check it against the textbook.",
+  },
   chatGreeting: (b) => `Hi! I'm your AI study buddy. Ask me anything about ${b}, and I'll explain it from the textbook.`,
   chatThanks: "You're welcome! Ask me anything else whenever you like.",
   chatWhoAmI: (b) => `I'm an AI study cat. I've read ${b} cover to cover, so I can explain ideas, quiz you, or help with review questions.`,
@@ -125,7 +177,28 @@ const es: Dict = {
   answerMiss: "No exactamente. Veámoslo de nuevo.",
   answerNoRef: "Gracias por tu respuesta.",
   moving: (n) => `Pasamos a la diapositiva ${n}.`,
-  noAnswersYet: "Aún no hay respuestas, así que sigamos.",
+  noAnswersYet: "Aún no hay respuestas, así que sigamos.",  buddy: {
+    goodQuestion: ["¡Buena pregunta!", "¡Qué buena pregunta!", "¡Me encanta esa pregunta!"],
+    answerGood: "¡Sí, correcto! ¡Muy bien!",
+    answerPartial: "¡Vas por buen camino! Te lo completo.",
+    answerMiss: "No exactamente, pero no pasa nada. Veámoslo juntos.",
+    answerNoRef: "¡Gracias por tu respuesta!",
+    sorry: "Lo siento, ahora mismo no pude responder. ¿Me lo preguntas otra vez?",
+    summaryIntro: "Te hago un resumen rápido de lo que acabamos de ver.",
+    lessonSummaryIntro: "Estas son las ideas principales de la lección.",
+    points: ["Primero:", "Segundo:", "Tercero:"],
+    exampleIntro: (p) => `Aquí tienes un ejemplo de la página ${p} del libro:`,
+    noExample: (p) => `El libro no da un ejemplo para este punto exacto, pero aquí hay algo relacionado de la página ${p}:`,
+    noExampleAtAll: "El libro no da un ejemplo para esto, y no quiero inventarme uno.",
+    simplerIntro: "Te lo explico más sencillo.",
+    remember: "La palabra clave para recordar:",
+    isWord: "es",
+    quizIntro: "¡Hora del quiz!",
+    quizAgain: "A ver si lo recuerdas:",
+    quizWhatIs: (t) => `¿Qué es ${t}?`,
+    quizFallback: (b) => `¿Puedes explicar con tus palabras: ${b.replace(/[.?]$/, "")}?`,
+    quizHint: "Escribe tu respuesta y la compruebo con el libro.",
+  },
 };
 
 const fr: Dict = {
@@ -161,7 +234,28 @@ const fr: Dict = {
   answerMiss: "Pas tout à fait. Revoyons cela.",
   answerNoRef: "Merci pour votre réponse.",
   moving: (n) => `Passons à la diapositive ${n}.`,
-  noAnswersYet: "Pas encore de réponses, continuons.",
+  noAnswersYet: "Pas encore de réponses, continuons.",  buddy: {
+    goodQuestion: ["Bonne question !", "Excellente question !", "J'adore cette question !"],
+    answerGood: "Oui, c'est ça ! Bravo !",
+    answerPartial: "Tu es sur la bonne voie ! Je complète.",
+    answerMiss: "Pas tout à fait, mais ce n'est pas grave. Regardons ensemble.",
+    answerNoRef: "Merci pour ta réponse !",
+    sorry: "Désolé, je n'ai pas pu répondre tout de suite. Tu peux me reposer la question ?",
+    summaryIntro: "Voici un petit résumé de ce qu'on vient de voir.",
+    lessonSummaryIntro: "Voici les idées principales de la leçon.",
+    points: ["Premièrement :", "Deuxièmement :", "Troisièmement :"],
+    exampleIntro: (p) => `Voici un exemple tiré de la page ${p} du manuel :`,
+    noExample: (p) => `Le manuel ne donne pas d'exemple pour ce point précis, mais voici quelque chose de lié, page ${p} :`,
+    noExampleAtAll: "Le manuel ne donne pas d'exemple pour cela, et je ne veux pas en inventer un.",
+    simplerIntro: "Je te l'explique plus simplement.",
+    remember: "Le mot clé à retenir :",
+    isWord: "est",
+    quizIntro: "C'est l'heure du quiz !",
+    quizAgain: "Voyons si tu t'en souviens :",
+    quizWhatIs: (t) => `Qu'est-ce que ${t} ?`,
+    quizFallback: (b) => `Peux-tu expliquer avec tes mots : ${b.replace(/[.?]$/, "")} ?`,
+    quizHint: "Écris ta réponse et je la vérifie avec le manuel.",
+  },
 };
 
 const vi: Dict = {
@@ -198,6 +292,28 @@ const vi: Dict = {
   moving: (n) => `Chuyển sang slide ${n}.`,
   noAnswersYet: "Chưa có ai trả lời, chúng ta học tiếp nhé.",
   sorry: "Xin lỗi, cô chưa trả lời được ngay lúc này. Em hỏi lại giúp cô nhé?",
+  buddy: {
+    goodQuestion: ["Câu hỏi hay đó!", "Ồ, bạn hỏi hay ghê.", "Câu này hay nè!"],
+    answerGood: "Chính xác! Bạn giỏi quá!",
+    answerPartial: "Bạn đúng một phần rồi! Mình bổ sung thêm cho đủ nhé.",
+    answerMiss: "Chưa đúng lắm, không sao đâu. Mình cùng xem lại nhé.",
+    answerNoRef: "Cảm ơn bạn đã trả lời!",
+    sorry: "Xin lỗi, mình chưa trả lời được ngay lúc này. Bạn hỏi lại mình nhé?",
+    summaryIntro: "Mình tóm tắt nhanh những gì vừa nói nhé.",
+    lessonSummaryIntro: "Đây là mấy ý chính của bài nè.",
+    points: ["Ý thứ nhất:", "Ý thứ hai:", "Ý thứ ba:"],
+    exampleIntro: (p) => `Ví dụ nè, sách giáo khoa có nhắc ở trang ${p}:`,
+    noExample: (p) => `Sách không có ví dụ riêng cho ý này, nhưng có một điều liên quan ở trang ${p}:`,
+    noExampleAtAll: "Sách giáo khoa không có ví dụ cho ý này, nên mình không muốn tự bịa ra.",
+    simplerIntro: "Mình nói đơn giản hơn nhé.",
+    remember: "Từ khoá cần nhớ:",
+    isWord: "là",
+    quizIntro: "Đố bạn nè!",
+    quizAgain: "Thử xem bạn còn nhớ không nhé:",
+    quizWhatIs: (t) => `${t} là gì?`,
+    quizFallback: (b) => `Bạn thử giải thích bằng lời của mình: ${b.replace(/[.?]$/, "")}?`,
+    quizHint: "Bạn gõ câu trả lời vào ô chat, mình sẽ đối chiếu với sách giáo khoa nhé.",
+  },
   chatGreeting: (b) => `Chào bạn! Mình là mèo AI học cùng bạn đây. Bạn cứ hỏi mình bất cứ điều gì về ${b}, mình sẽ giải thích theo sách giáo khoa nhé.`,
   chatThanks: "Không có gì đâu! Bạn muốn hỏi thêm gì cứ nói với mình nhé.",
   chatWhoAmI: (b) => `Mình là mèo AI trợ giảng. Mình đã đọc hết ${b}, nên có thể giải thích bài, đố vui hay giúp bạn ôn tập.`,

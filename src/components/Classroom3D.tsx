@@ -1,8 +1,12 @@
 "use client";
-// Pro plan: the AI teacher stands in a 3D classroom next to the board. The board shows the current
-// slide, or a chalkboard with the topic when no presentation was given. The teacher (a VRM model)
-// breathes, blinks, looks at the class, points at the board when a bullet is discussed, and moves
-// her lips with the speech. One fixed camera: no viewpoints, first-person mode or VR.
+// Pro plan: the AI teacher teaches in a 3D classroom at the board. The board shows the current
+// slide, or a chalkboard with the topic when no presentation was given; new slides appear on it line
+// by line (written in chalk on the chalkboard) and the bullet being discussed is marked. The teacher
+// (a VRM model) walks to the board and points at that bullet with a telescopic pointer, presents each
+// new slide, gestures while she talks, thinks with a hand at her chin while preparing an answer,
+// waves when she arrives or is tapped, looks around and at the board while waiting, leans in to
+// listen, blinks and moves her lips with the speech. One fixed camera: no viewpoints, first-person
+// mode or VR.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -11,10 +15,57 @@ import type { Slide } from "@/lib/types";
 import { useLesson, useT } from "./lesson-context";
 import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
+import { fetchTeacherModel, onTeacherModelProgress } from "@/lib/teacher-model";
 
-const MODEL_URL = "/models/teacher.vrm";
-const BOARD = { x: -0.7, y: 1.72, z: -2.94, w: 3.7, h: 2.08 };
-const TEACHER = { x: 1.7, z: -1.75 };
+const BOARD = { x: -0.25, y: 1.62, z: -2.94, w: 3.3, h: 1.86 };
+// The teacher stands well in front of the board, so that she fills most of the frame's height
+// while the board behind her (farther from the camera) still fits.
+const TEACHER = { x: 1.5, z: -0.7 };
+/** Camera: eye height, distance, and vertical field of view (degrees). */
+const CAM = { y: 0.92, z: 2.25, fov: 38 };
+const BOARD_PX = { w: 1600, h: 900 };
+/** Where she stands facing the class, and the line in front of the board where she points from. */
+const HOME = TEACHER;
+const SPOT_Z = -1.95;
+const SPOT_X = { min: -0.4, max: 1.6, gap: 0.75 }; // she stands this far to the right of the point
+const WALK_SPEED = 0.9; // m/s
+/** Seconds the teacher presents a new slide (turned toward it) before facing the class again. */
+const PRESENT_S = 1.8;
+
+/** The teacher model, parsed once per window: reopening the classroom doesn't load it again. */
+let teacher: Promise<{ vrm: VRM; hipsY: number }> | null = null;
+function loadTeacher() {
+  teacher ??= fetchTeacherModel()
+    .then(
+      (bytes) =>
+        new Promise<{ vrm: VRM; hipsY: number }>((resolve, reject) => {
+          const loader = new GLTFLoader();
+          loader.register((parser) => new VRMLoaderPlugin(parser));
+          loader.parse(
+            bytes,
+            "/models/",
+            (gltf) => {
+              const v = gltf.userData.vrm as VRM;
+              VRMUtils.removeUnnecessaryVertices(gltf.scene);
+              VRMUtils.combineSkeletons(gltf.scene);
+              VRMUtils.rotateVRM0(v);
+              v.scene.traverse((o) => {
+                o.frustumCulled = false;
+                if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+              });
+              v.scene.position.set(TEACHER.x, 0, TEACHER.z);
+              resolve({ vrm: v, hipsY: v.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0 });
+            },
+            reject,
+          );
+        }),
+    )
+    .catch((e) => {
+      teacher = null;
+      throw e;
+    });
+  return teacher;
+}
 
 interface BoardInput {
   slide: Slide | undefined;
@@ -54,6 +105,8 @@ export function Classroom3D() {
     const seg = s.explanations[s.slideIndex]?.segments.find((x) => x.id === n.segmentIds[n.seg]);
     return seg?.bulletIndex ?? null;
   }, [n.tag, n.seg, n.segmentIds, s.explanations, s.slideIndex]);
+  const text = n.texts[n.seg] ?? "";
+  const { sentence, offset } = sentenceAt(text, n.char);
 
   const board: BoardInput = {
     slide: s.deck.slides[s.slideIndex],
@@ -64,15 +117,19 @@ export function Classroom3D() {
     placeholder: t.noPresentation,
     chalkLabel: t.chalkboardMode,
   };
-  const boardKey = JSON.stringify([board.slide?.title, board.slide?.bullets, board.derived, highlight, board.index, board.total, t.noPresentation]);
+  // The board content (without the highlight, which animates on its own).
+  const slideKey = JSON.stringify([board.slide?.title, board.slide?.bullets, board.derived, board.index, board.total, t.noPresentation]);
 
   // Live values read by the render loop.
-  const live = useRef({ speaking, pointing: false, board, boardKey: "" });
+  const live = useRef({ speaking, highlight, board, slideKey, beat: "", answering: false, listening: false, tag: n.tag as string | null });
   live.current.speaking = speaking;
-  live.current.pointing = speaking && highlight !== null;
+  live.current.highlight = speaking ? highlight : null;
   live.current.board = board;
-  const boardKeyRef = useRef(boardKey);
-  boardKeyRef.current = boardKey;
+  live.current.slideKey = slideKey;
+  live.current.beat = speaking ? `${n.tag}|${n.seg}|${offset}` : "";
+  live.current.answering = s.answering;
+  live.current.listening = s.listening.active;
+  live.current.tag = n.tag;
 
   useEffect(() => {
     const el = host.current;
@@ -103,56 +160,86 @@ export function Classroom3D() {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#d9d2c3");
-    const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 50);
-    camera.position.set(0.25, 1.55, 3.1);
-    camera.lookAt(0.25, 1.5, -2);
+    const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 0.1, 50);
+    const place = (x: number) => {
+      camera.position.set(x, CAM.y, CAM.z);
+      camera.lookAt(x, CAM.y + 0.1, -3);
+    };
+    place(0.5);
 
     const room = buildRoom(scene);
     const boardCanvas = document.createElement("canvas");
-    boardCanvas.width = 1600;
-    boardCanvas.height = 900;
+    boardCanvas.width = BOARD_PX.w;
+    boardCanvas.height = BOARD_PX.h;
     const boardTex = new THREE.CanvasTexture(boardCanvas);
     boardTex.colorSpace = THREE.SRGBColorSpace;
     boardTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.w, BOARD.h), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.85, emissive: new THREE.Color("#ffffff"), emissiveMap: boardTex, emissiveIntensity: 0.22 }));
     boardMesh.position.set(BOARD.x, BOARD.y, BOARD.z + 0.03);
     scene.add(boardMesh);
-    let drawnKey = "";
-    const redrawBoard = () => {
-      if (drawnKey === boardKeyRef.current) return;
-      drawnKey = boardKeyRef.current;
-      drawBoard(boardCanvas, live.current.board);
+
+    // Pointer dot where the teacher points on the board.
+    const dot = new THREE.Group();
+    const dotCore = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), new THREE.MeshBasicMaterial({ color: "#ff3b3b", transparent: true, depthWrite: false }));
+    const dotGlow = new THREE.Mesh(new THREE.CircleGeometry(0.085, 32), new THREE.MeshBasicMaterial({ color: "#ff6b6b", transparent: true, opacity: 0.25, depthWrite: false }));
+    dot.add(dotGlow, dotCore);
+    dot.visible = false;
+    scene.add(dot);
+
+    // Board animation state: when the slide and the highlighted bullet last changed.
+    let drawnSlide = "";
+    let slideAt = -10;
+    let lastHi: number | null = null;
+    let hiAt = -10;
+    let layout: BoardLayout = { bullets: [], title: null };
+    const redrawBoard = (time: number) => {
+      const L = live.current;
+      if (drawnSlide !== L.slideKey) {
+        drawnSlide = L.slideKey;
+        slideAt = time;
+        lastHi = null;
+        el.dataset.board = L.board.derived ? "chalkboard" : L.board.slide ? "slide" : "empty";
+        el.dataset.boardTitle = L.board.slide?.title ?? "";
+      }
+      if (L.highlight !== lastHi) {
+        lastHi = L.highlight;
+        hiAt = time;
+      }
+      const reveal = time - slideAt;
+      const hi = time - hiAt;
+      const count = L.board.slide?.bullets.length ?? 0;
+      const animating = reveal < revealDuration(count, L.board.derived) + 0.1 || hi < HIGHLIGHT_S + 0.1;
+      if (!animating && boardCanvas.dataset.drawn === `${drawnSlide}|${lastHi}`) return;
+      boardCanvas.dataset.drawn = `${drawnSlide}|${lastHi}`;
+      layout = drawBoard(boardCanvas, { ...L.board, highlight: lastHi }, { reveal, hi });
       boardTex.needsUpdate = true;
-      el.dataset.board = live.current.board.derived ? "chalkboard" : live.current.board.slide ? "slide" : "empty";
-      el.dataset.boardTitle = live.current.board.slide?.title ?? "";
     };
 
-    // Teacher
+    const lookTarget = new THREE.Object3D();
+    scene.add(lookTarget);
+
+    // Teacher: parsed once per window and reused when the classroom is opened again.
     let vrm: VRM | null = null;
     let hipsY = 0;
-    const loader = new GLTFLoader();
-    loader.register((parser) => new VRMLoaderPlugin(parser));
-    loader.load(
-      MODEL_URL,
-      (gltf) => {
+    let stick: THREE.Group | null = null;
+    const stopProgress = onTeacherModelProgress((p) => {
+      if (!vrm && !disposed) setLoaded(Math.min(0.95, p * 0.95));
+    });
+    loadTeacher().then(
+      async (t) => {
         if (disposed) return;
-        const v = gltf.userData.vrm as VRM;
-        VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.combineSkeletons(gltf.scene);
-        VRMUtils.rotateVRM0(v);
-        v.scene.traverse((o) => {
-          o.frustumCulled = false;
-          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-        });
-        v.scene.position.set(TEACHER.x, 0, TEACHER.z);
-        if (v.lookAt) v.lookAt.target = camera;
-        scene.add(v.scene);
-        vrm = v;
-        hipsY = v.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0;
+        if (t.vrm.lookAt) t.vrm.lookAt.target = lookTarget;
+        t.vrm.scene.position.set(HOME.x, 0, HOME.z);
+        stick = makePointer(t.vrm);
+        // Compile her shaders before she appears, so the first frames don't stall.
+        await renderer.compileAsync(t.vrm.scene, camera, scene).catch(() => {});
+        if (disposed) return;
+        scene.add(t.vrm.scene);
+        vrm = t.vrm;
+        hipsY = t.hipsY;
         el.dataset.teacher = "ready";
         setLoaded(1);
       },
-      (p) => p.total && setLoaded(Math.min(0.99, p.loaded / p.total)),
       () => {
         if (!disposed) {
           el.dataset.teacher = "error";
@@ -161,15 +248,33 @@ export function Classroom3D() {
       },
     );
 
+    // Tapping the teacher makes her wave and smile.
+    let poked = -10;
+    const ray = new THREE.Raycaster();
+    const onTap = (e: PointerEvent) => {
+      if (!vrm) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      if (ray.intersectObject(vrm.scene, true).length) poked = timer.getElapsed();
+    };
+    const onHover = (e: PointerEvent) => {
+      if (!vrm) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      renderer.domElement.style.cursor = ray.intersectObject(vrm.scene, true).length ? "pointer" : "";
+    };
+    renderer.domElement.addEventListener("pointerdown", onTap);
+    renderer.domElement.addEventListener("pointermove", onHover);
+
     const resize = () => {
       const w = el.clientWidth || 1;
       const h = el.clientHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      // Keep the board and teacher in view on narrow panels.
-      // Horizontal field of view of about 60 degrees, but never less than 36 degrees vertically.
-      const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(30)) / camera.aspect));
-      camera.fov = Math.min(62, Math.max(36, vfov));
+      // The vertical field of view is fixed, so the teacher keeps her size (nearly the frame's
+      // height). On narrower panels the camera slides toward her and the board is cropped instead.
+      camera.fov = CAM.fov;
+      place(THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(camera.aspect, 1.1, 1.7, 1.05, 0.35), 0.35, 1.05));
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize);
@@ -180,10 +285,32 @@ export function Classroom3D() {
     const timer = new THREE.Timer();
     let nextBlink = 1.5;
     let blinkT = -1;
-    let point = 0; // 0..1, eased
+    let point = 0; // 0..1, arm aimed at the board
     let talk = 0;
+    let walk = 0; // 0..1, how much the legs are walking
+    let phase = 0; // walk cycle
+    let yaw = Math.atan2(camera.position.x - HOME.x, camera.position.z - HOME.z);
+    lookTarget.position.copy(camera.position);
+    const pos = new THREE.Vector2(HOME.x, HOME.z);
+    const vel = new THREE.Vector2();
+    const pose = clonePose(GESTURES.rest);
+    let beat = "";
+    let gesture: GestureName = "rest";
+    let gestureAt = 0;
+    let gestureIdx = 0;
+    let nod = 0;
+    // Idle behaviour: small things she does on her own while nobody is talking.
+    let idle: GestureName | "look" | null = null;
+    let idleUntil = 0;
+    let nextIdle = 6;
+    let greeted = false;
     let lastClock = -1;
     let raf = 0;
+    const aim = new THREE.Vector3(BOARD.x, BOARD.y, BOARD.z + 0.04);
+    const aimGoal = new THREE.Vector3();
+    const tmpV = new THREE.Vector3();
+    const tmpQ = new THREE.Quaternion();
+    const ikQ = new THREE.Quaternion();
 
     let lastFrame = 0;
     const frame = (now: number) => {
@@ -194,7 +321,7 @@ export function Classroom3D() {
       timer.update();
       const dt = Math.min(0.05, timer.getDelta());
       const time = timer.getElapsed();
-      redrawBoard();
+      redrawBoard(time);
       const sec = Math.floor(Date.now() / 1000);
       if (sec !== lastClock) {
         lastClock = sec;
@@ -204,55 +331,157 @@ export function Classroom3D() {
       if (vrm) {
         const h = vrm.humanoid;
         const L = live.current;
-        point += ((L.pointing ? 1 : 0) - point) * Math.min(1, dt * 3);
-        talk += ((L.speaking ? 1 : 0) - talk) * Math.min(1, dt * 4);
-        const breathe = Math.sin(time * 1.6);
         const bone = (name: Parameters<typeof h.getNormalizedBoneNode>[0]) => h.getNormalizedBoneNode(name);
+        const sinceSlide = time - slideAt;
+        const sinceHi = time - hiAt;
 
-        // Body turns from the class toward the board while pointing.
-        vrm.scene.rotation.y = -0.3 - point * 0.35 + Math.sin(time * 0.4) * 0.03;
-        const spine = bone("spine");
-        if (spine) {
-          spine.rotation.x = breathe * 0.015;
-          spine.rotation.y = -point * 0.15;
+        // 1. Where on the board to point: the highlighted bullet, else the title after a slide change.
+        const rect = L.highlight !== null ? layout.bullets[L.highlight] : sinceSlide < PRESENT_S ? layout.title : null;
+        if (rect) {
+          boardPoint(rect, aimGoal);
+          aim.lerp(aimGoal, Math.min(1, dt * 6));
         }
-        const chest = bone("chest");
-        if (chest) chest.rotation.z = Math.sin(time * 0.7) * 0.015 * talk;
-        const neck = bone("neck");
-        if (neck) neck.rotation.y = -point * 0.35;
-        const head = bone("head");
-        if (head) {
-          head.rotation.x = Math.sin(time * 2.1) * 0.03 * talk + 0.03;
-          head.rotation.z = Math.sin(time * 0.9) * 0.03;
-          head.rotation.y = -point * 0.25;
-        }
+        const wantBoard = L.highlight !== null && !!rect;
 
-        // Arms: down at the sides (the model is authored in a T-pose), the right arm
-        // rises toward the board while pointing; small hand gestures while talking.
-        const gesture = Math.sin(time * 2.4) * talk;
-        const lUpper = bone("leftUpperArm");
-        const rUpper = bone("rightUpperArm");
-        const lLower = bone("leftLowerArm");
-        const rLower = bone("rightLowerArm");
-        if (lUpper) {
-          lUpper.rotation.z = -1.22 + breathe * 0.02 + gesture * 0.05;
-          lUpper.rotation.x = 0.1 * talk;
+        // 2. Walk to the board while a bullet is discussed, back to the class otherwise.
+        const goal = wantBoard ? { x: THREE.MathUtils.clamp(aimGoal.x + SPOT_X.gap, SPOT_X.min, SPOT_X.max), z: SPOT_Z } : HOME;
+        tmpV.set(goal.x - pos.x, 0, goal.z - pos.y);
+        const dist = tmpV.length();
+        const speed = Math.min(WALK_SPEED, dist * 2.2);
+        const desired = dist > 0.01 ? new THREE.Vector2(tmpV.x / dist, tmpV.z / dist).multiplyScalar(speed) : new THREE.Vector2();
+        vel.lerp(desired, Math.min(1, dt * 5));
+        pos.addScaledVector(vel, dt);
+        const moving = vel.length();
+        walk += ((moving > 0.12 ? 1 : 0) - walk) * Math.min(1, dt * 6);
+        phase += dt * moving * 6.5;
+        vrm.scene.position.set(pos.x, 0, pos.y);
+
+        // 3. Facing: the way it walks, toward the board while pointing, else the class.
+        const atBoard = wantBoard && dist < 0.25;
+        point += ((atBoard ? 1 : 0) - point) * Math.min(1, dt * 4);
+        const classYaw = Math.atan2(camera.position.x - pos.x, camera.position.z - pos.y);
+        const boardYaw = Math.atan2(aim.x - pos.x, aim.z - pos.y);
+        const presenting = !wantBoard && sinceSlide < PRESENT_S && !!layout.title;
+        const glance = presenting || idle === "look";
+        let goalYaw = THREE.MathUtils.lerp(classYaw, boardYaw, point * 0.55 + (glance ? 0.25 : 0));
+        if (moving > 0.12) goalYaw = Math.atan2(vel.x, vel.y);
+        yaw += angleDelta(yaw, goalYaw) * Math.min(1, dt * 5);
+        vrm.scene.rotation.y = yaw + Math.sin(time * 0.4) * 0.03 * (1 - walk);
+
+        // 4. Gestures while talking: a new one with each sentence, held while it is spoken.
+        talk += ((L.speaking ? 1 : 0) - talk) * Math.min(1, dt * 4);
+        if (L.beat !== beat) {
+          if (L.beat) {
+            gestureIdx = (gestureIdx + 1 + (hash(L.beat) % 2)) % TALK_GESTURES.length;
+            nod = 1;
+          }
+          beat = L.beat;
+          gestureAt = time;
         }
-        if (lLower) {
-          lLower.rotation.y = 0.25 + talk * (0.55 + gesture * 0.15);
+        // Idle: greet once when she appears, then now and then look at the board, clasp her hands or
+        // look around the class.
+        const quiet = !L.speaking && !L.answering && !L.listening && !wantBoard && walk < 0.3 && !presenting;
+        if (!greeted) {
+          greeted = true;
+          idle = "wave";
+          idleUntil = time + 2.4;
         }
-        if (rUpper) {
-          rUpper.rotation.z = THREE.MathUtils.lerp(1.22 - breathe * 0.02, 0.25, point);
-          rUpper.rotation.y = THREE.MathUtils.lerp(0, 0.35, point);
-          rUpper.rotation.x = THREE.MathUtils.lerp(0.1 * talk, -0.1, point);
+        if (time - poked < 0.05) {
+          idle = "wave";
+          idleUntil = time + 2.2;
         }
-        if (rLower) {
-          rLower.rotation.y = THREE.MathUtils.lerp(-0.25 - talk * (0.5 - gesture * 0.15), -0.1, point);
+        if (idle && time > idleUntil) {
+          idle = null;
+          nextIdle = time + 5 + Math.random() * 5;
         }
+        if (!quiet && idle !== "wave") idle = null;
+        if (quiet && !idle && time > nextIdle) {
+          idle = IDLE_ACTIONS[Math.floor(Math.random() * IDLE_ACTIONS.length)];
+          idleUntil = time + (idle === "look" ? 2.6 : 3.5);
+        }
+        let want: GestureName;
+        if (idle === "wave" && walk < 0.3) want = "wave";
+        else if (walk > 0.3) want = "rest";
+        else if (point > 0.05) want = "point";
+        else if (presenting) want = "present";
+        else if (L.answering && !L.speaking) want = "think";
+        else if (L.speaking) want = L.tag === "answer" && time - gestureAt < 2 ? "open" : TALK_GESTURES[gestureIdx];
+        else if (L.listening) want = "listen";
+        else if (idle === "clasp") want = "clasp";
+        else if (idle === "look") want = "present";
+        else want = "rest";
+        if (want !== gesture) gesture = want;
+        const target = GESTURES[gesture];
+        blendPose(pose, target, Math.min(1, dt * (gesture === "point" ? 7 : 4.5)));
+        nod = Math.max(0, nod - dt * 2.2);
+
+        // 5. Apply the pose (with a little life on top).
+        const breathe = Math.sin(time * 1.6);
+        const beatWave = Math.sin(time * 4.2) * talk * (1 - point) * (1 - walk);
+        const setRot = (name: Parameters<typeof h.getNormalizedBoneNode>[0], r: V3, add: V3 = [0, 0, 0]) => {
+          const b = bone(name);
+          if (b) b.rotation.set(r[0] + add[0], r[1] + add[1], r[2] + add[2]);
+        };
+        const swing = Math.sin(phase) * walk;
+        setRot("spine", pose.spine, [breathe * 0.015, 0, 0]);
+        setRot("chest", [0, 0, 0], [0, -swing * 0.06, Math.sin(time * 0.7) * 0.015 * talk]);
+        setRot("neck", [0, 0, 0]);
+        // Head: nods at the start of a sentence, turns toward the board when presenting or pointing.
+        const headTurn = point * 0.35 + (presenting || idle === "look" ? 0.25 : 0);
+        setRot("head", pose.head, [0.03 + Math.sin(time * 2.1) * 0.03 * talk + Math.sin(nod * Math.PI) * 0.12, headTurn * Math.sign(angleDelta(classYaw, boardYaw)), Math.sin(time * 0.9) * 0.03]);
+        setRot("leftUpperArm", pose.lU, [swing * 0.35, 0, breathe * 0.02 + beatWave * 0.04]);
+        setRot("leftLowerArm", pose.lL, [0, beatWave * 0.12, 0]);
+        setRot("rightUpperArm", pose.rU, [-swing * 0.35, 0, -breathe * 0.02 - beatWave * 0.04]);
+        setRot("rightLowerArm", pose.rL, [0, -beatWave * 0.12, gesture === "wave" ? Math.sin(time * 9) * 0.35 * Math.min(1, (idleUntil - time) * 2) : 0]);
+        setRot("leftHand", pose.lH);
+        setRot("rightHand", pose.rH);
+        // Legs: a walk cycle, else a slow shift of weight.
+        const sway = Math.sin(time * 0.5) * (1 - walk);
+        setRot("leftUpperLeg", [-Math.sin(phase) * 0.45 * walk, 0, 0.02 + sway * 0.02]);
+        setRot("rightUpperLeg", [Math.sin(phase) * 0.45 * walk, 0, -0.02 + sway * 0.02]);
+        setRot("leftLowerLeg", [Math.max(0, Math.sin(phase - 1.2)) * 0.7 * walk, 0, 0]);
+        setRot("rightLowerLeg", [Math.max(0, Math.sin(phase + Math.PI - 1.2)) * 0.7 * walk, 0, 0]);
         const hips = bone("hips");
-        if (hips) hips.position.y = hipsY + breathe * 0.003;
+        if (hips) {
+          hips.position.y = hipsY + breathe * 0.003 - Math.abs(Math.cos(phase)) * 0.025 * walk;
+          hips.position.x = sway * 0.015;
+          hips.rotation.set(0, swing * 0.08, sway * 0.02);
+        }
 
-        // Face: blink, lip sync, a relaxed smile while quiet.
+        // 6. Aim the right arm at the board (and tap it when a new bullet comes up).
+        const rUpper = bone("rightUpperArm");
+        const rLower = bone("rightLowerArm");
+        const rHand = bone("rightHand");
+        if (rUpper && rLower && rHand && point > 0.001) {
+          // Aim the upper arm, then the forearm, so the pointer's line ends on the board point.
+          const tap = sinceHi < 0.45 ? Math.sin((sinceHi / 0.45) * Math.PI) : 0;
+          const aimBone = (b: THREE.Object3D, child: THREE.Object3D, weight: number) => {
+            vrm!.scene.updateMatrixWorld(true);
+            b.getWorldPosition(tmpV);
+            const dir = aim.clone().sub(tmpV);
+            dir.y -= tap * 0.12;
+            dir.normalize().applyQuaternion(b.parent!.getWorldQuaternion(tmpQ).invert());
+            ikQ.setFromUnitVectors(child.position.clone().normalize(), dir);
+            b.quaternion.slerp(ikQ, weight);
+          };
+          aimBone(rUpper, rLower, point);
+          aimBone(rLower, rHand, point);
+        }
+        if (stick) stick.scale.set(1, 0.05 + point * 0.95, 1);
+        dot.visible = point > 0.2;
+        if (dot.visible) {
+          dot.position.set(aim.x, aim.y, BOARD.z + 0.045);
+          (dotCore.material as THREE.MeshBasicMaterial).opacity = point;
+          (dotGlow.material as THREE.MeshBasicMaterial).opacity = point * (0.2 + 0.12 * Math.sin(time * 6));
+          dotGlow.scale.setScalar(1 + 0.15 * Math.sin(time * 6));
+        }
+
+        // Eyes follow the board point while pointing, the class otherwise.
+        lookTarget.position.lerpVectors(camera.position, aim, Math.min(1, point + (presenting || idle === "look" ? 0.6 : 0)));
+        // While idle her eyes wander slowly over the class.
+        if (!L.speaking && point < 0.1) lookTarget.position.x += Math.sin(time * 0.35) * 1.6 * (1 - walk);
+
+        // 7. Face: blink, lip sync, a relaxed smile while quiet, a happy face when greeting.
         const em = vrm.expressionManager;
         if (em) {
           if (time > nextBlink && blinkT < 0) blinkT = 0;
@@ -273,8 +502,11 @@ export function Classroom3D() {
           em.setValue("ee", v.ee);
           em.setValue("oh", v.oh);
           em.setValue("relaxed", (1 - talk) * 0.35);
+          em.setValue("happy", gesture === "wave" ? 0.7 * (1 - v.open) : gesture === "open" || gesture === "present" ? 0.25 * (1 - v.open) : 0);
           el.dataset.mouth = v.open.toFixed(2);
         }
+        el.dataset.gesture = gesture;
+        el.dataset.walking = walk > 0.5 ? "true" : "false";
         vrm.update(dt);
       }
       renderer.render(scene, camera);
@@ -285,7 +517,11 @@ export function Classroom3D() {
       disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      if (vrm) VRMUtils.deepDispose(vrm.scene);
+      stopProgress();
+      renderer.domElement.removeEventListener("pointerdown", onTap);
+      renderer.domElement.removeEventListener("pointermove", onHover);
+      // The teacher is kept (in memory) for the next time the classroom opens; only the room is freed.
+      if (vrm) scene.remove(vrm.scene);
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {
@@ -306,8 +542,6 @@ export function Classroom3D() {
     return <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-slate-400">{t.classroomError}</div>;
   }
 
-  const text = n.texts[n.seg] ?? "";
-  const { sentence, offset } = sentenceAt(text, n.char);
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0b0f17]">
       <div ref={host} className="absolute inset-0" data-testid="classroom" />
@@ -326,6 +560,100 @@ export function Classroom3D() {
       )}
     </div>
   );
+}
+
+// ------------------------------------------------------------------ teacher motion
+
+type V3 = [number, number, number];
+interface Pose {
+  lU: V3;
+  lL: V3;
+  rU: V3;
+  rL: V3;
+  lH: V3;
+  rH: V3;
+  head: V3;
+  spine: V3;
+}
+const pose = (p: Partial<Pose>): Pose => ({ lU: [0, 0, -1.22], lL: [0, 0, 0], rU: [0, 0, 1.22], rL: [0, 0, 0], lH: [0, 0, 0], rH: [0, 0, 0], head: [0, 0, 0], spine: [0, 0, 0], ...p });
+
+// Arm angles for the normalized VRM rig (T-pose, facing +Z): upper arm z lowers the arm,
+// x swings it forward (negative) or back; lower arm y bends the elbow.
+const GESTURES = {
+  rest: pose({ lU: [0, 0, -1.22], rU: [0, 0, 1.22], lL: [0, -0.15, 0], rL: [0, 0.15, 0] }),
+  // Both forearms forward, palms open: explaining.
+  explain: pose({ lU: [-0.35, 0, -1.15], lL: [0, -1.15, 0], rU: [-0.35, 0, 1.15], rL: [0, 1.15, 0], lH: [-0.5, 0, 0], rH: [-0.5, 0, 0] }),
+  // Arms open to the class.
+  open: pose({ lU: [-0.3, 0, -0.8], lL: [0, -0.55, 0], rU: [-0.3, 0, 0.8], rL: [0, 0.55, 0], lH: [-0.6, 0, 0], rH: [-0.6, 0, 0], spine: [-0.03, 0, 0] }),
+  // Right hand up for emphasis.
+  emphasis: pose({ lU: [-0.1, 0, -1.2], lL: [0, -0.3, 0], rU: [-0.45, 0, 1.0], rL: [0, 1.45, 0], rH: [-0.3, 0, 0], head: [0.04, 0, 0] }),
+  // Left hand counts / weighs a point.
+  weigh: pose({ lU: [-0.45, 0, -1.0], lL: [0, -1.4, 0], lH: [-0.4, 0, 0], rU: [-0.1, 0, 1.2], rL: [0, 0.35, 0], head: [0, 0, 0.06] }),
+  // Hand at the chin: thinking about a question.
+  think: pose({ lU: [-0.35, 0, -1.2], lL: [0, -1.6, 0], rU: [-0.55, 0, 1.15], rL: [0, 2.3, 0], rH: [0, 0, 0.3], head: [0.08, 0, -0.08] }),
+  // Open palm toward the board after a slide change.
+  present: pose({ lU: [-0.2, 0, -1.15], lL: [0, -0.5, 0], rU: [-0.6, 0, 0.55], rL: [0, 0.35, 0], rH: [-0.4, 0, 0] }),
+  // Waving to the class (the forearm swings in code).
+  wave: pose({ lU: [0, 0, -1.2], lL: [0, -0.2, 0], rU: [0, 0, 0.15], rL: [0, 0, -1.5], head: [0, 0, -0.08] }),
+  // Hands together in front, waiting.
+  clasp: pose({ lU: [-0.2, 0.25, -1.25], lL: [0, -1.25, 0], rU: [-0.2, -0.25, 1.25], rL: [0, 1.25, 0] }),
+  // Leaning in with her head tilted: listening to a student.
+  listen: pose({ lU: [-0.2, 0.25, -1.25], lL: [0, -1.25, 0], rU: [-0.2, -0.25, 1.25], rL: [0, 1.25, 0], head: [0.06, 0, 0.14], spine: [0.06, 0, 0] }),
+  // Right arm is aimed by code; left hand rests.
+  point: pose({ lU: [-0.15, 0, -1.2], lL: [0, -0.8, 0], rU: [0, 0, 0.3], rL: [0, 0.08, 0] }),
+};
+type GestureName = keyof typeof GESTURES;
+const IDLE_ACTIONS = ["clasp", "look", "clasp", "look"] as const;
+const TALK_GESTURES: GestureName[] = ["explain", "emphasis", "rest", "weigh", "explain", "open"];
+
+function clonePose(p: Pose): Pose {
+  return JSON.parse(JSON.stringify(p)) as Pose;
+}
+
+function blendPose(cur: Pose, target: Pose, k: number) {
+  for (const key of Object.keys(cur) as (keyof Pose)[]) for (let i = 0; i < 3; i++) cur[key][i] += (target[key][i] - cur[key][i]) * k;
+}
+
+/** Shortest signed angle from a to b. */
+function angleDelta(a: number, b: number) {
+  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
+}
+
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+/** A board point (world space) just after the end of a bullet's or the title's text. */
+function boardPoint(r: Rect, out: THREE.Vector3) {
+  const u = (r.x + r.w + 24) / BOARD_PX.w;
+  const v = (r.y + r.h / 2) / BOARD_PX.h;
+  return out.set(BOARD.x - BOARD.w / 2 + u * BOARD.w, BOARD.y + BOARD.h / 2 - v * BOARD.h, BOARD.z + 0.04);
+}
+
+/** A telescopic pointer in the teacher's right hand; it extends while she points. */
+function makePointer(v: VRM) {
+  const hand = v.humanoid.getNormalizedBoneNode("rightHand");
+  if (!hand) return null;
+  const existing = hand.getObjectByName("teacher-pointer");
+  if (existing) return existing as THREE.Group;
+  const dir = hand.position.clone().normalize(); // forearm direction in the T-pose
+  const group = new THREE.Group();
+  group.name = "teacher-pointer";
+  const len = 0.85;
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, len, 10), new THREE.MeshStandardMaterial({ color: "#c9ced6", metalness: 0.8, roughness: 0.3 }));
+  rod.position.y = len / 2;
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 8), new THREE.MeshStandardMaterial({ color: "#ff4d4d", emissive: "#ff2020", emissiveIntensity: 0.6 }));
+  tip.position.y = len;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 10), new THREE.MeshStandardMaterial({ color: "#2b2f36", roughness: 0.6 }));
+  grip.position.y = 0.02;
+  group.add(rod, tip, grip);
+  group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  group.position.copy(dir).multiplyScalar(0.07);
+  group.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).castShadow = true) : null));
+  hand.add(group);
+  return group;
 }
 
 // ------------------------------------------------------------------ room
@@ -644,6 +972,32 @@ function buildRoom(scene: THREE.Scene) {
 
 // ------------------------------------------------------------------ board
 
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+interface BoardLayout {
+  title: Rect | null;
+  bullets: Rect[];
+}
+/** Seconds since the slide changed and since the highlighted bullet changed. */
+interface BoardAnim {
+  reveal: number;
+  hi: number;
+}
+const HIGHLIGHT_S = 0.5;
+const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+
+/** How long a new slide takes to appear on the board: the title first, then each bullet. */
+function revealDuration(count: number, chalk: boolean) {
+  return chalk ? 0.9 + count * 0.55 : 0.5 + count * 0.22 + 0.35;
+}
+function bulletStart(i: number, chalk: boolean) {
+  return chalk ? 0.9 + i * 0.55 : 0.5 + i * 0.22;
+}
+
 function wrap(c: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const words = text.split(/\s+/);
   const lines: string[] = [];
@@ -659,22 +1013,51 @@ function wrap(c: CanvasRenderingContext2D, text: string, maxW: number): string[]
   return lines;
 }
 
+/** Small seeded random generator, so the chalk dust looks the same on every redraw. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Draws text written left to right: only the first `p` (0..1) of it is visible. */
+function writeText(c: CanvasRenderingContext2D, text: string, x: number, y: number, p: number, lineH: number) {
+  if (p <= 0) return;
+  const w = c.measureText(text).width;
+  c.save();
+  c.beginPath();
+  c.rect(x - 4, y - 10, (w + 8) * Math.min(1, p), lineH + 20);
+  c.clip();
+  c.fillText(text, x, y);
+  c.restore();
+}
+
 const SANS = `"Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
 const CHALK = `"Chalkboard SE", "Segoe Print", "Comic Sans MS", "Bradley Hand", cursive, ${SANS}`;
 
-function drawBoard(cv: HTMLCanvasElement, b: BoardInput) {
+function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): BoardLayout {
   const c = cv.getContext("2d")!;
   const W = cv.width;
   const H = cv.height;
   c.textBaseline = "top";
+  c.globalAlpha = 1;
+  const layout: BoardLayout = { title: null, bullets: [] };
+  const focus = b.highlight !== null;
+  const hiP = easeOut(anim.hi / HIGHLIGHT_S);
 
   if (b.derived) {
-    // Chalkboard: green slate with chalk dust.
+    // Chalkboard: green slate with chalk dust; the teacher writes the title and bullets on it.
     c.fillStyle = "#2f5444";
     c.fillRect(0, 0, W, H);
+    const rnd = seeded(b.index + 7);
     for (let i = 0; i < 2600; i++) {
-      c.fillStyle = `rgba(255,255,255,${Math.random() * 0.035})`;
-      c.fillRect(Math.random() * W, Math.random() * H, 2 + Math.random() * 30, 1 + Math.random() * 2);
+      c.fillStyle = `rgba(255,255,255,${rnd() * 0.035})`;
+      c.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 30, 1 + rnd() * 2);
     }
     const g = c.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, W * 0.7);
     g.addColorStop(0, "rgba(0,0,0,0)");
@@ -685,94 +1068,128 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput) {
     c.fillStyle = "rgba(250,250,240,0.55)";
     c.font = `34px ${CHALK}`;
     c.fillText(b.chalkLabel, 70, 40);
-    if (!b.slide) return;
+    if (!b.slide) return layout;
     c.fillStyle = chalk;
     c.font = `bold 76px ${CHALK}`;
     let y = 110;
-    for (const l of wrap(c, b.slide.title, W - 140).slice(0, 2)) {
-      c.fillText(l, 70, y);
-      y += 92;
+    const titleLines = wrap(c, b.slide.title, W - 140).slice(0, 2);
+    const titleP = anim.reveal / 0.8;
+    titleLines.forEach((l, i) => writeText(c, l, 70, y + i * 92, titleP * titleLines.length - i, 80));
+    layout.title = { x: 70, y, w: Math.min(W - 140, c.measureText(titleLines[0] ?? "").width), h: titleLines.length * 92 };
+    y += titleLines.length * 92;
+    // Underline, drawn after the title.
+    const uP = easeOut((anim.reveal - 0.6) / 0.4);
+    if (uP > 0) {
+      c.strokeStyle = "rgba(250,250,240,0.75)";
+      c.lineWidth = 4;
+      c.beginPath();
+      const ex = Math.min(W - 70, 1100);
+      c.moveTo(70, y + 6);
+      c.bezierCurveTo(70 + (400 - 70) * uP, y + 14, 70 + (800 - 70) * uP, y - 2, 70 + (ex - 70) * uP, y + 8);
+      c.stroke();
     }
-    c.strokeStyle = "rgba(250,250,240,0.75)";
-    c.lineWidth = 4;
-    c.beginPath();
-    c.moveTo(70, y + 6);
-    c.bezierCurveTo(400, y + 14, 800, y - 2, Math.min(W - 70, 1100), y + 8);
-    c.stroke();
     y += 44;
     c.font = `54px ${CHALK}`;
     b.slide.bullets.forEach((bullet, i) => {
       const lines = wrap(c, bullet, W - 220).slice(0, 2);
       const hi = b.highlight === i;
+      const h = lines.length * 66;
+      layout.bullets.push({ x: 150, y, w: Math.max(...lines.map((l) => c.measureText(l).width)), h });
+      const p = (anim.reveal - bulletStart(i, true)) / 0.55;
+      c.globalAlpha = focus && !hi ? 0.6 : 1;
       if (hi) {
+        // A chalk ring drawn around the bullet being discussed.
         c.strokeStyle = "rgba(255,226,120,0.9)";
         c.lineWidth = 5;
-        c.strokeRect(84, y - 10, W - 160, lines.length * 66 + 20);
+        const cx = W / 2 + 10;
+        const cy = y + h / 2 - 2;
+        c.beginPath();
+        c.ellipse(cx, cy, (W - 150) / 2, h / 2 + 22, -0.01, -Math.PI * 0.9, -Math.PI * 0.9 + Math.PI * 2.05 * hiP);
+        c.stroke();
       }
       c.fillStyle = hi ? "#ffe680" : chalk;
-      c.fillText("•", 100, y);
-      lines.forEach((l, k) => c.fillText(l, 150, y + k * 66));
-      y += lines.length * 66 + 30;
+      if (p > 0) c.fillText("•", 100, y);
+      lines.forEach((l, k) => writeText(c, l, 150, y + k * 66, p * lines.length - k, 60));
+      c.globalAlpha = 1;
+      y += h + 30;
     });
-    return;
+    return layout;
   }
 
-  // Slide: a light presentation slide on a whiteboard.
+  // Slide: a light presentation slide on a whiteboard; the title and bullets slide in one by one.
   c.fillStyle = "#fbfbf8";
   c.fillRect(0, 0, W, H);
   if (!b.slide) {
     c.fillStyle = "#94a3b8";
     c.font = `48px ${SANS}`;
     c.fillText(b.placeholder, 80, H / 2 - 24);
-    return;
+    return layout;
   }
+  const tP = easeOut(anim.reveal / 0.5);
   if (b.slide.isTitleSlide) {
     const g = c.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, "#1f4e3d");
     g.addColorStop(1, "#2f7a5b");
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
+    c.globalAlpha = tP;
     c.fillStyle = "#ffffff";
     c.font = `bold 120px ${SANS}`;
     let y = 240;
-    for (const l of wrap(c, b.slide.title, W - 200).slice(0, 3)) {
-      c.fillText(l, 100, y);
+    const lines = wrap(c, b.slide.title, W - 200).slice(0, 3);
+    layout.title = { x: 100, y, w: Math.min(W - 200, c.measureText(lines[0] ?? "").width), h: lines.length * 140 };
+    for (const l of lines) {
+      c.fillText(l, 100 - (1 - tP) * 60, y);
       y += 140;
     }
     c.fillStyle = "rgba(255,255,255,0.8)";
     c.font = `56px ${SANS}`;
-    for (const bl of b.slide.bullets.slice(0, 3)) {
+    b.slide.bullets.slice(0, 3).forEach((bl, i) => {
+      c.globalAlpha = easeOut((anim.reveal - bulletStart(i, false)) / 0.35);
       c.fillText(bl, 100, y + 20);
       y += 74;
-    }
-    return;
+    });
+    c.globalAlpha = 1;
+    return layout;
   }
   c.fillStyle = "#1f4e3d";
   c.fillRect(0, 0, W, 170);
+  c.globalAlpha = tP;
   c.fillStyle = "#ffffff";
   c.font = `bold 70px ${SANS}`;
   const titleLines = wrap(c, b.slide.title, W - 300).slice(0, 2);
-  titleLines.forEach((l, i) => c.fillText(l, 70, (titleLines.length === 1 ? 52 : 18) + i * 72));
+  titleLines.forEach((l, i) => c.fillText(l, 70 - (1 - tP) * 50, (titleLines.length === 1 ? 52 : 18) + i * 72));
+  layout.title = { x: 70, y: 30, w: Math.min(W - 300, c.measureText(titleLines[0] ?? "").width), h: 110 };
   c.font = `32px ${SANS}`;
   c.fillStyle = "rgba(255,255,255,0.75)";
   const num = `${b.index + 1} / ${b.total}`;
   c.fillText(num, W - 70 - c.measureText(num).width, 68);
+  c.globalAlpha = 1;
   let y = 215;
   c.font = `56px ${SANS}`;
   b.slide.bullets.forEach((bullet, i) => {
     const lines = wrap(c, bullet, W - 220).slice(0, 3);
     const hi = b.highlight === i;
     const h = lines.length * 68;
+    layout.bullets.push({ x: 135, y, w: Math.max(...lines.map((l) => c.measureText(l).width)), h });
+    const p = easeOut((anim.reveal - bulletStart(i, false)) / 0.35);
     if (hi) {
+      // A marker sweeps across the bullet being discussed.
       c.fillStyle = "#fff3c4";
-      c.fillRect(60, y - 14, W - 120, h + 28);
+      c.fillRect(60, y - 14, (W - 120) * hiP, h + 28);
+      c.fillStyle = "#f2b705";
+      c.fillRect(60, y - 14, 8, h + 28);
     }
+    c.globalAlpha = p * (focus && !hi ? 0.45 : 1);
+    const dx = (1 - p) * 40;
     c.fillStyle = "#2f7a5b";
     c.beginPath();
-    c.arc(100, y + 24, 9, 0, Math.PI * 2);
+    c.arc(100 + dx, y + 24, hi ? 12 : 9, 0, Math.PI * 2);
     c.fill();
     c.fillStyle = "#1e293b";
-    lines.forEach((l, k) => c.fillText(l, 135, y + k * 68));
+    lines.forEach((l, k) => c.fillText(l, 135 + dx, y + k * 68));
+    c.globalAlpha = 1;
     y += h + 34;
   });
+  return layout;
 }

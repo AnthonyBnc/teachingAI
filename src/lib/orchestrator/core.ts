@@ -105,7 +105,7 @@ export class LessonCore {
     }
     const segmentIds = this.jobSegments.get(p.jobId) ?? [];
     const texts = this.jobTexts.get(p.jobId) ?? [];
-    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds } });
+    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds, loading: p.loading } });
 
     // Post the instructor's check question to the interaction feed as it is spoken.
     if (p.tag === "lesson" && p.state === "playing") {
@@ -123,7 +123,7 @@ export class LessonCore {
     this.jobSegments.set(jobId, ids);
     this.jobTexts.set(jobId, texts);
     // Re-emit so the view picks up the ids registered after play() started.
-    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0 });
+    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0, loading: this.narrator.loading });
   }
 
   /** Narrates finished segments; resolves when they have been spoken or the narration was cancelled. */
@@ -237,7 +237,7 @@ export class LessonCore {
   pickVoice(lang: Language): SpeechSynthesisVoice | undefined {
     const code = LANGUAGE_LABELS[lang].bcp47;
     const matching = this.browserVoices.filter((v) => v.lang.toLowerCase().startsWith(code));
-    return matching.find((v) => v.localService && /natural|enhanced|premium/i.test(v.name)) ?? matching.find((v) => v.default) ?? matching[0];
+    return [...matching].sort((a, b) => voiceQuality(b) - voiceQuality(a))[0];
   }
 
   /** Textbook passages for teaching slide i (the slide, its notes and the previous slide's title). */
@@ -264,3 +264,20 @@ export class LessonCore {
     return first?.heading && first.heading.length < 60 ? first.heading : this.state.textbook.fileName.replace(/\.pdf$/i, "").replace(/[-_]+/g, " ");
   }
 }
+
+/**
+ * How natural a browser voice sounds, from its name: neural "Online (Natural)" voices (Edge),
+ * downloaded Premium/Enhanced voices (macOS, "Nâng cao"), then Google's voices (Chrome) score
+ * highest; the basic built-in voices score 0.
+ */
+export function voiceQuality(v: Pick<SpeechSynthesisVoice, "name" | "default">): number {
+  const n = v.name;
+  let q = 0;
+  if (/natural|neural/i.test(n)) q += 4;
+  if (/premium|enhanced|nâng cao|cao cấp/i.test(n)) q += 3;
+  if (/online/i.test(n)) q += 1;
+  if (/google/i.test(n)) q += 2;
+  if (v.default) q += 0.5;
+  return q;
+}
+

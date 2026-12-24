@@ -41,11 +41,13 @@ function ClassroomLoading() {
   );
 }
 
-export function PresentationViewer() {
+/** The lesson view. In the presenter view the 3D classroom is on the projector, so its tab is hidden here. */
+export function PresentationViewer({ presenter = false }: { presenter?: boolean }) {
   const s = useLesson();
   const t = useT();
   const orch = useOrchestrator();
   const slides = s.deck.slides;
+  const tab = presenter && s.centerTab === "classroom" ? "slides" : s.centerTab;
   const slide = slides[s.slideIndex];
   const footer = slides[0] ? `${slides[0].title}${slides[0].bullets[1] ? ` · ${slides[0].bullets[1]}` : ""}` : s.deck.fileName;
 
@@ -63,18 +65,20 @@ export function PresentationViewer() {
       {/* Toolbar */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-3">
         <div className="flex items-center gap-1 rounded-lg bg-white/[0.04] p-0.5">
-          <TabButton active={s.centerTab === "classroom"} onClick={() => orch.setCenterTab("classroom")} icon={<School />}>
-            {t.tabClassroom}
-          </TabButton>
-          <TabButton active={s.centerTab === "slides"} onClick={() => orch.setCenterTab("slides")} icon={<Presentation />}>
+          {!presenter && (
+            <TabButton active={tab === "classroom"} onClick={() => orch.setCenterTab("classroom")} icon={<School />}>
+              {t.tabClassroom}
+            </TabButton>
+          )}
+          <TabButton active={tab === "slides"} onClick={() => orch.setCenterTab("slides")} icon={<Presentation />}>
             {t.tabSlides}
           </TabButton>
-          <TabButton active={s.centerTab === "textbook"} onClick={() => orch.setCenterTab("textbook")} icon={<BookOpen />}>
+          <TabButton active={tab === "textbook"} onClick={() => orch.setCenterTab("textbook")} icon={<BookOpen />}>
             {t.tabTextbook}
           </TabButton>
         </div>
         <div className="truncate text-xs text-slate-500">
-          {s.centerTab !== "textbook" ? (
+          {tab !== "textbook" ? (
             slide ? (
               <span className="text-slate-300">
                 {slide.title}
@@ -87,7 +91,7 @@ export function PresentationViewer() {
             s.textbook.fileName
           )}
         </div>
-        {s.centerTab !== "textbook" ? (
+        {tab !== "textbook" ? (
           <div className="flex items-center gap-1">
             <Button size="iconSm" variant="ghost" onClick={() => orch.prev()} disabled={!slide || s.slideIndex === 0} aria-label={t.previousSlide}>
               <ChevronLeft />
@@ -104,9 +108,9 @@ export function PresentationViewer() {
         )}
       </div>
 
-      {s.centerTab === "textbook" ? (
+      {tab === "textbook" ? (
         <TextbookViewer />
-      ) : s.centerTab === "classroom" ? (
+      ) : tab === "classroom" ? (
         <div className="relative flex min-h-0 flex-1 flex-col">
           <Classroom3D />
           {s.phase === "prepare" && s.running && (

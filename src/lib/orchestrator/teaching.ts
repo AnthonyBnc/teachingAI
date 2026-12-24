@@ -8,6 +8,7 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
 import type { ExplanationPrefetcher } from "./prefetch";
 import { Cancelled } from "./state";
+import { editedExplanation } from "@/lib/prep/edits";
 
 export class TeachingLoop {
   private genAbort: AbortController | null = null;
@@ -86,9 +87,16 @@ export class TeachingLoop {
 
     // 3. Generate the explanation, or reuse one written earlier for the same language and difficulty.
     let ex: Explanation = core.state.explanations[i];
+    const edited = reusable ? null : editedExplanation(core.state.deck.fileName, i, core.explanationSettings());
     if (reusable) {
       setStep("generate", { state: "done", detail: core.t.reusing });
       await core.wait(400, token);
+    } else if (edited) {
+      // The teacher wrote this slide's script in "Soạn bài": say exactly that.
+      ex = edited;
+      core.set({ explanations: { ...core.state.explanations, [i]: ex } });
+      setStep("generate", { state: "done", detail: core.t.teacherScript });
+      await core.wait(300, token);
     } else {
       const stale = ex?.complete ? ex.settings : undefined;
       const ready = this.prefetch.adopt(i);

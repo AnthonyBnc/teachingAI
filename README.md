@@ -4,10 +4,22 @@ An AI instructor teaches a lesson from two learning materials, a **PowerPoint de
 
 ## Plans (demo)
 
-The header switches between two plans (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`):
+The app works like a PowerPoint slide show with presenter view: the teacher's device (laptop, tablet) is for setup and coordination, and the screen the class looks at (a projector) shows the AI.
+
+- **Setup** (like PowerPoint's normal view): slide thumbnails on the left, the selected slide and its speaker notes in the middle, and the settings on the right: plan, lesson materials, AI model, teaching language, difficulty, voice, speed and volume.
+- **Present from beginning** (F5) or **From slide N** (Shift+F5) starts the slide show; in Standard, **Start chatting**. **Present on** chooses where, like PowerPoint's *Monitor* setting:
+  - **Automatic**: on the second screen when one is connected, otherwise on this screen.
+  - **Separate window (projector)**: always in a separate window. When the browser can tell where the second screen is (Chrome and Edge, after you allow window management), the window opens there in full screen. Otherwise drag it to the projector and click **Full screen** (or double-click).
+  - **This screen**: the slide show fills this screen; Esc ends it.
+- **Slide show** (the projector window, `/projector`): only the AI. Pro shows the 3D classroom, plus the question being answered. Standard shows the cat and the conversation, without a typing box. Students can still tap the cat.
+- **Presenter console** (the teacher's device while the projector shows the slide show): lesson controls, the slide and its explanation, questions and answers (typed or spoken), and the settings. **End slide show** (or Esc, or closing the projector window) pauses the lesson and returns to setup.
+
+The lesson runs in the teacher's window, including the AI, speech and voice input. The projector window only displays it: the two windows of the same browser stay in sync over a `BroadcastChannel`, with no server involved.
+
+The plan is chosen in setup (no accounts or permissions in this demo; the choice is remembered, or set it with `?plan=standard|pro&lang=vi|en`, and `&screen=class` to open the slide show on this screen directly):
 
 - **Standard: chat with the AI study cat.** The cat does not teach on its own. It waits for the student (high-school level), answers by text or voice from the textbook and slides, handles small talk, and reacts when tapped (laughs, winks, gets dizzy after many taps, dozes off when left alone). While it speaks, its mouth moves with the speech.
-- **Pro: the AI teacher in a 3D classroom**, plus everything in Standard. A 3D teacher stands next to the board and teaches the lesson: the board shows the current slide with the bullet being discussed highlighted, and she points at it. If no presentation is given ("Teach without slides" in the materials panel), the board becomes a chalkboard with topics taken from the textbook. One fixed camera; no viewpoints, role-play mode or VR. Her lips follow the speech (browser voices report word positions; the mouth shape is estimated from the letters being spoken).
+- **Pro: the AI teacher in a 3D classroom**, plus everything in Standard. A 3D teacher, nearly the height of the frame, stands in front of the board and teaches the lesson: the board shows the current slide with the bullet being discussed highlighted, and she points at it. If no presentation is given ("Teach without slides" in the setup screen's materials), the board becomes a chalkboard with topics taken from the textbook. One fixed camera; no viewpoints, role-play mode or VR. Her lips follow the speech (browser voices report word positions; the mouth shape is estimated from the letters being spoken).
 
 The interface and the teaching are available in **Vietnamese and English** (Vietnamese by default, with Vietnamese demo materials); the instructor can also teach in Spanish and French.
 
@@ -45,6 +57,8 @@ Open http://localhost:3000. The header shows **Gemini (model) · keyword retriev
 
 For a production server, build first (`npm run build`, then `npm start`). Restart the server after changing `.env.local`. Requires Node 20+. `npm install` copies the pdf.js worker and fonts into `public/` (the `postinstall` script).
 
+**Natural Vietnamese voice (optional).** By default the teacher speaks with the browser's voices. For the [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) voice, run the small Python service in `tts-server/` and set `VIENEU_TTS_URL` in `.env.local`. Its voices then appear in **Setup → Giọng đọc**, and the lips follow the real audio. If the service stops answering, the browser voice takes over. See [tts-server/README.md](tts-server/README.md).
+
 **Keep the key secret.** It is read only by the server route `src/app/api/ai/route.ts` and never reaches the browser. `.env.local` is git-ignored; don't commit it, and don't deploy this demo publicly without adding authentication, since anyone who can open the page can spend your Gemini quota.
 
 ## Tests
@@ -69,17 +83,17 @@ The end-to-end tests run with `GEMINI_API_KEY` forced empty, so they never call 
 
 ## What to try
 
-1. **Start Lesson** (Pro). The AI analyses the slide, retrieves textbook passages (listed in the left sidebar), streams an explanation, then narrates it with live captions and word highlighting. The bullet being discussed is highlighted on the slide.
+1. **Present from beginning** in setup, or **Start Lesson** in the classroom (Pro). The AI analyses the slide, retrieves textbook passages, streams an explanation, then narrates it with live captions and word highlighting. The bullet being discussed is highlighted on the slide.
 2. **Pause / Resume** (or Space). Narration stops and continues from the exact word.
-3. Drag **Speed** or **Volume** while it speaks. Playback continues from the current word; the explanation is not regenerated.
+3. Go back to **Setup** and drag **Speed** or **Volume**, then continue the lesson. Playback continues from the current word; the explanation is not regenerated.
 4. **Ask a question** in the right panel. The AI pauses, retrieves, answers with slide and page references, reads the answer aloud, then offers to resume (it resumes on its own after 10 s unless someone keeps typing).
 5. **Ask by voice.** Tap the microphone next to the question box and speak. The instructor pauses at the current word, shows your words as they are recognised, and answers once you stop talking. Cancelling resumes the lesson. This needs a browser with speech recognition (Chrome, Edge or Safari) and microphone permission. Chrome and Edge process the audio with their online speech service.
 6. **Answer a check question.** After each slide the AI asks a question (taken from the textbook's review questions when one matches) and waits for answers. A typed answer is compared with the textbook passage, and the AI gives feedback.
 7. **Repeat** replays the slide's explanation. **Explain Further** pulls more detail from the textbook. If there is none, it says so.
 8. Click any **Textbook p. N** chip to open that page in the built-in PDF viewer with the cited passage called out.
-9. **Replace** either file in the left sidebar with your own `.pdf` / `.pptx`.
+9. **Replace** either file in the setup screen with your own `.pdf` / `.pptx`.
 
-The AI moves on by itself and logs its **AI decisions** in the interaction feed, for example adding a recap when students seemed unsure. The coordinator can jump slides, stop, change language (Tiếng Việt / English / Español / Français) or difficulty at any time.
+The AI moves on by itself and logs its **AI decisions** in the interaction feed, for example adding a recap when students seemed unsure. The coordinator can jump slides or stop at any time, and change the language (Tiếng Việt / English / Español / Français) or difficulty in setup.
 
 ## Architecture
 
@@ -97,6 +111,7 @@ src/lib/
   speech/narrator.ts      Narrator: sentence-level playback with exact position tracking
                           backends: BrowserSpeechBackend (Web Speech API), SimulatedSpeechBackend
   orchestrator/lesson.ts  LessonOrchestrator: public API, materials, settings, lesson controls (no React)
+  projector.ts            second-screen slide show: ProjectorHost (teacher) and RemoteLesson (projector)
   orchestrator/core.ts    shared state store, feed, narration bridge, pause-aware waits
   orchestrator/teaching.ts    per-slide teaching loop, Repeat and Explain Further
   orchestrator/prefetch.ts    prepares the next slide's explanation in the background
@@ -133,7 +148,7 @@ To change the teaching style, edit `src/lib/ai/prompts.ts`. To use a different L
 | Retrieval | `KeywordRetriever` | an embedding + vector-DB implementation of `Retriever` (`search`, `bestSentences`, `nextSentence`). |
 | Documents | `parsePptx`, `extractPdfPages` | server-side processing (e.g. slide images via LibreOffice, OCR for scanned PDFs). |
 | Speech input | `listenOnce` in `speech/listener.ts` | a cloud or self-hosted speech-to-text service with the same callbacks. |
-| Voice | `BrowserSpeechBackend` | a cloud TTS backend implementing `SpeechBackend`. With audio elements, `setRate` / `setVolume` can apply live. |
+| Voice | `tts-server/server.py` | any TTS service with the same `GET /health` and `POST /tts` API (see `tts-server/README.md`); or another `SpeechBackend`. |
 
 ## Demo materials
 
@@ -149,8 +164,17 @@ python3 scripts/generate_samples_vi.py
 
 ### Characters
 
-- **Study cat** (`public/mascot/`): the cat poses supplied for this project (PNG; which pose is used when is listed in `public/mascot/SOURCE.txt`).
-- **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). Replace the file with another `.vrm` to change the teacher.
+- **Study cat** (`public/models/cat.glb`, source `models-src/cat.blend`): a 3D cat supplied for this project, with Idle, Typing and Wave animations. Talking and resting use Idle with a head bob; thinking uses Typing; greetings and taps use Wave. Listening tilts its head, it blinks, closes its eyes when it dozes off, and gets dizzy if tapped many times. The model has no mouth shapes, so a mouth attached to its head bone opens with the speech (the same lip sync as the teacher). With the Standard plan it starts downloading as soon as the lesson materials are ready. The drawn poses in `public/mascot/` (listed in `public/mascot/SOURCE.txt`) are shown while it loads, and instead of it where WebGL is unavailable.
+- **Teacher** (`public/models/teacher.vrm`): the *VRM1_Constraint_Twist_Sample* model by pixiv Inc. from the [VRM specification samples](https://github.com/vrm-c/vrm-specification), used as a temporary free model. Its VRM metadata allows use by anyone, commercial use, redistribution and modification, with no credit required (VRM Public License 1.0). The file in the repository is a smaller copy (2.5 MB instead of 10.3 MB): face shapes that no expression uses are removed and the textures are WebP, so it looks the same. To change the teacher, replace the file with another VRM 1.0 model and shrink it the same way:
+
+  ```bash
+  npm install --no-save sharp
+  ```
+  ```bash
+  node scripts/optimize-vrm.mjs my-teacher.vrm public/models/teacher.vrm
+  ```
+
+  **Loading time.** With the Pro plan, the model and the 3D code start downloading in the background as soon as the lesson materials are ready, so the classroom is usually ready by the time the slide show starts. The model is parsed once per window and kept, so reopening the classroom is immediate, and the browser caches it for a day.
 
 ## Known limitations
 

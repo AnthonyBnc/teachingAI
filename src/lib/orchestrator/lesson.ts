@@ -19,11 +19,15 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
+import { CloudSpeechBackend } from "@/lib/speech/cloud";
+import { listPiperVoices, PIPER_PREFIX } from "@/lib/speech/synth";
+import { previewVoice } from "@/lib/speech/preview";
+import { SERVER_VOICE_PREFIX, ServerSpeechBackend, type TtsError, type TtsStatus } from "@/lib/speech/server-tts";
 import { LessonCore } from "./core";
 import { MESSAGES } from "./messages";
 import { ExplanationPrefetcher } from "./prefetch";
 import { QuestionHandler } from "./questions";
-import { SIMULATED_VOICE, sleep, type AiEngine, type LessonState } from "./state";
+import { CLOUD_VOICE, SIMULATED_VOICE, sleep, type AiEngine, type LessonState, type VoiceOption } from "./state";
 import { TeachingLoop } from "./teaching";
 import { VoiceInput } from "./voice-input";
 
@@ -58,6 +62,8 @@ export class LessonOrchestrator {
   private voice = new VoiceInput(this.core, (text) => this.askQuestion(text, "Student (spoken)"));
   private geminiModel: TeachingModel | null = null;
   private initialised = false;
+  /** The user picked a voice themselves, so a TTS server found later doesn't replace it. */
+  private voiceChosen = false;
   private demoRun = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
   /** Which language's demo files are loaded, if the loaded files are the demo files. */
@@ -115,6 +121,46 @@ export class LessonOrchestrator {
     } else {
       this.set({ voices: [], engine: "simulated", settings: { ...this.state.settings, voiceURI: SIMULATED_VOICE } });
     }
+    await this.detectTts();
+  }
+
+  /**
+   * Adds the AI voices: the TTS server's (VieNeu-TTS behind /api/tts) and the NghiTTS voices
+   * listed in public/piper/voices.json (run in the browser). Unless the user chose a voice, the
+   * server's first voice is used for Vietnamese lessons, otherwise the first NghiTTS voice.
+   */
+  private async detectTts() {
+    let status: TtsStatus | null = null;
+    const [piper] = await Promise.all([
+      listPiperVoices(),
+      fetch("/api/tts", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.ok) status = (await res.json()) as TtsStatus;
+        })
+        .catch(() => {}),
+    ]);
+    const st = status as TtsStatus | null;
+    const server: VoiceOption[] = st?.configured && st.online ? st.voices.map((v) => ({ uri: SERVER_VOICE_PREFIX + v.id, name: v.name, lang: "vi-VN", server: true })) : [];
+    const nghi: VoiceOption[] = piper.map((v) => ({ uri: `${CLOUD_VOICE}:${PIPER_PREFIX}${v.id}`, name: this.t.piperVoiceName(v.name), lang: "vi-VN" }));
+    this.set({
+      ...(st?.configured ? { tts: { configured: true, online: st.online, model: st.model ?? "", error: st.error ?? null } } : {}),
+      voices: [...server, ...nghi, ...this.state.voices.filter((v) => !v.server && !v.uri.startsWith(`${CLOUD_VOICE}:`))],
+    });
+    if (this.voiceChosen) return;
+    if (server.length && this.state.settings.language === "vi") this.applyVoice(server[0].uri);
+    else if (nghi.length) this.applyVoice(nghi[0].uri);
+  }
+
+  /** The NghiTTS voice in use ("piper.<model>"), read by the cloud backend for each sentence. */
+  private cloudVoiceId = "";
+  private cloudBackend: CloudSpeechBackend | null = null;
+  private localEngine(): "browser" | "simulated" {
+    return this.core.browserVoices.length ? "browser" : "simulated";
+  }
+
+  /** The loudness of the voice playing in this window (0..1), or null when it isn't real audio. */
+  audioLevel(): number | null {
+    return this.narrator.level();
   }
 
   dispose() {
@@ -150,15 +196,21 @@ export class LessonOrchestrator {
 
   // ---------------------------------------------------------------- plan
   /** Switches the demo plan. Standard: chat with the study cat. Pro: the 3D classroom teacher (and chat). */
-  setPlan(plan: Plan) {
+  setPlan(plan: Plan, speak = true) {
     if (plan === this.state.plan) return;
     if (plan === "standard") this.stop(false);
     else this.narrator.cancelAll();
-    this.set({ plan, centerTab: "classroom" });
+    this.set({ plan, centerTab: "classroom", openCheck: null });
     this.set({ activity: this.ready ? (plan === "standard" ? this.t.readyToChat : this.t.readyToTeach) : this.state.activity });
     this.savePrefs();
     this.core.pushFeed({ kind: "system", slide: this.state.slideIndex, text: plan === "standard" ? this.t.planStandard : this.t.planPro });
-    if (plan === "standard") this.greet(true);
+    if (plan === "standard") this.greet(speak);
+  }
+
+  /** Opening the chat screen: the cat says hello aloud, unless the student has already written. */
+  openChat() {
+    if (this.state.plan !== "standard" || this.narrator.activeState) return;
+    this.greet(!this.state.feed.some((f) => f.kind === "student"));
   }
 
   /** The study cat's opening line in the chat (spoken only after a user action, as browsers require). */
@@ -457,15 +509,72 @@ export class LessonOrchestrator {
     this.set({ settings: { ...this.state.settings, volume } });
   }
 
+  private stopPreview: (() => void) | null = null;
+
+  /**
+   * Plays a sample sentence in a voice without choosing it. A lesson or answer being read aloud is
+   * paused first (Resume continues it). `done` gets an error message if the sample couldn't play.
+   */
+  previewVoice(uri: string, done: (error?: string) => void) {
+    this.stopVoicePreview();
+    if (this.state.narration.state === "playing") this.pause();
+    const { language, rate, volume } = this.state.settings;
+    this.stopPreview = previewVoice(uri, { browserVoices: this.core.browserVoices, language, rate, volume, cloudPrefix: CLOUD_VOICE, serverPrefix: SERVER_VOICE_PREFIX, silentUri: SIMULATED_VOICE }, (error) => {
+      this.stopPreview = null;
+      done(error);
+    });
+  }
+
+  stopVoicePreview() {
+    this.stopPreview?.();
+    this.stopPreview = null;
+  }
+
   setVoice(uri: string) {
+    this.voiceChosen = true;
+    this.applyVoice(uri);
+  }
+
+  private applyVoice(uri: string) {
+    let engine: LessonState["engine"];
     if (uri === SIMULATED_VOICE) {
       this.narrator.setBackend(new SimulatedSpeechBackend());
+      engine = "simulated";
+    } else if (uri.startsWith(`${CLOUD_VOICE}:`)) {
+      // A NghiTTS voice, run in the browser. One backend for the session, so audio already made
+      // isn't made twice.
+      this.cloudVoiceId = uri.slice(CLOUD_VOICE.length + 1);
+      this.cloudBackend ??= new CloudSpeechBackend(
+        () => (this.core.browserVoices.length ? new BrowserSpeechBackend() : new SimulatedSpeechBackend()),
+        (reason) => {
+          this.set({ engine: this.localEngine() });
+          this.core.decision(this.t.cloudFailed(reason));
+        },
+        () => this.cloudVoiceId,
+      );
+      this.cloudBackend.reset();
+      this.narrator.setBackend(this.cloudBackend);
+      engine = "cloud";
+    } else if (uri.startsWith(SERVER_VOICE_PREFIX)) {
+      this.narrator.setBackend(new ServerSpeechBackend(uri.slice(SERVER_VOICE_PREFIX.length), (err) => this.onTtsFailure(uri, err)));
+      engine = "server";
+      if (this.state.tts.error) this.set({ tts: { ...this.state.tts, error: null } });
     } else {
       const v = this.core.browserVoices.find((x) => x.voiceURI === uri) ?? null;
       this.narrator.setBackend(new BrowserSpeechBackend());
       this.narrator.setVoice(v, v?.lang ?? LANGUAGE_LABELS[this.state.settings.language].bcp47);
+      engine = "browser";
     }
-    this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine: uri === SIMULATED_VOICE ? "simulated" : "browser" });
+    this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine });
+  }
+
+  /** The TTS server failed: continue the same sentence with a browser voice (or silently). */
+  private onTtsFailure(uri: string, err: TtsError) {
+    if (this.state.settings.voiceURI !== uri) return;
+    const fallback = this.core.pickVoice(this.state.settings.language)?.voiceURI ?? SIMULATED_VOICE;
+    this.applyVoice(fallback);
+    this.set({ tts: { ...this.state.tts, error: err.message } });
+    this.core.decision(this.t.ttsFailed(err.message));
   }
 
   /** Interface language (Vietnamese or English). The teaching language follows it. */
@@ -481,11 +590,19 @@ export class LessonOrchestrator {
     if (language === this.state.settings.language) return;
     const v = this.core.pickVoice(language);
     let voiceURI = this.state.settings.voiceURI;
-    if (v && voiceURI !== SIMULATED_VOICE) {
-      voiceURI = v.voiceURI;
+    const onServer = !!voiceURI?.startsWith(SERVER_VOICE_PREFIX);
+    const onCloud = !!voiceURI?.startsWith(`${CLOUD_VOICE}:`);
+    if (v && voiceURI !== SIMULATED_VOICE && !onServer) {
+      // A NghiTTS voice stays chosen; the browser voice is only its fallback.
+      if (!onCloud) voiceURI = v.voiceURI;
       this.narrator.setVoice(v, v.lang);
     }
     this.set({ settings: { ...this.state.settings, language, voiceURI } });
+    // The TTS server's voices are Vietnamese: other languages use a browser voice, and coming
+    // back to Vietnamese returns to the server voice unless the user chose another one.
+    const serverVoice = this.state.voices.find((x) => x.server);
+    if (onServer && language !== "vi") this.applyVoice(v?.voiceURI ?? SIMULATED_VOICE);
+    else if (!onServer && language === "vi" && serverVoice && !this.voiceChosen) this.applyVoice(serverVoice.uri);
     this.prefetch.refresh();
 
     // The demo files come in Vietnamese and English: switch to the set that matches.

@@ -23,6 +23,7 @@ const en = {
   passagesFrom: (count: number, pages: number[]) => `${count} passages from page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}`,
   noPassages: "No matching passages; slide content only",
   reusing: "Reusing the explanation generated earlier",
+  teacherScript: "Using the script written in Lesson prep",
   preparedAhead: "Prepared while the previous slide was playing",
   finishingAhead: "Finishing the explanation started during the previous slide",
   rewritingFor: (what: string) => `Rewriting for ${what}`,
@@ -57,10 +58,27 @@ const en = {
   listening: "Listening to a student's question",
   switchedGemini: (label: string) => `Coordinator switched the instructor to ${label}. Applies from the next response.`,
   switchedSimulated: "Coordinator switched to the simulated instructor (no LLM). Applies from the next response.",
+  piperVoiceName: (name: string): string => `NghiTTS · ${name}`,
+  cloudFailed: (reason: string): string => `The AI voice can't be used right now (${reason}), so the browser's voice reads instead.`,
+  ttsFailed: (reason: string) => `The VieNeu voice server is not answering (${reason}). Continuing with the browser voice.`,
   geminiUnusable: (reason: string) =>
     `Gemini can't be used (${reason}). The simulated instructor handled this response and will continue the lesson. Fix the server configuration and reload, or re-select Gemini in the header to retry.`,
-  geminiMidStream: (reason: string) => `Gemini stopped mid-response (${reason}). That response may be incomplete.`,
-  geminiUnavailable: (reason: string) => `Gemini is unavailable (${reason}), so the simulated instructor handled this response.`,
+  geminiMidStream: (_reason: string): string => "Gemini stopped mid-answer, so this answer may be incomplete.",
+  /** Short, non-technical notes for a failed Gemini response (the full reason is kept in the header). */
+  geminiUnavailable: (reason: string): string => {
+    switch (aiFailureKind(reason)) {
+      case "busy":
+        return "Gemini is overloaded right now, so the simulated instructor answered for now.";
+      case "slow":
+        return "Gemini took too long to answer, so the simulated instructor answered for now.";
+      case "quota":
+        return "Gemini's usage limit was reached, so the simulated instructor answered for now.";
+      case "empty":
+        return "Gemini returned an empty reply, so the simulated instructor answered for now.";
+      default:
+        return "Gemini couldn't answer this time, so the simulated instructor answered for now.";
+    }
+  },
   choosePdf: "Please choose a PDF file.",
   choosePptx: "Please choose a .pptx file.",
   openingDocument: "Opening document",
@@ -121,6 +139,7 @@ const vi: Messages = {
   passagesFrom: (count, pages) => `${count} đoạn từ trang ${pages.join(", ")}`,
   noPassages: "Không có đoạn phù hợp; chỉ dùng nội dung slide",
   reusing: "Dùng lại lời giảng đã soạn",
+  teacherScript: "Dùng lời giảng thầy cô soạn trong Soạn bài",
   preparedAhead: "Đã soạn sẵn trong lúc giảng slide trước",
   finishingAhead: "Đang soạn nốt phần bắt đầu từ slide trước",
   rewritingFor: (what) => `Soạn lại cho ${what}`,
@@ -155,9 +174,25 @@ const vi: Messages = {
   listening: "Đang nghe câu hỏi",
   switchedGemini: (label) => `Điều phối viên đã chuyển giáo viên sang ${label}. Áp dụng từ câu trả lời tiếp theo.`,
   switchedSimulated: "Điều phối viên đã chuyển sang giáo viên mô phỏng (không dùng LLM). Áp dụng từ câu trả lời tiếp theo.",
+  piperVoiceName: (name) => `NghiTTS · ${name}`,
+  cloudFailed: (reason) => `Giọng AI tạm không dùng được (${reason}), giọng trình duyệt sẽ đọc thay.`,
+  ttsFailed: (reason: string) => `Máy chủ giọng VieNeu không phản hồi (${reason}). Tiếp tục bằng giọng trình duyệt.`,
   geminiUnusable: (reason) => `Không dùng được Gemini (${reason}). Giáo viên mô phỏng đã trả lời thay và sẽ tiếp tục bài học. Sửa cấu hình máy chủ rồi tải lại trang, hoặc chọn lại Gemini để thử lại.`,
-  geminiMidStream: (reason) => `Gemini dừng giữa chừng (${reason}). Câu trả lời đó có thể chưa đầy đủ.`,
-  geminiUnavailable: (reason) => `Gemini đang không khả dụng (${reason}), nên giáo viên mô phỏng đã trả lời thay.`,
+  geminiMidStream: () => "Gemini dừng giữa chừng, câu trả lời này có thể chưa đầy đủ.",
+  geminiUnavailable: (reason) => {
+    switch (aiFailureKind(reason)) {
+      case "busy":
+        return "Gemini đang quá tải, giáo viên mô phỏng trả lời tạm.";
+      case "slow":
+        return "Gemini phản hồi quá chậm, giáo viên mô phỏng trả lời tạm.";
+      case "quota":
+        return "Gemini đã hết lượt dùng, giáo viên mô phỏng trả lời tạm.";
+      case "empty":
+        return "Gemini trả về câu trả lời rỗng, giáo viên mô phỏng trả lời tạm.";
+      default:
+        return "Gemini chưa trả lời được, giáo viên mô phỏng trả lời tạm.";
+    }
+  },
   choosePdf: "Vui lòng chọn tệp PDF.",
   choosePptx: "Vui lòng chọn tệp .pptx.",
   openingDocument: "Đang mở tài liệu",
@@ -199,3 +234,12 @@ const vi: Messages = {
 };
 
 export const MESSAGES: Record<UiLanguage, Messages> = { en, vi };
+
+/** What kind of problem a Gemini failure reason describes (the server's messages are in English). */
+export function aiFailureKind(reason: string): "busy" | "slow" | "quota" | "empty" | "other" {
+  if (/empty reply/i.test(reason)) return "empty";
+  if (/didn't start answering|took too long|stopped sending|timed? ?out|stalled/i.test(reason)) return "slow";
+  if (/overloaded|high demand|unavailable|\b503\b/i.test(reason)) return "busy";
+  if (/rate limit|quota|\b429\b|exhausted/i.test(reason)) return "quota";
+  return "other";
+}

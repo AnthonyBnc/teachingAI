@@ -11,3 +11,9 @@ public/pdfjs/
 /test-results/
 /playwright-report/
 /blob-report/
+
+# Files Claude saved for review
+Claude outputs/
+
+# VieNeu voice service virtualenv
+.venv-tts/

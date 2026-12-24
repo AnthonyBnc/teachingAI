@@ -14,6 +14,11 @@ export function LessonProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={orch}>{children}</Ctx.Provider>;
 }
 
+/** Provides an orchestrator made elsewhere (the projector window's stand-in for the teacher's). */
+export function OrchestratorProvider({ orch, children }: { orch: LessonOrchestrator; children: React.ReactNode }) {
+  return <Ctx.Provider value={orch}>{children}</Ctx.Provider>;
+}
+
 export function useOrchestrator(): LessonOrchestrator {
   const o = useContext(Ctx);
   if (!o) throw new Error("useOrchestrator must be used inside LessonProvider");
