@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { fetchCatModel } from "@/lib/cat-model";
 
-export type CatPose = "greet" | "talk" | "listen" | "think" | "happy" | "laugh" | "dizzy" | "idle" | "idle-read";
+export type CatPose = "greet" | "talk" | "listen" | "think" | "happy" | "laugh" | "dizzy" | "idle" | "idle-read" | "sleep";
 
 const MODEL = "/models/cat.glb";
 const PROPS = ["laptop", "book", "pen", "hologram"];
@@ -22,6 +22,7 @@ const CLIP: Record<CatPose, { clip: "Idle" | "Typing" | "Wave"; props: boolean }
   dizzy: { clip: "Idle", props: false },
   idle: { clip: "Idle", props: false },
   "idle-read": { clip: "Typing", props: true },
+  sleep: { clip: "Idle", props: false },
 };
 
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
@@ -562,7 +563,7 @@ export class Cat3D {
     if (this.mixer) {
       this.play(spec.clip);
       // Livelier while happy or talking, calmer while working.
-      const speed = pose === "happy" || pose === "laugh" ? 1.25 : spec.clip === "Typing" ? 0.9 : 1;
+      const speed = pose === "happy" || pose === "laugh" ? 1.25 : pose === "sleep" ? 0.4 : spec.clip === "Typing" ? 0.9 : 1;
       if (this.current) this.current.timeScale = damp(this.current.timeScale, speed, 4, dt);
       this.mixer.update(dt);
     }
@@ -579,7 +580,8 @@ export class Cat3D {
 
     // Head: follow the pointer (less while typing), nod while talking, tilt by mood.
     // Left alone for a while, the cat looks around by itself.
-    const wander = t - this.lastPointer > 6;
+    const asleep = pose === "sleep";
+    const wander = !asleep && t - this.lastPointer > 6;
     const tx = react === "tail" ? 1 : wander ? Math.sin(t * 0.45) * 0.7 + Math.sin(t * 1.3) * 0.15 : this.lookTarget.x;
     const ty = react === "tail" ? 0.4 : wander ? Math.sin(t * 0.31) * 0.3 : this.lookTarget.y;
     this.look.x = damp(this.look.x, tx, 3, dt);
@@ -598,6 +600,12 @@ export class Cat3D {
       pitch = -0.35;
       roll = -0.12;
     }
+    if (asleep) {
+      // Dozing: head down and to one side, bobbing slowly with the breath.
+      yaw = 0;
+      pitch = 0.32 + Math.sin(t * 1.1) * 0.03;
+      roll = 0.1;
+    }
     if (pose === "listen") roll += 0.16;
     if (react === "head") pitch += Math.sin(t * 9) * 0.12;
     if (pose === "dizzy") {
@@ -615,6 +623,7 @@ export class Cat3D {
     let lid = 1;
     if (this.blink < 0.14) lid = Math.abs(Math.cos((Math.PI * Math.max(0, this.blink)) / 0.14)) * 0.9 + 0.1;
     if (this.blink <= 0) this.blink = 2.2 + Math.random() * 3.2;
+    if (asleep) lid = 0.1; // eyes shut
     const happyEyes = pose === "happy" || pose === "laugh";
     for (const n of ["eye.L", "eye.R"]) {
       const eye = this.bone(n);
