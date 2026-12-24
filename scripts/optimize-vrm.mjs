@@ -1,6 +1,7 @@
 // Makes the teacher model smaller, so the Pro classroom loads faster. The model looks the same:
 //  - Face blend shapes (morph targets) that no VRM expression uses are removed. The app animates
 //    only expressions (aa/ih/ou/ee/oh, blink, relaxed...), and the model had 57 shapes per face part.
+//    Works for VRM 1.0 (VRMC_vrm expressions) and VRM 0.x (VRM blendShapeMaster) models.
 //  - Textures become WebP (EXT_texture_webp), at most 1024 px; the thumbnail becomes 256 px.
 //  - The binary buffer is repacked without the data that is no longer referenced.
 //
@@ -29,16 +30,22 @@ const viewBytes = (i) => {
 };
 
 // ------------------------------------------------------------------ unused morph targets
-const vrm = json.extensions?.VRMC_vrm;
-if (!vrm) throw new Error("expected a VRM 1.0 model (VRMC_vrm)");
-const expressions = [...Object.values(vrm.expressions?.preset ?? {}), ...Object.values(vrm.expressions?.custom ?? {})];
+// Every binding of an expression to a morph target, as { mesh, get index, set index }, for both
+// VRM 1.0 (node + index) and VRM 0.x (mesh + index).
+const vrm1 = json.extensions?.VRMC_vrm;
+const vrm0 = json.extensions?.VRM;
+if (!vrm1 && !vrm0) throw new Error("expected a VRM model (VRMC_vrm or VRM extension)");
+const binds = [];
+if (vrm1) {
+  const expressions = [...Object.values(vrm1.expressions?.preset ?? {}), ...Object.values(vrm1.expressions?.custom ?? {})];
+  for (const e of expressions) for (const b of e.morphTargetBinds ?? []) binds.push({ mesh: json.nodes[b.node].mesh, bind: b });
+} else {
+  for (const g of vrm0.blendShapeMaster?.blendShapeGroups ?? []) for (const b of g.binds ?? []) binds.push({ mesh: b.mesh, bind: b });
+}
 const usedByMesh = new Map(); // mesh index -> Set of target indices
-for (const e of expressions) {
-  for (const b of e.morphTargetBinds ?? []) {
-    const mesh = json.nodes[b.node].mesh;
-    if (!usedByMesh.has(mesh)) usedByMesh.set(mesh, new Set());
-    usedByMesh.get(mesh).add(b.index);
-  }
+for (const { mesh, bind } of binds) {
+  if (!usedByMesh.has(mesh)) usedByMesh.set(mesh, new Set());
+  usedByMesh.get(mesh).add(bind.index);
 }
 const remap = new Map(); // mesh index -> Map(old target index -> new)
 json.meshes.forEach((mesh, mi) => {
@@ -56,9 +63,7 @@ json.meshes.forEach((mesh, mi) => {
   if (mesh.extras?.targetNames) mesh.extras.targetNames = keep.map((i) => mesh.extras.targetNames[i]);
   console.log(`mesh ${mesh.name}: kept ${keep.length} of ${count} morph targets`);
 });
-for (const e of expressions) {
-  for (const b of e.morphTargetBinds ?? []) b.index = remap.get(json.nodes[b.node].mesh).get(b.index);
-}
+for (const { mesh, bind } of binds) bind.index = remap.get(mesh).get(bind.index);
 
 // ------------------------------------------------------------------ drop accessors nobody uses
 const usedAccessors = new Set();
@@ -90,8 +95,10 @@ for (const a of json.animations ?? []) for (const s of a.samplers) (s.input = ra
 
 // ------------------------------------------------------------------ textures to WebP
 const newImageBytes = new Map(); // image index -> Buffer
+// The thumbnail: an image index in VRM 1.0, a texture index in VRM 0.x.
+const thumbImage = vrm1 ? vrm1.meta?.thumbnailImage : json.textures?.[vrm0.meta?.texture]?.source;
 for (const [i, img] of json.images.entries()) {
-  const thumb = i === vrm.meta?.thumbnailImage;
+  const thumb = i === thumbImage;
   const max = thumb ? 256 : 1024;
   const out = await sharp(viewBytes(img.bufferView))
     .resize({ width: max, height: max, fit: "inside", withoutEnlargement: true })

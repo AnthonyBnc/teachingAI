@@ -17,15 +17,28 @@ test("the teacher model is small and every expression points at a face shape tha
   const { size, json } = readGlb();
   expect(size).toBeLessThan(4 * 1024 * 1024);
 
-  const vrm = json.extensions.VRMC_vrm;
-  const expressions = { ...vrm.expressions.preset, ...(vrm.expressions.custom ?? {}) };
-  // The expressions the classroom animates.
-  for (const name of ["aa", "ih", "ou", "ee", "oh", "blink", "relaxed"]) expect(expressions[name], name).toBeTruthy();
-  for (const [name, e] of Object.entries<{ morphTargetBinds?: { node: number; index: number }[] }>(expressions)) {
-    for (const b of e.morphTargetBinds ?? []) {
-      const mesh = json.meshes[json.nodes[b.node].mesh];
-      for (const p of mesh.primitives) expect(b.index, `${name} -> ${mesh.name}`).toBeLessThan(p.targets?.length ?? 0);
+  // The expressions the classroom animates, under their VRM 1.0 names. VRM 0.x files name them
+  // after their blend shape presets (three-vrm maps a -> aa, fun -> relaxed, ...).
+  const needed = ["aa", "ih", "ou", "ee", "oh", "blink", "relaxed"];
+  const binds: { expression: string; mesh: number; index: number }[] = [];
+  const vrm1 = json.extensions.VRMC_vrm;
+  if (vrm1) {
+    const expressions = { ...vrm1.expressions.preset, ...(vrm1.expressions.custom ?? {}) };
+    for (const name of needed) expect(expressions[name], name).toBeTruthy();
+    for (const [name, e] of Object.entries<{ morphTargetBinds?: { node: number; index: number }[] }>(expressions)) {
+      for (const b of e.morphTargetBinds ?? []) binds.push({ expression: name, mesh: json.nodes[b.node].mesh, index: b.index });
     }
+  } else {
+    const groups: { presetName: string; binds?: { mesh: number; index: number }[] }[] = json.extensions.VRM.blendShapeMaster.blendShapeGroups;
+    const v0: Record<string, string> = { aa: "a", ih: "i", ou: "u", ee: "e", oh: "o", blink: "blink", relaxed: "fun" };
+    const presets = new Set(groups.map((g) => g.presetName));
+    for (const name of needed) expect(presets.has(v0[name]), name).toBe(true);
+    for (const g of groups) for (const b of g.binds ?? []) binds.push({ expression: g.presetName, mesh: b.mesh, index: b.index });
+  }
+  expect(binds.length).toBeGreaterThan(0);
+  for (const b of binds) {
+    const mesh = json.meshes[b.mesh];
+    for (const p of mesh.primitives) expect(b.index, `${b.expression} -> ${mesh.name}`).toBeLessThan(p.targets?.length ?? 0);
   }
 });
 
