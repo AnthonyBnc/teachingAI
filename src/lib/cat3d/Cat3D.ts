@@ -107,6 +107,64 @@ function softenWave(clips: THREE.AnimationClip[], scene: THREE.Object3D) {
   }
 }
 
+/**
+ * Where a long wave can repeat with the arm up: two times within the Wave clip's raised part, at
+ * least a second apart, where the whole pose (paw swing, head, tail, cape...) is most alike, so
+ * jumping from the later back to the earlier one doesn't show.
+ */
+function findWaveLoop(clips: THREE.AnimationClip[]): { from: number; to: number } | null {
+  const clip = clips.find((c) => c.name === "Wave");
+  const upper = clip?.tracks.find((t) => t.name === "upperarmR.quaternion");
+  if (!clip || !upper) return null;
+  const sampler = (t: THREE.KeyframeTrack) => {
+    const n = t.getValueSize();
+    return t.name.endsWith(".quaternion")
+      ? new THREE.QuaternionLinearInterpolant(t.times, t.values, n, new Float32Array(n))
+      : new THREE.LinearInterpolant(t.times, t.values, n, new Float32Array(n));
+  };
+  const tracks = clip.tracks.map((t) => ({ sample: sampler(t), quat: t.name.endsWith(".quaternion"), size: t.getValueSize() }));
+  const pose = (time: number): number[][] => tracks.map(({ sample }) => Array.from(sample.evaluate(time) as ArrayLike<number>));
+  const differ = (a: number[][], b: number[][]) => {
+    let d = 0;
+    tracks.forEach(({ quat, size }, k) => {
+      if (quat) {
+        const dot = Math.abs(a[k][0] * b[k][0] + a[k][1] * b[k][1] + a[k][2] * b[k][2] + a[k][3] * b[k][3]);
+        d += 2 * Math.acos(Math.min(1, dot));
+      } else {
+        let s = 0;
+        for (let j = 0; j < size; j++) s += (a[k][j] - b[k][j]) ** 2;
+        d += Math.sqrt(s) * 5;
+      }
+    });
+    return d;
+  };
+  // The raised part: where the upper arm is (almost) as far from its start as it gets.
+  const arm = sampler(upper);
+  const at = (time: number) => new THREE.Quaternion().fromArray(Array.from(arm.evaluate(time) as ArrayLike<number>));
+  const start = at(0);
+  const raise = (time: number) => at(time).angleTo(start);
+  const step = 1 / 60;
+  let most = 0;
+  for (let t = 0; t <= clip.duration; t += step) most = Math.max(most, raise(t));
+  const held: number[] = [];
+  for (let t = 0; t <= clip.duration; t += step) if (raise(t) > most * 0.97) held.push(t);
+  if (held.length < 2 || held[held.length - 1] - held[0] < 1.2) return null;
+  const first = held[0];
+  const last = held[held.length - 1];
+  const late = new Map<number, number[][]>();
+  let best: { from: number; to: number; d: number } | null = null;
+  for (let a = first; a < first + 0.8; a += step) {
+    const pa = pose(a);
+    for (let b = last; b > last - 0.8 && b - a >= 1; b -= step) {
+      let pb = late.get(b);
+      if (!pb) late.set(b, (pb = pose(b)));
+      const d = differ(pa, pb);
+      if (!best || d < best.d) best = { from: a, to: b, d };
+    }
+  }
+  return best && { from: best.from, to: best.to };
+}
+
 export class Cat3D {
   readonly canvas: HTMLCanvasElement;
   private r: THREE.WebGLRenderer;
@@ -132,6 +190,8 @@ export class Cat3D {
   private lookTarget = new THREE.Vector2();
   private extra = { yaw: 0, pitch: 0, roll: 0 };
   private pokeUntil = 0;
+  /** While waving on and on, the part of the Wave clip that repeats (the arm stays up). */
+  private waveLoop: { from: number; to: number } | null = null;
   private q = new THREE.Quaternion();
   private qp = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -202,6 +262,7 @@ export class Cat3D {
     const gltf = await new GLTFLoader().parseAsync(await fetchCatModel(), MODEL.slice(0, MODEL.lastIndexOf("/") + 1));
     const scene = gltf.scene;
     softenWave(gltf.animations, scene);
+    this.waveLoop = findWaveLoop(gltf.animations);
     this.root.add(scene);
     scene.traverse((o) => {
       if ((o as THREE.Bone).isBone || o.name) this.bones[o.name] ??= o;
@@ -634,6 +695,12 @@ export class Cat3D {
       // Livelier while happy or talking, calmer while working.
       const speed = pose === "happy" || pose === "laugh" ? 1.25 : pose === "sleep" ? 0.4 : spec.clip === "Typing" ? 0.9 : 1;
       if (this.current) this.current.timeScale = damp(this.current.timeScale, speed, 4, dt);
+      // A long wave repeats only its raised part, instead of dropping the arm at the end of the
+      // clip and raising it again.
+      const wave = this.actions.Wave;
+      if (wave && this.current === wave && this.waveLoop && wave.time + dt * wave.timeScale > this.waveLoop.to) {
+        wave.time -= this.waveLoop.to - this.waveLoop.from;
+      }
       this.mixer.update(dt);
     }
     for (const t of this.touched) {
