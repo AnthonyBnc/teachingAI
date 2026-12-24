@@ -221,6 +221,10 @@ export function Classroom3D() {
     // Teacher: parsed once per window and reused when the classroom is opened again.
     let vrm: VRM | null = null;
     let hipsY = 0;
+    // VRM 0.x models are built facing the other way: rotateVRM0 turns them around when loaded, but
+    // the yaw set every frame replaces that turn, and their bones' angles come out mirrored (an
+    // arm lowered for VRM 1.0 goes up). So for them: half a turn more, and x/z angles mirrored.
+    let mirror = 1;
     let stick: THREE.Group | null = null;
     const stopProgress = onTeacherModelProgress((p) => {
       if (!vrm && !disposed) setLoaded(Math.min(0.95, p * 0.95));
@@ -237,6 +241,7 @@ export function Classroom3D() {
         scene.add(t.vrm.scene);
         vrm = t.vrm;
         hipsY = t.hipsY;
+        mirror = t.vrm.meta.metaVersion === "0" ? -1 : 1;
         el.dataset.teacher = "ready";
         setLoaded(1);
       },
@@ -366,7 +371,7 @@ export function Classroom3D() {
         let goalYaw = THREE.MathUtils.lerp(classYaw, boardYaw, point * 0.55 + (glance ? 0.25 : 0));
         if (moving > 0.12) goalYaw = Math.atan2(vel.x, vel.y);
         yaw += angleDelta(yaw, goalYaw) * Math.min(1, dt * 5);
-        vrm.scene.rotation.y = yaw + Math.sin(time * 0.4) * 0.03 * (1 - walk);
+        vrm.scene.rotation.y = yaw + (mirror < 0 ? Math.PI : 0) + Math.sin(time * 0.4) * 0.03 * (1 - walk);
 
         // 4. Gestures while talking: a new one with each sentence, held while it is spoken.
         talk += ((L.speaking ? 1 : 0) - talk) * Math.min(1, dt * 4);
@@ -420,7 +425,7 @@ export function Classroom3D() {
         const beatWave = Math.sin(time * 4.2) * talk * (1 - point) * (1 - walk);
         const setRot = (name: Parameters<typeof h.getNormalizedBoneNode>[0], r: V3, add: V3 = [0, 0, 0]) => {
           const b = bone(name);
-          if (b) b.rotation.set(r[0] + add[0], r[1] + add[1], r[2] + add[2]);
+          if (b) b.rotation.set(mirror * (r[0] + add[0]), r[1] + add[1], mirror * (r[2] + add[2]));
         };
         const swing = Math.sin(phase) * walk;
         setRot("spine", pose.spine, [breathe * 0.015, 0, 0]);
@@ -444,8 +449,8 @@ export function Classroom3D() {
         const hips = bone("hips");
         if (hips) {
           hips.position.y = hipsY + breathe * 0.003 - Math.abs(Math.cos(phase)) * 0.025 * walk;
-          hips.position.x = sway * 0.015;
-          hips.rotation.set(0, swing * 0.08, sway * 0.02);
+          hips.position.x = mirror * sway * 0.015;
+          hips.rotation.set(0, swing * 0.08, mirror * sway * 0.02);
         }
 
         // 6. Aim the right arm at the board (and tap it when a new bullet comes up).
