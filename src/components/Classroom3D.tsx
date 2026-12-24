@@ -163,7 +163,8 @@ export function Classroom3D() {
     const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 0.1, 50);
     const place = (x: number) => {
       camera.position.set(x, CAM.y, CAM.z);
-      camera.lookAt(x, CAM.y + 0.1, -3);
+      // Level with her: any higher and her shoes touch the frame's bottom edge, as if she floated.
+      camera.lookAt(x, CAM.y, -3);
     };
     place(0.5);
 
@@ -226,6 +227,7 @@ export function Classroom3D() {
     // arm lowered for VRM 1.0 goes up). So for them: half a turn more, and x/z angles mirrored.
     let mirror = 1;
     let stick: THREE.Group | null = null;
+    const footShadows = makeFootShadows();
     const stopProgress = onTeacherModelProgress((p) => {
       if (!vrm && !disposed) setLoaded(Math.min(0.95, p * 0.95));
     });
@@ -239,6 +241,7 @@ export function Classroom3D() {
         await renderer.compileAsync(t.vrm.scene, camera, scene).catch(() => {});
         if (disposed) return;
         scene.add(t.vrm.scene);
+        scene.add(footShadows.group);
         vrm = t.vrm;
         hipsY = t.hipsY;
         mirror = t.vrm.meta.metaVersion === "0" ? -1 : 1;
@@ -513,6 +516,7 @@ export function Classroom3D() {
         el.dataset.gesture = gesture;
         el.dataset.walking = walk > 0.5 ? "true" : "false";
         vrm.update(dt);
+        footShadows.update(vrm);
       }
       renderer.render(scene, camera);
     };
@@ -675,6 +679,58 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
     tex.repeat.set(...repeat);
   }
   return tex;
+}
+
+/**
+ * Soft dark patches on the floor under her shoes. The sun's shadow falls behind her, and is off
+ * without a GPU, so without these she seems to float.
+ */
+function makeFootShadows() {
+  const tex = canvasTexture(128, 128, (g) => {
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(38,20,8,0.85)");
+    grad.addColorStop(0.45, "rgba(38,20,8,0.5)");
+    grad.addColorStop(1, "rgba(38,20,8,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+  });
+  const group = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const patch = (w: number, d: number, y: number) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.scale.set(w, 1, d);
+    m.position.y = y;
+    m.renderOrder = -1; // on the floor, so before her own see-through parts
+    group.add(m);
+    return m;
+  };
+  const body = patch(0.95, 0.7, 0.003);
+  body.material.opacity = 0.45;
+  const feet = (["left", "right"] as const).map((side) => ({ side, mesh: patch(0.2, 0.42, 0.005) }));
+  const heel = new THREE.Vector3();
+  const toe = new THREE.Vector3();
+  let restY = 0;
+  const update = (vrm: VRM) => {
+    vrm.scene.updateMatrixWorld();
+    body.position.x = vrm.scene.position.x;
+    body.position.z = vrm.scene.position.z;
+    for (const { side, mesh } of feet) {
+      const foot = vrm.humanoid.getRawBoneNode(`${side}Foot`);
+      mesh.visible = !!foot;
+      if (!foot) continue;
+      foot.getWorldPosition(heel);
+      const toes = vrm.humanoid.getRawBoneNode(`${side}Toes`);
+      if (toes) toes.getWorldPosition(toe);
+      else toe.copy(heel);
+      mesh.position.x = (heel.x + toe.x) / 2;
+      mesh.position.z = (heel.z + toe.z) / 2;
+      if (toes) mesh.rotation.y = Math.atan2(toe.x - heel.x, toe.z - heel.z);
+      // Fades as the foot lifts in a step.
+      restY ||= heel.y;
+      mesh.material.opacity = THREE.MathUtils.clamp(1 - (heel.y - restY) / 0.15, 0, 1);
+    }
+  };
+  return { group, update };
 }
 
 function box(w: number, h: number, d: number, color: string, x: number, y: number, z: number, opts: { rough?: number; shadow?: boolean } = {}) {
