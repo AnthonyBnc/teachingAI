@@ -44,7 +44,7 @@ export function Landing() {
               ))}
             </select>
             <Link href="/prep" className="fx-btn ghost">
-              Nhập PowerPoint hoặc PDF
+              Soạn bài từ kế hoạch bài dạy
             </Link>
           </div>
         </div>
@@ -81,10 +81,13 @@ export function Landing() {
             <div className="relative grid gap-3 self-center px-5 pb-8 sm:py-8 sm:pr-[clamp(16px,2.6vw,40px)]">
               <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] font-black uppercase">AI giảng</h2>
               <p className="-mt-2 font-semibold">Bản Pro</p>
-              <p className="max-w-[34ch]">Cô giáo 3D giảng theo slide, chỉ bảng, đặt câu hỏi và trả lời học sinh.</p>
+              <p className="max-w-[34ch]">Tải kế hoạch bài dạy, AI soạn bài giảng và slide, rồi cô giáo 3D đứng lớp: giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh.</p>
               <div className="mt-2 flex flex-wrap gap-2.5">
-                <Link href={`/?plan=pro&lang=${lang}`} className="fx-btn">
-                  Vào lớp với cô 3D
+                <Link href="/prep" className="fx-btn">
+                  Soạn bài và lên lớp
+                </Link>
+                <Link href={`/?plan=pro&lang=${lang}`} className="fx-btn ghost bg-white/40">
+                  Xem bài mẫu
                 </Link>
                 <button className="fx-btn ghost bg-white/40" onClick={() => void tryVoice("teacher", "Chào cả lớp. Hôm nay cô trò mình cùng tìm hiểu bài mới nhé.")}>
                   {playing === "teacher" ? "Dừng" : "Nghe thử"}

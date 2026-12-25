@@ -1,5 +1,6 @@
 "use client";
-// Lesson prep (FelixAI look): open a PowerPoint (or a demo deck), pick a slide, and write what
+// Lesson prep (FelixAI look). Main path: build the lesson from the lesson plan (LessonBuilder).
+// Second path: open a PowerPoint (or a demo deck), pick a slide, and write what
 // the 3D teacher will say and ask on it. Saved in this browser per deck file name; the class
 // (Pro) uses it instead of the AI-written explanation.
 import { useEffect, useMemo, useState } from "react";
@@ -9,13 +10,14 @@ import { loadEdits, saveEdit, splitLines, type SlideEdit } from "@/lib/prep/edit
 import type { Slide } from "@/lib/types";
 import { FxHeader } from "../fx/FxHeader";
 import { speak, stopSpeaking } from "../practice/speech";
+import { LessonBuilder } from "./LessonBuilder";
 
 const DEMOS = [
   { name: "quang-hop-bai-giang-demo.pptx", label: "Bài mẫu: Quang hợp", lang: "vi" },
   { name: "photosynthesis-lesson-demo.pptx", label: "Demo: Photosynthesis", lang: "en" },
 ];
 
-export function PrepApp() {
+export function PptxEditor() {
   const [deck, setDeck] = useState<{ name: string; slides: Slide[]; lang: string } | null>(null);
   const [status, setStatus] = useState("");
   const [current, setCurrent] = useState(0);
@@ -79,11 +81,8 @@ export function PrepApp() {
   };
 
   return (
-    <div className="fx min-h-[100dvh]">
-      <FxHeader />
-      <main className="mx-auto max-w-[1360px] px-[clamp(16px,4vw,56px)] pb-20 pt-9">
-        <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Soạn bài</h1>
-        <p className="mt-3 max-w-[66ch] text-lg">Chọn slide bên trái, sửa lời bên phải. Những gì thầy cô ghi ở đây là đúng những gì cô giáo 3D sẽ nói trên lớp (bản Pro).</p>
+    <section>
+        <p className="max-w-[66ch] text-lg">Đã có PowerPoint? Chọn slide bên trái, sửa lời bên phải. Những gì thầy cô ghi ở đây là đúng những gì cô giáo 3D sẽ nói trên lớp (bản Pro).</p>
 
         <div className="my-8 grid gap-7 md:grid-cols-2">
           <label
@@ -193,6 +192,28 @@ export function PrepApp() {
             </form>
           </div>
         )}
+    </section>
+  );
+}
+
+/** "Soạn bài": from a lesson plan (default), or edit the script of an existing PowerPoint. */
+export function PrepApp() {
+  const [mode, setMode] = useState<"plan" | "pptx">("plan");
+  return (
+    <div className="fx min-h-[100dvh]">
+      <FxHeader />
+      <main className="mx-auto max-w-[1360px] px-[clamp(16px,4vw,56px)] pb-20 pt-9">
+        <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Soạn bài</h1>
+        <p className="mt-3 max-w-[70ch] text-lg">Tải lên kế hoạch bài dạy, AI soạn bài giảng chi tiết và học liệu (slide, lời giảng, câu hỏi). Thầy cô xem, sửa rồi cho cô giáo 3D đứng lớp.</p>
+        <div className="fx-seg my-6" role="tablist" aria-label="Cách soạn">
+          <button role="tab" aria-pressed={mode === "plan"} aria-selected={mode === "plan"} onClick={() => setMode("plan")}>
+            Từ kế hoạch bài dạy
+          </button>
+          <button role="tab" aria-pressed={mode === "pptx"} aria-selected={mode === "pptx"} onClick={() => setMode("pptx")}>
+            Từ PowerPoint có sẵn
+          </button>
+        </div>
+        {mode === "plan" ? <LessonBuilder /> : <PptxEditor />}
       </main>
     </div>
   );
