@@ -1,25 +1,55 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { lesson, state, until } from "./helpers";
 
-// "Soạn bài" from a lesson plan (Gemini's reply is stubbed), then the class it opens.
+// "Soạn bài" from a lesson plan (Gemini's replies are stubbed), then the class it opens.
 
-const built = {
-  title: "Quang hợp",
-  subject: "Sinh học",
-  grade: "Lớp 11",
-  objectives: [],
-  slides: [
-    { title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Chào các em."], question: { prompt: "Quang hợp thải ra khí gì?", options: ["Nitơ", "Oxi", "Hiđro", "Heli"], answer: "Oxi", hint: "Đó là khí chúng ta hít vào để thở." } },
-    { title: "Củng cố", bullets: ["Tóm tắt"], teach: ["Chúng ta đã học xong."] },
+const data = {
+  schema: 1, title: "Quang hợp", subject: "Sinh học", grade: "Lớp 11", minutes: 45,
+  objectives: [{ id: "m1", text: "Nêu được khái niệm" }],
+  activities: [
+    { id: "a1", name: "Khởi động", type: "warm_up", minutes: 5, guessed: true, content: ["Vì sao lá xanh?"] },
+    { id: "a2", name: "Củng cố", type: "wrap_up", minutes: 40, content: ["Tóm tắt"] },
   ],
+  assessment: [], resources: [], warnings: ["Kế hoạch chưa ghi học liệu."],
 };
+const activity = (id: string, name: string, minutes: number, parts: object[]) => ({ id, name, type: "knowledge", minutes, objectiveIds: ["m1"], students: "Trả lời", expected: "Oxi", resources: [], parts });
+const written = [
+  activity("a1", "Khởi động", 5, [{ title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Chào các em."], question: { prompt: "Quang hợp thải ra khí gì?", options: ["Nitơ", "Oxi", "Hiđro", "Heli"], answer: "Oxi", hint: "Đó là khí chúng ta hít vào để thở." } }]),
+  activity("a2", "Củng cố", 40, [{ title: "Củng cố", bullets: ["Tóm tắt"], teach: ["Chúng ta đã học xong."] }]),
+];
+
+/** Stubs the AI and walks to the written script. */
+async function toScript(page: Page, pro: boolean) {
+  const asked: { task: string; data?: typeof data }[] = [];
+  await page.route("**/api/lesson", (r) => {
+    const body = r.request().postDataJSON();
+    asked.push(body);
+    const replies: Record<string, object> = {
+      analyze: { data },
+      script: { activities: written, drafted: [] },
+      check: { issues: [{ level: "warn", activityId: "a2", text: "Phần củng cố hơi dài." }] },
+      revise: { summary: "Rút gọn lời giảng", activity: { ...body.activity, parts: [{ title: "Củng cố nhanh", bullets: ["Tóm tắt"], teach: ["Ngắn gọn."] }] } },
+    };
+    return r.fulfill({ json: replies[body.task] });
+  });
+  await page.goto("/prep");
+  if (pro) await page.getByRole("button", { name: "Gói nâng cấp" }).click();
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await expect(page.getByText("Kế hoạch chưa ghi học liệu.")).toBeVisible();
+  await expect(page.getByText("5 phút là AI đề xuất")).toBeVisible();
+  return asked;
+}
+const confirmContent = (page: Page) => page.getByRole("button", { name: "Xác nhận, viết kịch bản" }).click();
+async function approveAndTeach(page: Page) {
+  await expect(page.getByRole("button", { name: "Lên lớp với cô giáo" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
+  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+}
 
 test("a lesson from a plan: the boxes keep what is typed, and the class asks, hints and marks", async ({ page }) => {
-  await page.route("**/api/lesson", (r) => r.fulfill({ json: built }));
-  await page.goto("/prep");
-  await page.getByRole("button", { name: "Gói nâng cấp" }).click();
-  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
-  await page.getByRole("button", { name: "AI soạn bài giảng chi tiết" }).click();
+  await toScript(page, true);
+  await confirmContent(page);
 
   // Spaces and new lines survive typing; empty lines go when the box loses focus.
   const boxes = page.locator("form textarea");
@@ -33,7 +63,7 @@ test("a lesson from a plan: the boxes keep what is typed, and the class asks, hi
   await page.keyboard.type(" nhẹ");
   await expect(boxes.last()).toHaveValue("Nitơ\nOxi\nHiđro\nHeli nhẹ");
 
-  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+  await approveAndTeach(page);
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   await lesson(page, "setVoice", "__simulated__");
   await lesson(page, "setRate", 2);
@@ -61,11 +91,9 @@ test("a lesson from a plan: the boxes keep what is typed, and the class asks, hi
 });
 
 test("a basic-plan lesson: students answer the teacher's question, but can't interrupt with their own", async ({ page }) => {
-  await page.route("**/api/lesson", (r) => r.fulfill({ json: { ...built, slides: built.slides.map((s) => (s.question ? { ...s, question: { ...s.question, hint: undefined } } : s)) } }));
-  await page.goto("/prep");
-  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
-  await page.getByRole("button", { name: "AI soạn bài giảng chi tiết" }).click();
-  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+  await toScript(page, false);
+  await confirmContent(page);
+  await approveAndTeach(page);
   await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
   await lesson(page, "setVoice", "__simulated__");
   await lesson(page, "setRate", 2);
@@ -83,4 +111,66 @@ test("a basic-plan lesson: students answer the teacher's question, but can't int
   const s = await state(page);
   expect(s.feed.find((f) => f.kind === "answer")!.text).toContain("Đáp án đúng là B. Oxi");
   expect(s.openCheck).toBeNull();
+});
+
+test("the confirmed content is what the script is written from; edits, AI changes and restores are versions", async ({ page }) => {
+  const asked = await toScript(page, true);
+  await page.getByLabel("Tên bài").fill("Quang hợp ở lá");
+  await page.getByLabel("Phút", { exact: true }).first().fill("7");
+  await confirmContent(page);
+  await expect(page.getByText("Phần củng cố hơi dài.")).toBeVisible();
+  expect(asked.find((a) => a.task === "script")!.data).toMatchObject({ title: "Quang hợp ở lá", activities: [{ minutes: 7 }, { minutes: 40 }] });
+
+  // A slide without anything to say can't be approved.
+  const teach = page.locator("form textarea").nth(1);
+  await teach.fill("");
+  await expect(page.getByRole("button", { name: "Duyệt kịch bản" })).toBeDisabled();
+  await teach.fill("Chào cả lớp.");
+  await page.getByRole("button", { name: "Lưu kịch bản" }).click();
+  await expect(page.getByText("Các phiên bản (2)")).toBeVisible();
+
+  // The AI changes one activity only.
+  await page.getByRole("button", { name: /^Củng cố/ }).click();
+  await page.getByLabel("Nhờ AI sửa hoạt động này").fill("Giảng ngắn lại");
+  await page.getByRole("button", { name: "AI sửa", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Củng cố nhanh" })).toBeVisible();
+  await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
+  await expect(page.getByText("Đã duyệt phiên bản 3")).toBeVisible();
+
+  // Going back to an older version is a new one, to be approved again.
+  await page.getByText("Các phiên bản (3)").click();
+  await page.getByRole("button", { name: "Khôi phục" }).last().click();
+  await expect(page.getByText("Các phiên bản (4)")).toBeVisible();
+  await expect(teach).toHaveValue("Chào các em.");
+  await expect(page.getByRole("button", { name: "Duyệt kịch bản" })).toBeEnabled();
+
+  // The lesson is still there after a reload, and can be deleted.
+  await page.reload();
+  await page.getByRole("button", { name: "Mở bài Quang hợp ở lá" }).click();
+  await expect(page.getByText("Các phiên bản (4)")).toBeVisible();
+  await page.getByRole("button", { name: "Kế hoạch và các bài" }).click();
+  page.on("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Xóa bài Quang hợp ở lá" }).click();
+  await expect(page.getByText("Bài đã soạn")).toHaveCount(0);
+});
+
+test("without AI, the plan's own headings give a draft that can be approved; an earlier lesson is kept", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("prep-lessons-moved")) return;
+    localStorage.setItem("generated-lesson:last", "cu.lesson");
+    localStorage.setItem("generated-lesson:cu.lesson", JSON.stringify({ name: "cu.lesson", title: "Bài cũ", subject: "", grade: "", objectives: ["Một"], tier: "standard", plan: "Kế hoạch cũ", slides: [{ title: "Slide cũ", bullets: [], teach: ["Xin chào."] }], createdAt: 1, by: "ai" }));
+  });
+  await page.route("**/api/lesson", (r) => r.fulfill({ status: 503, json: { error: "not configured" } }));
+  await page.goto("/prep");
+  await page.getByRole("button", { name: "Mở bài Bài cũ" }).click();
+  await expect(page.getByRole("button", { name: "Slide cũ" })).toBeVisible();
+  await page.getByRole("button", { name: "Kế hoạch và các bài" }).click();
+  await page.getByRole("button", { name: "Soạn bài mới" }).click();
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await expect(page.getByText(/thiếu GEMINI_API_KEY/)).toBeVisible();
+  await confirmContent(page);
+  await expect(page.getByText(/bản nháp dựng từ các hoạt động/)).toBeVisible();
+  await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
+  await expect(page.getByRole("button", { name: "Lên lớp với cô giáo" })).toBeEnabled();
 });

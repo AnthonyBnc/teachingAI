@@ -13,6 +13,8 @@
   --color-indigo-50: #eef5f9; --color-indigo-100: #d3e9e7; --color-indigo-200: #c9dbea; --color-indigo-300: #7aa6cc; --color-indigo-400: #2f6ca3;
   --color-indigo-500: #29466f; --color-indigo-600: #1b3154; --color-indigo-700: #1b3154;
   --color-teal-400: #e8963a; --color-teal-500: #d9801f;
+  color-scheme: light;
+  accent-color: var(--navy);
   font-family: "Lexend", system-ui, sans-serif;
   color: var(--navy);
   background: var(--paper);
@@ -25,7 +27,7 @@
 .fx-btn.ghost { background: transparent; color: var(--navy); }
 .fx-btn.ghost:hover { background: #fff9; }
 .fx-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.fx-field { background: #fff; border: 2px solid var(--navy); border-radius: 8px; padding: 9px 12px; min-height: 46px; max-width: 100%; color: var(--navy); }
+.fx-field { min-width: 0; background: #fff; border: 2px solid var(--navy); border-radius: 8px; padding: 9px 12px; min-height: 46px; max-width: 100%; color: var(--navy); }
 .fx-label { font-weight: 600; }
 .fx-muted { color: var(--muted); }
 

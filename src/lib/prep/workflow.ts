@@ -48,6 +48,11 @@ export function newLesson(plan: string, tier: LessonTier, data: PlanData, by: "a
 
 export const latest = (l: PrepLesson): ScriptVersion | undefined => l.versions[l.versions.length - 1];
 
+/** The plan was read again: the scripts written so far stay in the history. */
+export function reanalyzed(l: PrepLesson, plan: string, tier: LessonTier, data: PlanData, by: "ai" | "draft"): PrepLesson {
+  return touch({ ...l, plan, tier, data, dataBy: by, dataVersion: l.dataVersion + 1, state: "analysis_review" });
+}
+
 export function confirmData(l: PrepLesson, data: PlanData): PrepLesson {
   const changed = JSON.stringify(data) !== JSON.stringify(l.data);
   return touch({ ...l, data, dataVersion: l.dataVersion + (changed ? 1 : 0) });

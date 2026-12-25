@@ -84,6 +84,26 @@ const mins = (v: unknown) => {
 };
 const type = (v: unknown, name: string): ActivityType => (typeof v === "string" && v in ACTIVITY_TYPES ? (v as ActivityType) : guessType(name));
 
+/** Keeps ids that came back from the page, and gives new entries the next free one. */
+function withIds<T extends object>(items: T[], given: unknown[], prefix: string): (T & { id: string })[] {
+  const used = new Set<string>();
+  const kept = given.map((g) => {
+    const id = str(obj(g).id, 10);
+    if (!new RegExp(`^${prefix}\\d+$`).test(id) || used.has(id)) return "";
+    used.add(id);
+    return id;
+  });
+  let n = 0;
+  return items.map((item, i) => {
+    let id = kept[i];
+    while (!id) {
+      n += 1;
+      if (!used.has(`${prefix}${n}`)) used.add((id = `${prefix}${n}`));
+    }
+    return { ...item, id };
+  });
+}
+
 export function guessType(name: string): ActivityType {
   if (/khởi động|mở đầu|đặt vấn đề|warm/i.test(name)) return "warm_up";
   if (/luyện tập|bài tập|thực hành/i.test(name)) return "practice";
@@ -94,25 +114,24 @@ export function guessType(name: string): ActivityType {
 
 export function cleanPlanData(raw: unknown): PlanData {
   const o = obj(raw);
-  const activities = arr(o.activities)
-    .slice(0, 12)
-    .map((a, i): PlanActivity => {
+  const rows = arr(o.activities).filter((a) => str(obj(a).name, 120)).slice(0, 12);
+  const goals = arr(o.objectives).map((x) => (typeof x === "string" ? { text: x } : obj(x))).filter((x) => str(x.text, 300)).slice(0, 12);
+  const activities = withIds(
+    rows.map((a) => {
       const x = obj(a);
       const name = str(x.name, 120);
-      return { id: `a${i + 1}`, name, type: type(x.type, name), minutes: mins(x.minutes), ...(x.guessed === true && mins(x.minutes) ? { guessed: true } : {}), content: list(x.content, 30, 600) };
-    })
-    .filter((a) => a.name);
+      return { name, type: type(x.type, name), minutes: mins(x.minutes), ...(x.guessed === true && mins(x.minutes) ? { guessed: true } : {}), content: list(x.content, 30, 600) };
+    }),
+    rows,
+    "a",
+  );
   return {
     schema: SCHEMA,
     title: str(o.title, 120),
     subject: str(o.subject, 60),
     grade: str(o.grade, 30),
     minutes: mins(o.minutes),
-    objectives: arr(o.objectives)
-      .map((x) => str(typeof x === "string" ? x : obj(x).text, 300))
-      .filter(Boolean)
-      .slice(0, 12)
-      .map((text, i) => ({ id: `m${i + 1}`, text })),
+    objectives: withIds(goals.map((x) => ({ text: str(x.text, 300) })), goals, "m"),
     activities,
     assessment: list(o.assessment, 10, 300),
     resources: list(o.resources, 15, 200),
@@ -130,17 +149,17 @@ function cleanQuestion(raw: unknown): LessonQuestion | undefined {
   return { prompt, options, answer, ...(hint ? { hint } : {}) };
 }
 
-/** One activity as the AI wrote it, tied to its plan activity; null if there is nothing to teach. */
-export function cleanActivity(raw: unknown, of: PlanActivity, objectives: Objective[]): Activity | null {
+/** One activity as the AI wrote it, tied to the one it was written from; null if there is nothing to teach. */
+export function cleanActivity(raw: unknown, of: Pick<PlanActivity, "id" | "name" | "type" | "minutes">, objectives: Objective[]): Activity | null {
   const o = obj(raw);
   const parts = arr(o.parts)
     .map((p): LessonSlide => {
       const x = obj(p);
       const question = cleanQuestion(x.question);
-      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 10, 400), ...(question ? { question } : {}) };
+      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 20, 500), ...(question ? { question } : {}) };
     })
     .filter((p) => p.title && p.teach.length)
-    .slice(0, 6);
+    .slice(0, 16);
   if (!parts.length) return null;
   const known = new Set(objectives.map((x) => x.id));
   return {
@@ -160,9 +179,9 @@ export function cleanActivity(raw: unknown, of: PlanActivity, objectives: Object
  * The script in the plan's own order: every confirmed activity is there. One the AI left out gets
  * the built-in draft, and is reported.
  */
-export function cleanScript(raw: unknown, data: PlanData): { activities: Activity[]; drafted: string[] } {
+export function cleanScript(raw: unknown, data: PlanData, count: number): { activities: Activity[]; drafted: string[] } {
   const given = arr(obj(raw).activities);
-  const drafts = draftScript(data);
+  const drafts = draftScript(data, count);
   const drafted: string[] = [];
   const activities = data.activities.map((a, i) => {
     const made = cleanActivity(given.find((g) => obj(g).id === a.id), a, data.objectives);
@@ -209,7 +228,7 @@ export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
       if (!p.teach.some((t) => t.trim())) issues.push({ level: "error", ...at, text: `${where}: chưa có lời giảng.` });
       const q = p.question;
       if (!q?.prompt.trim()) return;
-      if (!q.answer.trim()) issues.push({ level: "error", ...at, text: `${where}: câu hỏi chưa có đáp án.` });
+      if (!q.answer.trim()) issues.push({ level: "warn", ...at, text: `${where}: câu hỏi chưa có đáp án, nên cô không chấm được chắc chắn.` });
       else if (q.options.length && !q.options.includes(q.answer)) issues.push({ level: "error", ...at, text: `${where}: đáp án không trùng với lựa chọn nào.` });
     });
   }
@@ -273,16 +292,21 @@ export function draftPlanData(plan: string, given: { title: string; subject: str
   return cleanPlanData({ ...meta, title: given.title || meta.title, subject: given.subject || meta.subject, grade: given.grade || meta.grade, minutes, objectives: goals, activities, resources, warnings });
 }
 
-/** The plan's own lines as a first script: four to a slide, read out by the teacher. */
-export function draftScript(data: PlanData): Activity[] {
+/**
+ * The plan's own lines as a first script, read out by the teacher: four to a slide, or more when
+ * that would pass `count` slides (each activity keeps at least one).
+ */
+export function draftScript(data: PlanData, count: number): Activity[] {
+  let per = 4;
+  while (per < 30 && 1 + data.activities.reduce((n, a) => n + Math.max(1, Math.ceil(a.content.length / per)), 0) > count) per += 1;
   return data.activities.map((a, i) => {
     const said = a.content.map((l) => l.replace(/^(giáo viên|gv)\s*(hỏi|nêu câu hỏi)\s*:\s*/i, "Cô hỏi cả lớp: "));
     const parts: LessonSlide[] = [];
-    for (let k = 0; k < Math.max(1, Math.min(said.length, 24)); k += 4) {
-      const body = said.slice(k, k + 4);
+    for (let k = 0; k < Math.max(1, said.length); k += per) {
+      const body = said.slice(k, k + per);
       parts.push({
         title: a.name.slice(0, 90),
-        bullets: body.map((b) => (b.length > 110 ? `${b.slice(0, 107)}…` : b)),
+        bullets: body.slice(0, 6).map((b) => (b.length > 110 ? `${b.slice(0, 107)}…` : b)),
         teach: [...(k ? [] : [`Bây giờ chúng ta chuyển sang phần: ${a.name}.`]), ...body],
       });
     }

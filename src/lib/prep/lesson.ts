@@ -1,11 +1,13 @@
-// A lesson the AI builds from the teacher's lesson plan (kế hoạch bài dạy): the slides (the
-// learning material), what the 3D teacher says on each one and a check question. Kept in this
-// browser; the class opens it with /?plan=pro&lesson=<name>&screen=class.
+// The lesson as the class teaches it, made from the approved teaching script (see workflow.ts): the
+// slides, what the 3D teacher says on each one and a check question. Kept in this browser; the
+// class opens it with /?plan=pro&lesson=<name>&screen=class.
 import JSZip from "jszip";
 import type { Slide, TextbookPage } from "@/lib/types";
 import { clearEdits, saveEdit } from "./edits";
 
 export type LessonTier = "standard" | "pro";
+/** Most slides the AI is asked for. */
+export const MAX_SLIDES: Record<LessonTier, number> = { standard: 8, pro: 12 };
 
 export interface LessonQuestion {
   prompt: string;
@@ -70,14 +72,14 @@ export function lastLessonName(): string | null {
   }
 }
 
-/** Saves the lesson and writes its script as the deck's "Soạn bài" edits, so the class uses it. */
+/**
+ * Saves the lesson and writes its script as the deck's "Soạn bài" edits, so the class uses it.
+ * Throws when the browser can't store it: the class would teach something else.
+ */
 export function saveLesson(lesson: GeneratedLesson) {
-  try {
-    localStorage.setItem(KEY(lesson.name), JSON.stringify(lesson));
-    localStorage.setItem(LAST, lesson.name);
-  } catch {
-    /* storage full or blocked */
-  }
+  localStorage.setItem(KEY(lesson.name), JSON.stringify(lesson));
+  localStorage.setItem(LAST, lesson.name);
+  clearEdits(lesson.name); // a shorter script must not leave lines behind
   lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint } : undefined }));
 }
 
@@ -149,36 +151,7 @@ export async function readPlanFile(file: File): Promise<string> {
   throw new Error("Hãy chọn file Word (.docx), PDF, hoặc .txt.");
 }
 
-// ---------------------------------------------------------------- draft without AI
-
-/**
- * A first draft built from the plan's own headings and lines, used when Gemini is off or fails:
- * one slide per section, the section's lines as bullets and the teacher reading them out.
- */
-export function draftLesson(plan: string, opts: { title: string; subject: string; grade: string; tier: LessonTier; count: number }): GeneratedLesson {
-  const lines = plan.split("\n").map((l) => l.replace(/^[\s•\-*+]+/, "").trim()).filter(Boolean);
-  const isHeading = (l: string) => l.length < 70 && (/^([IVX]+|\d+|[A-Z])[.)]\s/.test(l) || /^(hoạt động|mục tiêu|tiến trình|khởi động|hình thành|luyện tập|vận dụng|củng cố)/i.test(l) || l === l.toUpperCase());
-  const sections: { title: string; body: string[] }[] = [];
-  for (const l of lines) {
-    if (isHeading(l) || !sections.length) sections.push({ title: l.replace(/^([IVX]+|\d+|[A-Z])[.)]\s*/, ""), body: [] });
-    else sections[sections.length - 1].body.push(l);
-  }
-  const meta = /^(kế hoạch bài dạy|giáo án|môn|bài|thời lượng|lớp|giáo viên|trường)\b/i;
-  const objectives = sections.filter((s) => /mục tiêu/i.test(s.title)).flatMap((s) => s.body).slice(0, 6);
-  const useful = sections.filter((s) => s.body.length && !meta.test(s.title) && !/mục tiêu/i.test(s.title)).slice(0, opts.count - 1);
-  const slides: LessonSlide[] = [
-    {
-      title: opts.title,
-      bullets: [opts.subject, opts.grade].filter(Boolean),
-      teach: [`Chào các em! Hôm nay chúng ta học bài: ${opts.title}.`, ...(objectives.length ? [`Sau bài này, các em sẽ: ${objectives.map((o) => o.replace(/[.;]$/, "")).join("; ")}.`] : [])],
-    },
-    ...useful.map((s) => {
-      const bullets = s.body.map((b) => (b.length > 110 ? `${b.slice(0, 107)}…` : b)).slice(0, 5);
-      return { title: s.title.slice(0, 80), bullets, teach: [`Bây giờ chúng ta tìm hiểu: ${s.title.replace(/\s*\(.*?\)\s*$/, "")}.`, ...s.body.slice(0, 4)] };
-    }),
-  ];
-  return { name: `${slug(opts.title)}.lesson`, title: opts.title, subject: opts.subject, grade: opts.grade, objectives, tier: opts.tier, plan, slides, createdAt: Date.now(), by: "draft" };
-}
+// ---------------------------------------------------------------- sample
 
 export const SAMPLE_PLAN = `KẾ HOẠCH BÀI DẠY
 Môn: Sinh học 11 – Bài: Quang hợp ở thực vật

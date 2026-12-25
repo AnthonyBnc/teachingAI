@@ -204,7 +204,7 @@ export function PrepApp() {
       <FxHeader />
       <main className="mx-auto max-w-[1360px] px-[clamp(16px,4vw,56px)] pb-20 pt-9">
         <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Soạn bài</h1>
-        <p className="mt-3 max-w-[70ch] text-lg">Tải lên kế hoạch bài dạy, AI soạn bài giảng chi tiết và học liệu (slide, lời giảng, câu hỏi). Thầy cô xem, sửa rồi cho cô giáo 3D đứng lớp.</p>
+        <p className="mt-3 max-w-[70ch] text-lg">Tải lên kế hoạch bài dạy. AI đọc mục tiêu, hoạt động để thầy cô xác nhận, rồi viết kịch bản dạy học (slide, lời giảng, câu hỏi). Thầy cô sửa, duyệt, rồi cô giáo 3D đứng lớp theo đúng kịch bản đó.</p>
         <div className="fx-seg my-6" role="tablist" aria-label="Cách soạn">
           <button role="tab" aria-pressed={mode === "plan"} aria-selected={mode === "plan"} onClick={() => setMode("plan")}>
             Từ kế hoạch bài dạy
