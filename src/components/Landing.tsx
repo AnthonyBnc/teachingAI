@@ -23,7 +23,7 @@ const PLANS: { area: string; rows: [string, string, string][] }[] = [
       ["Chỉnh sửa kịch bản", "Chi tiết nhỏ", "Chuyên sâu"],
       ["Gợi ý khi học sinh trả lời sai", "—", "✓"],
       ["Học sinh hỏi cô khi đang giảng", "—", "✓"],
-      ["Giọng giảng, cô giáo từ ảnh thật", "Mặc định", "Nhiều giọng, tùy chỉnh"],
+      ["Giọng giảng", "Mặc định", "Nhiều giọng"],
     ],
   },
   {
