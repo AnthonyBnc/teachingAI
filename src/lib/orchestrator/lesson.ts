@@ -297,6 +297,7 @@ export class LessonOrchestrator {
       deck: { status: "ready", fileName: lesson.name, source: "upload", progress: 1, slides, detail: this.t.deckSummary(slides.length, slides.length) },
       slideIndex: 0,
       textbookPage: 1,
+      lessonTier: lesson.tier,
     });
     this.afterMaterialsChanged();
     return true;
@@ -409,7 +410,7 @@ export class LessonOrchestrator {
   private async loadDeck(read: () => Promise<ArrayBuffer>, fileName: string, source: "sample" | "upload"): Promise<boolean> {
     this.resetTeaching();
     const t = this.t;
-    this.set({ deck: { status: "uploading", fileName, source, progress: 0.1, slides: [], detail: t.readingDeck }, slideIndex: 0 });
+    this.set({ deck: { status: "uploading", fileName, source, progress: 0.1, slides: [], detail: t.readingDeck }, slideIndex: 0, lessonTier: null });
     try {
       const data = await read();
       await sleep(200);

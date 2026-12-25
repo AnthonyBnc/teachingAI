@@ -51,10 +51,36 @@ test("a lesson from a plan: the boxes keep what is typed, and the class asks, hi
   const hint = s.feed.filter((f) => f.kind === "answer").at(-1)!.text;
   expect(hint).toContain("khí chúng ta hít vào để thở");
   expect(hint).not.toContain("Oxi");
+  expect(hint.split("hít vào để thở").length, "the hint is said once").toBe(2);
 
   await lesson(page, "askQuestion", "Em chọn B ạ");
   await until(page, `s.feed.filter((f) => f.kind === "answer").length === 2 && !s.answering`);
   s = await state(page);
   expect(s.feed.filter((f) => f.kind === "answer").at(-1)!.text).toContain("Đúng rồi");
+  expect(s.openCheck).toBeNull();
+});
+
+test("a basic-plan lesson: students answer the teacher's question, but can't interrupt with their own", async ({ page }) => {
+  await page.route("**/api/lesson", (r) => r.fulfill({ json: { ...built, slides: built.slides.map((s) => (s.question ? { ...s, question: { ...s.question, hint: undefined } } : s)) } }));
+  await page.goto("/prep");
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: "AI soạn bài giảng chi tiết" }).click();
+  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+  await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
+  await lesson(page, "setVoice", "__simulated__");
+  await lesson(page, "setRate", 2);
+  await lesson(page, "setCenterTab", "slides");
+  await lesson(page, "startLesson");
+  await until(page, `s.phase === "wait"`);
+
+  await lesson(page, "askQuestion", "Vì sao lá cây có màu xanh?");
+  await until(page, `s.feed.some((f) => f.kind === "system" && f.text.startsWith("Gói cơ bản"))`);
+  expect((await state(page)).feed.filter((f) => f.kind === "answer")).toHaveLength(0);
+
+  // No hint in this plan: a wrong answer gets the right one straight away.
+  await lesson(page, "askQuestion", "câu D");
+  await until(page, `s.feed.some((f) => f.kind === "answer") && !s.answering`);
+  const s = await state(page);
+  expect(s.feed.find((f) => f.kind === "answer")!.text).toContain("Đáp án đúng là B. Oxi");
   expect(s.openCheck).toBeNull();
 });

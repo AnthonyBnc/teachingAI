@@ -1,105 +1,122 @@
 "use client";
-// The start page (FelixAI look): pick the lesson, then how to teach it — the cat (Standard) or
-// the 3D teacher (Pro) in class — or practise at home with the cat.
+// The start page (FelixAI look). The menu at the top already leads to each part of the app, so
+// this page doesn't repeat it: it says what FelixAI does, how a lesson goes from the teacher's
+// plan to the 3D teacher in class, and what the basic and upgraded plans include.
 import { useState } from "react";
 import Link from "next/link";
 import { FxHeader } from "./fx/FxHeader";
 import { speak, stopSpeaking } from "./practice/speech";
 
-const LESSONS = [
-  { id: "vi", label: "Sinh học 11: Quang hợp (tiếng Việt)" },
-  { id: "en", label: "Biology 11: Photosynthesis (English)" },
+const STEPS = [
+  { n: "1", title: "Tải kế hoạch bài dạy", body: "File Word, PDF hoặc dán nội dung giáo án." },
+  { n: "2", title: "AI soạn bài giảng", body: "Slide, lời cô giảng và câu hỏi kiểm tra, bám đúng kế hoạch." },
+  { n: "3", title: "Thầy cô xem, sửa", body: "Nghe thử từng slide, sửa lời giảng, câu hỏi, đáp án." },
+  { n: "4", title: "Cô giáo 3D đứng lớp", body: "Giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh." },
+];
+
+const PLANS: { area: string; rows: [string, string, string][] }[] = [
+  {
+    area: "Giảng trên lớp",
+    rows: [
+      ["Kịch bản AI từ kế hoạch bài dạy", "✓", "✓"],
+      ["Học sinh chọn đáp án, trả lời bằng giọng nói", "✓", "✓"],
+      ["Chỉnh sửa kịch bản", "Chi tiết nhỏ", "Chuyên sâu"],
+      ["Gợi ý khi học sinh trả lời sai", "—", "✓"],
+      ["Học sinh hỏi cô khi đang giảng", "—", "✓"],
+      ["Giọng giảng, cô giáo từ ảnh thật", "Mặc định", "Nhiều giọng, tùy chỉnh"],
+    ],
+  },
+  {
+    area: "Luyện tập ở nhà",
+    rows: [
+      ["Mèo 3D, hỏi đáp, flashcard", "✓", "✓"],
+      ["Bài ôn", "Bài mẫu", "Chủ đề bất kỳ (AI soạn)"],
+      ["AI chấm, gợi ý, ôn câu sai, hỏi mèo", "—", "✓"],
+      ["Giọng đọc", "2 giọng", "20+ giọng, chỉnh tốc độ"],
+    ],
+  },
 ];
 
 export function Landing() {
-  const [lang, setLang] = useState("vi");
-  const [playing, setPlaying] = useState<string | null>(null);
-
-  const tryVoice = async (who: string, text: string) => {
-    if (playing === who) {
+  const [playing, setPlaying] = useState(false);
+  const hello = async () => {
+    if (playing) {
       stopSpeaking();
-      setPlaying(null);
-      return;
+      return setPlaying(false);
     }
-    setPlaying(who);
-    await speak(text, "browser");
-    setPlaying((p) => (p === who ? null : p));
+    setPlaying(true);
+    await speak("Chào cả lớp. Hôm nay cô trò mình cùng tìm hiểu bài mới nhé.", "browser");
+    setPlaying(false);
   };
 
   return (
     <div className="fx min-h-[100dvh]">
       <FxHeader />
       <main>
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 px-[clamp(16px,4vw,56px)] py-[clamp(20px,3.4vh,36px)]">
-          <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Hôm nay ai đứng lớp cùng thầy cô?</h1>
-          <div className="flex flex-wrap items-center gap-3">
-            <label htmlFor="lesson" className="fx-label">
-              Bài dạy
-            </label>
-            <select id="lesson" className="fx-field" value={lang} onChange={(e) => setLang(e.target.value)}>
-              {LESSONS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-            <Link href="/prep" className="fx-btn ghost">
-              Soạn bài từ kế hoạch bài dạy
-            </Link>
+        {/* hero */}
+        <section className="fx-wall-bg grid overflow-hidden md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="grid content-center gap-5 px-[clamp(16px,4vw,56px)] py-12">
+            <h1 className="text-[clamp(2.2rem,4.6vw,4.2rem)] font-black uppercase">Cô giáo AI đứng lớp, mèo AI ôn bài ở nhà</h1>
+            <p className="max-w-[52ch] text-lg">Thầy cô đưa kế hoạch bài dạy, FelixAI soạn bài giảng và học liệu, rồi cô giáo 3D giảng trên lớp. Về nhà, học sinh ôn lại cùng mèo AI bằng giọng nói.</p>
+            <div className="flex flex-wrap gap-2.5">
+              <Link href="/prep" className="fx-btn">
+                Bắt đầu soạn bài
+              </Link>
+              <button className="fx-btn ghost bg-white/40" onClick={() => void hello()}>
+                {playing ? "Dừng" : "Nghe cô giáo chào"}
+              </button>
+            </div>
           </div>
-        </div>
+          <div className="relative min-h-[360px] md:min-h-[460px]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/teacher/pose-rest.webp" alt="Cô giáo 3D" className="absolute bottom-0 left-[38%] h-[94%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/mascot/talk.webp" alt="Mèo AI" className="absolute bottom-[4%] right-[4%] w-[38%] max-w-[260px] object-contain drop-shadow-[0_12px_18px_rgba(27,49,84,0.25)]" />
+          </div>
+        </section>
 
-        <div className="grid min-h-[min(640px,72vh)] md:grid-cols-2">
-          <article className="fx-grid-bg relative grid items-end overflow-hidden sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="flex min-h-[300px] items-center justify-center self-stretch p-5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/mascot/talk.webp" alt="Mèo AI" className="max-h-[420px] w-full object-contain" />
-            </div>
-            <div className="grid gap-3 self-center px-5 pb-8 sm:py-8 sm:pr-[clamp(16px,2.6vw,40px)]">
-              <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] font-black uppercase">AI đọc</h2>
-              <p className="-mt-2 font-semibold">Bản Standard</p>
-              <p className="max-w-[34ch]">Mèo đọc câu hỏi, học sinh trả lời bằng giọng nói, gõ hoặc bấm. Standard: hỏi đáp và flashcard với bài mẫu. Plus: thêm chủ đề bất kỳ do AI soạn và chấm, gợi ý, ôn lại câu sai, hỏi mèo, đủ giọng đọc và chỉnh tốc độ.</p>
-              <div className="mt-2 flex flex-wrap gap-2.5">
-                <Link href="/practice?plan=standard" className="fx-btn">
-                  Vào lớp với mèo
-                </Link>
-                <Link href="/practice?plan=plus" className="fx-btn ghost">
-                  Bản Plus
-                </Link>
-                <button className="fx-btn ghost" onClick={() => void tryVoice("cat", "Xin chào cả lớp! Mình là mèo AI, hôm nay mình học cùng các bạn nhé.")}>
-                  {playing === "cat" ? "Dừng" : "Nghe thử"}
-                </button>
+        {/* how a lesson goes */}
+        <section className="px-[clamp(16px,4vw,56px)] py-12">
+          <h2 className="text-[clamp(1.6rem,3vw,2.4rem)] font-extrabold uppercase">Từ giáo án đến tiết học</h2>
+          <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map((s) => (
+              <li key={s.n} className="rounded-[10px] border-2 border-[var(--navy)] bg-white p-5">
+                <span className="fx-display text-3xl font-black text-[var(--org)]">{s.n}</span>
+                <p className="mt-1 text-lg font-bold">{s.title}</p>
+                <p className="fx-muted mt-1">{s.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* plans */}
+        <section className="fx-grid-bg px-[clamp(16px,4vw,56px)] py-12">
+          <h2 className="text-[clamp(1.6rem,3vw,2.4rem)] font-extrabold uppercase">Gói cơ bản và gói nâng cấp</h2>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            {PLANS.map((p) => (
+              <div key={p.area} className="overflow-hidden rounded-[10px] border-2 border-[var(--navy)] bg-white">
+                <table className="w-full text-left text-[15px]">
+                  <thead className="bg-[var(--navy)] text-white">
+                    <tr>
+                      <th className="px-4 py-2.5">{p.area}</th>
+                      <th className="px-4 py-2.5">Cơ bản</th>
+                      <th className="px-4 py-2.5">Nâng cấp</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {p.rows.map(([f, a, b]) => (
+                      <tr key={f} className="border-t border-[var(--rule)] align-top">
+                        <td className="px-4 py-2.5">{f}</td>
+                        <td className="px-4 py-2.5">{a}</td>
+                        <td className="px-4 py-2.5 font-semibold">{b}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          </article>
-
-          <article className="fx-wall-bg relative grid items-end overflow-hidden sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="relative min-h-[380px] self-stretch">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/teacher/pose-rest.webp" alt="Cô giáo 3D" className="absolute bottom-0 left-1/2 h-[135%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom" />
-            </div>
-            <div className="relative grid gap-3 self-center px-5 pb-8 sm:py-8 sm:pr-[clamp(16px,2.6vw,40px)]">
-              <h2 className="text-[clamp(2.2rem,4.4vw,4rem)] font-black uppercase">AI giảng</h2>
-              <p className="-mt-2 font-semibold">Bản Pro</p>
-              <p className="max-w-[34ch]">Tải kế hoạch bài dạy, AI soạn bài giảng và slide, rồi cô giáo 3D đứng lớp: giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh.</p>
-              <div className="mt-2 flex flex-wrap gap-2.5">
-                <Link href="/prep" className="fx-btn">
-                  Soạn bài và lên lớp
-                </Link>
-                <Link href={`/?plan=pro&lang=${lang}`} className="fx-btn ghost bg-white/40">
-                  Xem bài mẫu
-                </Link>
-                <button className="fx-btn ghost bg-white/40" onClick={() => void tryVoice("teacher", "Chào cả lớp. Hôm nay cô trò mình cùng tìm hiểu bài mới nhé.")}>
-                  {playing === "teacher" ? "Dừng" : "Nghe thử"}
-                </button>
-                <Link href="/studio" className="fx-btn ghost bg-white/40">
-                  Tạo cô từ ảnh
-                </Link>
-              </div>
-            </div>
-          </article>
-        </div>
-
+            ))}
+          </div>
+        </section>
       </main>
     </div>
   );

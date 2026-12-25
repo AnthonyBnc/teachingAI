@@ -50,6 +50,13 @@ export class QuestionHandler {
     const marked = !!openCheck?.key && gradeByKey(question, openCheck.key) !== null;
     const isQuestion = (!marked && looksLikeQuestion(question)) || !openCheck || (chat && chatIntent(question) !== null);
 
+    // Basic plan (a lesson built in "Soạn bài"): students answer the teacher's questions, but don't
+    // interrupt her with their own while she is teaching.
+    if (core.state.lessonTier === "standard" && lessonActive && isQuestion) {
+      core.pushFeed({ kind: "system", slide: slideIdx, text: "Gói cơ bản: học sinh đặt câu hỏi sau khi cô giảng xong bài (gói nâng cấp cho hỏi ngay khi cô đang giảng)." });
+      return;
+    }
+
     // 1. Pause current narration (the narrator keeps its exact position).
     core.narrator.pause();
     core.set({ answering: true, resumeCountdown: null, activity: chat ? core.t.thinking : isQuestion ? core.t.lookingUp : core.t.checkingAnswer });
