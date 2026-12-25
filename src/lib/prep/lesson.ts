@@ -3,7 +3,7 @@
 // browser; the class opens it with /?plan=pro&lesson=<name>&screen=class.
 import JSZip from "jszip";
 import type { Slide, TextbookPage } from "@/lib/types";
-import { saveEdit } from "./edits";
+import { clearEdits, saveEdit } from "./edits";
 
 export type LessonTier = "standard" | "pro";
 
@@ -79,6 +79,11 @@ export function saveLesson(lesson: GeneratedLesson) {
     /* storage full or blocked */
   }
   lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint } : undefined }));
+}
+
+export function removeLesson(name: string) {
+  localStorage.removeItem(KEY(name));
+  clearEdits(name);
 }
 
 /** The question as the teacher reads it out, options included. */

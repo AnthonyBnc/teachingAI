@@ -1,0 +1,297 @@
+// The two things "Soạn bài" is built around (see the product blueprint):
+//   PlanData  what the teacher's lesson plan (kế hoạch bài dạy) says, for the teacher to confirm
+//   Activity  one activity of the teaching script (kịch bản dạy học), written from that data
+// The script the teacher approves is the only source for the slides and the 3D teacher's class.
+// Everything the AI returns goes through the clean* functions here, on the server.
+import type { LessonQuestion, LessonSlide } from "./lesson";
+
+export const SCHEMA = 1;
+/** Longest lesson plan read, in characters. */
+export const MAX_PLAN = 60_000;
+
+export const ACTIVITY_TYPES = {
+  warm_up: "Khởi động",
+  knowledge: "Hình thành kiến thức",
+  practice: "Luyện tập",
+  apply: "Vận dụng",
+  wrap_up: "Củng cố",
+} as const;
+export type ActivityType = keyof typeof ACTIVITY_TYPES;
+
+export interface Objective {
+  id: string;
+  text: string;
+}
+
+export interface PlanActivity {
+  id: string;
+  name: string;
+  type: ActivityType;
+  /** null: the plan doesn't say. */
+  minutes: number | null;
+  /** The minutes are a suggestion, not something the plan says. */
+  guessed?: boolean;
+  /** What the plan has for this activity, close to its own words. */
+  content: string[];
+}
+
+export interface PlanData {
+  schema: number;
+  title: string;
+  subject: string;
+  grade: string;
+  minutes: number | null;
+  objectives: Objective[];
+  activities: PlanActivity[];
+  assessment: string[];
+  resources: string[];
+  /** What is missing or unclear in the plan. */
+  warnings: string[];
+}
+
+export interface Activity {
+  /** The plan activity it was written from. */
+  id: string;
+  name: string;
+  type: ActivityType;
+  minutes: number | null;
+  objectiveIds: string[];
+  /** What the students do. */
+  students: string;
+  /** The answers or results to expect from them. */
+  expected: string;
+  resources: string[];
+  /** What is on the board and what the teacher says, slide by slide. */
+  parts: LessonSlide[];
+}
+
+export interface Issue {
+  level: "error" | "warn";
+  activityId?: string;
+  text: string;
+}
+
+// ---------------------------------------------------------------- cleaning AI output
+
+type Raw = Record<string, unknown>;
+const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+const list = (v: unknown, n: number, max: number) => arr(v).map((x) => str(x, max)).filter(Boolean).slice(0, n);
+const mins = (v: unknown) => {
+  const n = Math.round(Number(v));
+  return v !== null && v !== "" && Number.isFinite(n) && n > 0 && n <= 300 ? n : null;
+};
+const type = (v: unknown, name: string): ActivityType => (typeof v === "string" && v in ACTIVITY_TYPES ? (v as ActivityType) : guessType(name));
+
+export function guessType(name: string): ActivityType {
+  if (/khởi động|mở đầu|đặt vấn đề|warm/i.test(name)) return "warm_up";
+  if (/luyện tập|bài tập|thực hành/i.test(name)) return "practice";
+  if (/vận dụng|mở rộng/i.test(name)) return "apply";
+  if (/củng cố|tổng kết|dặn dò|kết thúc/i.test(name)) return "wrap_up";
+  return "knowledge";
+}
+
+export function cleanPlanData(raw: unknown): PlanData {
+  const o = obj(raw);
+  const activities = arr(o.activities)
+    .slice(0, 12)
+    .map((a, i): PlanActivity => {
+      const x = obj(a);
+      const name = str(x.name, 120);
+      return { id: `a${i + 1}`, name, type: type(x.type, name), minutes: mins(x.minutes), ...(x.guessed === true && mins(x.minutes) ? { guessed: true } : {}), content: list(x.content, 30, 600) };
+    })
+    .filter((a) => a.name);
+  return {
+    schema: SCHEMA,
+    title: str(o.title, 120),
+    subject: str(o.subject, 60),
+    grade: str(o.grade, 30),
+    minutes: mins(o.minutes),
+    objectives: arr(o.objectives)
+      .map((x) => str(typeof x === "string" ? x : obj(x).text, 300))
+      .filter(Boolean)
+      .slice(0, 12)
+      .map((text, i) => ({ id: `m${i + 1}`, text })),
+    activities,
+    assessment: list(o.assessment, 10, 300),
+    resources: list(o.resources, 15, 200),
+    warnings: list(o.warnings, 10, 300),
+  };
+}
+
+function cleanQuestion(raw: unknown): LessonQuestion | undefined {
+  const q = obj(raw);
+  const prompt = str(q.prompt, 300);
+  const answer = str(q.answer, 200);
+  const options = list(q.options, 4, 120);
+  if (!prompt || !answer || (options.length && !options.includes(answer))) return undefined;
+  const hint = str(q.hint, 300);
+  return { prompt, options, answer, ...(hint ? { hint } : {}) };
+}
+
+/** One activity as the AI wrote it, tied to its plan activity; null if there is nothing to teach. */
+export function cleanActivity(raw: unknown, of: PlanActivity, objectives: Objective[]): Activity | null {
+  const o = obj(raw);
+  const parts = arr(o.parts)
+    .map((p): LessonSlide => {
+      const x = obj(p);
+      const question = cleanQuestion(x.question);
+      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 10, 400), ...(question ? { question } : {}) };
+    })
+    .filter((p) => p.title && p.teach.length)
+    .slice(0, 6);
+  if (!parts.length) return null;
+  const known = new Set(objectives.map((x) => x.id));
+  return {
+    id: of.id,
+    name: str(o.name, 120) || of.name,
+    type: of.type,
+    minutes: mins(o.minutes) ?? of.minutes,
+    objectiveIds: [...new Set(list(o.objectiveIds, 12, 10))].filter((id) => known.has(id)),
+    students: str(o.students, 600),
+    expected: str(o.expected, 600),
+    resources: list(o.resources, 8, 160),
+    parts,
+  };
+}
+
+/**
+ * The script in the plan's own order: every confirmed activity is there. One the AI left out gets
+ * the built-in draft, and is reported.
+ */
+export function cleanScript(raw: unknown, data: PlanData): { activities: Activity[]; drafted: string[] } {
+  const given = arr(obj(raw).activities);
+  const drafts = draftScript(data);
+  const drafted: string[] = [];
+  const activities = data.activities.map((a, i) => {
+    const made = cleanActivity(given.find((g) => obj(g).id === a.id), a, data.objectives);
+    if (!made) drafted.push(a.name);
+    // The plan's own time is kept; the AI only fills in what is missing.
+    return made ? { ...made, minutes: a.minutes ?? made.minutes } : drafts[i];
+  });
+  if (drafted.length === activities.length) throw new Error("no activities");
+  return { activities, drafted };
+}
+
+export function cleanIssues(raw: unknown, activities: Activity[]): Issue[] {
+  const ids = new Set(activities.map((a) => a.id));
+  return arr(obj(raw).issues)
+    .map((x): Issue => {
+      const o = obj(x);
+      const id = str(o.activityId, 10);
+      return { level: o.level === "error" ? "error" : "warn", text: str(o.text, 300), ...(ids.has(id) ? { activityId: id } : {}) };
+    })
+    .filter((i) => i.text)
+    .slice(0, 12);
+}
+
+// ---------------------------------------------------------------- quality checks without AI
+
+/** Spoken Vietnamese syllables a minute, at a classroom pace. */
+const PACE = 150;
+export const speechMinutes = (a: Activity) => a.parts.reduce((n, p) => n + [...p.teach, p.question?.prompt ?? ""].join(" ").split(/\s+/).filter(Boolean).length, 0) / PACE;
+export const totalMinutes = (list: { minutes: number | null }[]) => list.reduce((n, a) => n + (a.minutes ?? 0), 0);
+
+/** Objectives, timing and questions, checked by rule each time the script changes. */
+export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
+  const issues: Issue[] = [];
+  for (const o of data.objectives) if (!activities.some((a) => a.objectiveIds.includes(o.id))) issues.push({ level: "warn", text: `Chưa hoạt động nào được gắn với mục tiêu: ${o.text}` });
+  const total = totalMinutes(activities);
+  if (data.minutes && activities.every((a) => a.minutes) && total !== data.minutes) issues.push({ level: "warn", text: `Tổng thời lượng các hoạt động là ${total} phút, tiết học là ${data.minutes} phút.` });
+  for (const a of activities) {
+    const at = { activityId: a.id };
+    if (!a.minutes) issues.push({ level: "warn", ...at, text: `${a.name}: chưa có thời lượng.` });
+    else if (speechMinutes(a) > a.minutes) issues.push({ level: "warn", ...at, text: `${a.name}: riêng lời giảng đã khoảng ${Math.ceil(speechMinutes(a))} phút, dài hơn ${a.minutes} phút dự kiến.` });
+    if (!a.parts.length) issues.push({ level: "error", ...at, text: `${a.name}: chưa có slide nào.` });
+    a.parts.forEach((p, i) => {
+      const where = `${a.name}, slide ${i + 1}`;
+      if (!p.teach.some((t) => t.trim())) issues.push({ level: "error", ...at, text: `${where}: chưa có lời giảng.` });
+      const q = p.question;
+      if (!q?.prompt.trim()) return;
+      if (!q.answer.trim()) issues.push({ level: "error", ...at, text: `${where}: câu hỏi chưa có đáp án.` });
+      else if (q.options.length && !q.options.includes(q.answer)) issues.push({ level: "error", ...at, text: `${where}: đáp án không trùng với lựa chọn nào.` });
+    });
+  }
+  if (activities.length && !activities.some((a) => a.parts.some((p) => p.question?.prompt.trim()))) issues.push({ level: "warn", text: "Cả bài chưa có câu hỏi nào cho học sinh." });
+  return issues;
+}
+
+// ---------------------------------------------------------------- drafts without AI
+
+/**
+ * Reads the plan by its headings, when the AI is off or fails. Handles the usual layouts: "I. MỤC
+ * TIÊU / II. TIẾN TRÌNH" with numbered steps, and công văn 5512 with "Hoạt động 1: …" sections.
+ */
+export function draftPlanData(plan: string, given: { title: string; subject: string; grade: string }): PlanData {
+  const rows = plan.split("\n").map((l) => l.trim()).filter(Boolean);
+  const named = rows.some((l) => /^(\d+[.)]\s*)?hoạt động\s*\d+/i.test(l)); // then only those start an activity
+  const minutesIn = (l: string) => mins(l.match(/(\d+)\s*(?:phút|['’′])/i)?.[1] ?? null);
+  const goals: string[] = [];
+  const resources: string[] = [];
+  const activities: Omit<PlanActivity, "id">[] = [];
+  let zone: "head" | "goals" | "resources" | "steps" = "head";
+  let minutes: number | null = null;
+  const meta = { title: "", subject: "", grade: "" };
+
+  for (const row of rows) {
+    const bare = row.replace(/^([IVX]+|\d+|[A-Z])[.)]\s*/, "").replace(/^[•\-*+]+\s*/, "");
+    const section = /^[IVX]+[.)]\s/.test(row) || row === row.toUpperCase();
+    if (section || zone === "head") {
+      const next = /mục tiêu|yêu cầu cần đạt/i.test(bare) ? "goals" : /thiết bị|học liệu|chuẩn bị|đồ dùng/i.test(bare) ? "resources" : /tiến trình|hoạt động dạy|các hoạt động/i.test(bare) ? "steps" : null;
+      if (next) {
+        zone = next;
+        continue;
+      }
+    }
+    const starts = named ? /^(\d+[.)]\s*)?hoạt động\s*\d+/i.test(row) : /^\d+[.)]\s/.test(row) || /^(khởi động|mở đầu|hình thành|luyện tập|vận dụng|củng cố)/i.test(row);
+    if (starts && row.length < 140 && (named || zone === "steps")) {
+      zone = "steps";
+      const name = bare.replace(/\s*[(–-]?\s*(khoảng\s*)?\d+\s*(phút|['’′])\s*\)?/i, "").replace(/[:.\s]+$/, "");
+      activities.push({ name: name.slice(0, 120), type: guessType(name), minutes: minutesIn(row), content: [] });
+      continue;
+    }
+    if (zone === "head") {
+      minutes ??= /thời lượng|thời gian|tiết/i.test(row) ? minutesIn(row) : null;
+      meta.subject ||= (row.match(/môn(?: học)?\s*[:：]\s*([^–\-;,\d]+)/i)?.[1] ?? "").trim();
+      meta.grade ||= row.match(/lớp\s*[:：]?\s*\d+/i)?.[0].replace(/\s*[:：]\s*/, " ") ?? "";
+      meta.title ||= (row.match(/bài(?: học| dạy)?\s*\d*\s*[:：]\s*(.+)$/i)?.[1] ?? "").trim();
+    } else if (zone === "goals") {
+      // "1. Kiến thức" only names a group.
+      if (!(/^\d+[.)]/.test(row) && bare.length < 40)) goals.push(bare);
+    } else if (zone === "resources") resources.push(bare);
+    else activities[activities.length - 1]?.content.push(bare);
+  }
+  if (!activities.length) activities.push({ name: "Nội dung bài học", type: "knowledge", minutes: null, content: rows.slice(0, 30) });
+
+  const missing = activities.filter((a) => !a.minutes).map((a) => a.name);
+  const warnings = [
+    !goals.length && "Không tìm thấy phần mục tiêu trong kế hoạch.",
+    !minutes && "Kế hoạch chưa ghi thời lượng tiết học.",
+    missing.length > 0 && `Chưa ghi thời lượng cho: ${missing.join(", ")}.`,
+  ].filter((w): w is string => !!w);
+  return cleanPlanData({ ...meta, title: given.title || meta.title, subject: given.subject || meta.subject, grade: given.grade || meta.grade, minutes, objectives: goals, activities, resources, warnings });
+}
+
+/** The plan's own lines as a first script: four to a slide, read out by the teacher. */
+export function draftScript(data: PlanData): Activity[] {
+  return data.activities.map((a, i) => {
+    const said = a.content.map((l) => l.replace(/^(giáo viên|gv)\s*(hỏi|nêu câu hỏi)\s*:\s*/i, "Cô hỏi cả lớp: "));
+    const parts: LessonSlide[] = [];
+    for (let k = 0; k < Math.max(1, Math.min(said.length, 24)); k += 4) {
+      const body = said.slice(k, k + 4);
+      parts.push({
+        title: a.name.slice(0, 90),
+        bullets: body.map((b) => (b.length > 110 ? `${b.slice(0, 107)}…` : b)),
+        teach: [...(k ? [] : [`Bây giờ chúng ta chuyển sang phần: ${a.name}.`]), ...body],
+      });
+    }
+    if (i === 0)
+      parts.unshift({
+        title: data.title || a.name,
+        bullets: [data.subject, data.grade].filter(Boolean),
+        teach: [`Chào các em! Hôm nay chúng ta học bài: ${data.title || a.name}.`, ...(data.objectives.length ? [`Sau bài này, các em sẽ: ${data.objectives.map((o) => o.text.replace(/[.;]$/, "")).join("; ")}.`] : [])],
+      });
+    return { id: a.id, name: a.name, type: a.type, minutes: a.minutes, objectiveIds: [], students: "", expected: "", resources: [], parts };
+  });
+}

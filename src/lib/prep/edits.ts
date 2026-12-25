@@ -34,6 +34,10 @@ export function saveEdit(deck: string, slide: number, edit: SlideEdit) {
   }
 }
 
+export function clearEdits(deck: string) {
+  localStorage.removeItem(key(deck));
+}
+
 export const splitLines = (text: string) =>
   text
     .split(/\n+/)
