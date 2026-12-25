@@ -77,6 +77,10 @@ type Toon = THREE.ShaderMaterial & { map: THREE.Texture | null; shadeMultiplyTex
 const MASK = 256;
 /** Height the áo dài's panels swing from. */
 const HINGE_Y = 0.85;
+/** Height of the T-shirt's hem, below the skirt's waistband. */
+const TEE_HEM = 0.915;
+/** Below this height the T-shirt hangs free of the body. */
+const HANG_Y = 1.13;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -495,11 +499,12 @@ export class TeacherWardrobe {
 
   private makeOutfits() {
     // T-shirt: the body's own surface moved outward, cut at the neck and sleeves
-    // and tucked into the skirt.
+    // and hem. It hangs from the chest and falls over the skirt's waistband.
     const neck = (p: V3) => 1.256 + 0.3 * p[2] - p[1];
     const tee = this.shell(
-      (p) => 0.006 + 0.013 * smooth(0.1, 0.19, Math.abs(p[0])) - 0.024 * smooth(1.02, 0.97, p[1]),
-      [neck, (p) => 0.185 - Math.abs(p[0]), (p) => p[1] - 0.94],
+      (p) => 0.006 + 0.013 * smooth(0.1, 0.19, Math.abs(p[0])),
+      [neck, (p) => 0.185 - Math.abs(p[0]), (p) => p[1] - TEE_HEM],
+      this.overSkirt(),
     );
     this.tee = [this.wear(tee, true)];
 
@@ -591,7 +596,7 @@ export class TeacherWardrobe {
   }
 
   /** The body's surface where every `keep` is positive, moved out by `offset`; cut cleanly at the edges. */
-  private shell(offset: (p: V3) => number, keep: ((p: V3) => number)[]) {
+  private shell(offset: (p: V3) => number, keep: ((p: V3) => number)[], shape?: (p: V3) => V3) {
     const g = this.body.geometry;
     const { skinIndex, skinWeight } = g.attributes;
     interface Vert {
@@ -625,13 +630,69 @@ export class TeacherWardrobe {
         });
         poly = next;
       }
-      const ids = poly.map((v) => {
+      const add = (v: Vert) => {
         const d = offset(v.p);
-        return build.vertex(v.p.map((c, k) => c + v.n[k] * d) as V3, v.n, [0, 0], [...v.w]);
-      });
-      for (let k = 2; k < ids.length; k++) build.triangle(ids[0], ids[k - 1], ids[k]);
+        const p = v.p.map((c, k) => c + v.n[k] * d) as V3;
+        return build.vertex(shape ? shape(p) : p, v.n, [0, 0], [...v.w]);
+      };
+      // Reshaped parts need more points than the body has there.
+      const parts = shape && poly.some((v) => v.p[1] < HANG_Y) ? 5 : 1;
+      for (let k = 2; k < poly.length; k++) {
+        const [a, b, c] = [poly[0], poly[k - 1], poly[k]];
+        const rows: number[][] = [];
+        for (let i = 0; i <= parts; i++) {
+          const [left, right] = [between(a, b, i / parts), between(a, c, i / parts)];
+          rows.push(Array.from({ length: i + 1 }, (_, j) => add(i ? between(left, right, j / i) : a)));
+        }
+        for (let i = 0; i < parts; i++)
+          for (let j = 0; j <= i; j++) {
+            build.triangle(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1]);
+            if (j < i) build.triangle(rows[i][j], rows[i + 1][j + 1], rows[i][j + 1]);
+          }
+      }
     }
+    if (shape) build.joinNormals();
     return build.geometry(false);
+  }
+
+  /** Moves the T-shirt's lower part out to fall over the skirt. */
+  private overSkirt() {
+    const BINS = 72;
+    const CZ = -0.015;
+    const g = this.mesh("Skirt").geometry;
+    const pos = g.attributes.position;
+    const index = g.index!.array;
+    const turn = (x: number, z: number) => ((Math.atan2(x, z - CZ) / (2 * Math.PI) + 1) % 1) * BINS;
+    // How far out the skirt is in each direction, at a few heights from the hem of the shirt up.
+    const levels = [TEE_HEM - 0.01, 0.935, 0.955, 0.975];
+    const reach = levels.map(() => new Array<number>(BINS).fill(0));
+    for (let i = 0; i < index.length; i++) {
+      const a = index[i];
+      const b = index[i % 3 === 2 ? i - 2 : i + 1];
+      for (let k = 0; k <= 40; k++) {
+        const [x, y, z] = [0, 1, 2].map((c) => lerp(pos.getComponent(a, c), pos.getComponent(b, c), k / 40));
+        const l = levels.findIndex((v) => Math.abs(v - y) <= 0.0125);
+        if (l < 0) continue;
+        const bin = Math.floor(turn(x, z)) % BINS;
+        reach[l][bin] = Math.max(reach[l][bin], Math.hypot(x, z - CZ));
+      }
+    }
+    const smoothReach = reach.map((ring) => {
+      const wide = ring.map((_, i) => Math.max(...[-2, -1, 0, 1, 2].map((d) => ring[(i + d + BINS) % BINS])));
+      return wide.map((_, i) => [-3, -2, -1, 0, 1, 2, 3].reduce((s, d) => s + wide[(i + d + BINS) % BINS], 0) / 7);
+    });
+    return ([x, y, z]: V3): V3 => {
+      if (y >= HANG_Y || Math.abs(x) > 0.16) return [x, y, z];
+      const own = Math.hypot(x, z - CZ);
+      const f = turn(x, z);
+      const level = Math.max(0, Math.min(levels.length - 1.001, ((y - levels[0]) / (levels[3] - levels[0])) * 3));
+      const at = (l: number) => lerp(smoothReach[l][Math.floor(f) % BINS], smoothReach[l][(Math.floor(f) + 1) % BINS], f % 1);
+      const skirt = lerp(at(Math.floor(level)), at(Math.floor(level) + 1), level % 1) + 0.009;
+      // A straight line from the chest to the hem, but never inside the skirt.
+      const straight = lerp(own, at(0) + 0.009, (HANG_Y - y) / (HANG_Y - TEE_HEM));
+      const r = Math.max(own, straight, lerp(own, skirt, smooth(HANG_Y, 0.99, y)));
+      return [(x / own) * r, y, CZ + ((z - CZ) / own) * r];
+    };
   }
 
   /** One of the áo dài's long panels: hangs from the waist over the hips, straight down to the shins. */
@@ -801,6 +862,26 @@ class Build {
         if (flip) this.ix.push(a, b, a + 1, b, b + 1, a + 1);
         else this.ix.push(a, a + 1, b, b, a + 1, b + 1);
       }
+  }
+
+  /** Works out the normals again, shared by the points at the same place. */
+  joinNormals() {
+    const sums = new Map<string, THREE.Vector3>();
+    const key = (i: number) => [0, 1, 2].map((k) => Math.round(this.p[i * 3 + k] * 5000)).join();
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < this.ix.length; i += 3) {
+      a.fromArray(this.p, this.ix[i] * 3);
+      b.fromArray(this.p, this.ix[i + 1] * 3).sub(a);
+      c.fromArray(this.p, this.ix[i + 2] * 3).sub(a);
+      b.cross(c);
+      for (let k = 0; k < 3; k++) {
+        const at = key(this.ix[i + k]);
+        if (!sums.has(at)) sums.set(at, new THREE.Vector3());
+        sums.get(at)!.add(b);
+      }
+    }
+    sums.forEach((v) => v.normalize());
+    for (let i = 0; i < this.p.length / 3; i++) sums.get(key(i))?.toArray(this.n, i * 3);
   }
 
   geometry(computeNormals: boolean) {
