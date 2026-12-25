@@ -1,8 +1,14 @@
 // The Pro teacher standing on her own, for the studio page: turns, gestures, blinks and moves her
-// lips with the voice. The model is the classroom's (one copy per window), so it is lent, not owned.
+// lips with the voice. She has her own copy of the model here, so she can be dressed differently
+// (teacher-look.ts) without changing the classroom's teacher.
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import { blendPose, clonePose, GESTURES, loadTeacher, makeFootShadows, type GestureName, type V3 } from "./teacher-rig";
+import { blendPose, clonePose, GESTURES, makeFootShadows, parseTeacher, type GestureName, type Pose, type V3 } from "./teacher-rig";
+import { DEFAULT_LOOK, TeacherWardrobe, type TeacherLook } from "./teacher-look";
+import type { PhotoFeatures } from "./teacher-photo";
+
+/** Left arm carrying an open book in front of her, whatever the right one does. */
+const HOLD_BOOK: Partial<Pose> = { lU: [-0.3, 0, -1.2], lL: [0, -1.35, 0], lH: [-0.9, 0, 0] };
 
 export class TeacherViewer {
   gesture: GestureName = "rest";
@@ -16,7 +22,8 @@ export class TeacherViewer {
   private camera = new THREE.PerspectiveCamera(24, 1, 0.1, 30);
   private shadows = makeFootShadows();
   private resizer: ResizeObserver;
-  private vrm: VRM | null = null;
+  private wardrobe: TeacherWardrobe | null = null;
+  private look: TeacherLook = { ...DEFAULT_LOOK };
   private raf = 0;
   private disposed = false;
 
@@ -37,12 +44,11 @@ export class TeacherViewer {
   }
 
   async load() {
-    const { vrm, hipsY } = await loadTeacher();
+    const { vrm, hipsY } = await parseTeacher();
     if (this.disposed) return;
-    this.vrm = vrm;
-    vrm.scene.position.set(0, 0, 0);
+    this.wardrobe = new TeacherWardrobe(vrm);
+    this.wardrobe.apply(this.look);
     if (vrm.lookAt) vrm.lookAt.target = this.camera;
-    this.pointer(false);
     this.scene.add(vrm.scene, this.shadows.group);
     vrm.springBoneManager?.reset();
     this.run(vrm, hipsY);
@@ -52,11 +58,7 @@ export class TeacherViewer {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.resizer.disconnect();
-    if (this.vrm) {
-      this.scene.remove(this.vrm.scene);
-      this.vrm.expressionManager?.resetValues();
-      this.pointer(true);
-    }
+    this.wardrobe?.dispose();
     this.shadows.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
@@ -67,10 +69,14 @@ export class TeacherViewer {
     this.renderer.domElement.remove();
   }
 
-  /** The classroom leaves its pointer in her hand; it isn't shown here. */
-  private pointer(visible: boolean) {
-    const p = this.vrm?.scene.getObjectByName("teacher-pointer") ?? this.vrm?.humanoid.getNormalizedBoneNode("rightHand")?.getObjectByName("teacher-pointer");
-    if (p) p.visible = visible;
+  dress(look: TeacherLook) {
+    this.look = look;
+    this.wardrobe?.apply(look);
+  }
+
+  /** Gives her a photo's features (`likeness` 0..1), or her own back with null. */
+  photo(features: PhotoFeatures | null, likeness: number) {
+    this.wardrobe?.applyPhoto(features, likeness);
   }
 
   private resize() {
@@ -100,7 +106,8 @@ export class TeacherViewer {
       timer.update();
       const dt = Math.min(0.05, timer.getDelta());
       const time = timer.getElapsed();
-      blendPose(pose, GESTURES[this.gesture], Math.min(1, dt * 4.5));
+      const target = GESTURES[this.gesture];
+      blendPose(pose, this.look.book ? { ...target, ...HOLD_BOOK } : target, Math.min(1, dt * 4.5));
       const open = Math.min(1, this.mouth());
       talk += ((open > 0.05 ? 1 : 0) - talk) * Math.min(1, dt * 4);
       const breathe = Math.sin(time * 1.6);
@@ -140,6 +147,7 @@ export class TeacherViewer {
         em.setValue("happy", this.gesture === "wave" ? 0.5 * (1 - open) : 0);
       }
       vrm.update(dt);
+      this.wardrobe?.update();
       this.shadows.update(vrm);
       this.renderer.render(this.scene, this.camera);
     };

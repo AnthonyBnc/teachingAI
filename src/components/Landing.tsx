@@ -69,7 +69,7 @@ export function Landing() {
           </div>
           <div className="relative min-h-[360px] md:min-h-[460px]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/teacher/teacher-vrm.webp" alt="Cô giáo 3D" className="absolute bottom-[4%] left-[34%] h-[91%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom drop-shadow-[0_12px_18px_rgba(27,49,84,0.25)]" />
+            <img src="/teacher/teacher-vrm.webp" alt="Cô giáo 3D" className="absolute bottom-0 left-[3%] w-[min(88%,430px)] drop-shadow-[0_12px_18px_rgba(27,49,84,0.25)]" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/mascot/talk.webp" alt="Mèo AI" className="absolute bottom-[4%] right-[4%] w-[38%] max-w-[260px] object-contain drop-shadow-[0_12px_18px_rgba(27,49,84,0.25)]" />
           </div>

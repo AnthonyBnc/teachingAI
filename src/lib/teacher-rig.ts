@@ -5,38 +5,36 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { fetchTeacherModel } from "./teacher-model";
 
+export interface TeacherFigure {
+  vrm: VRM;
+  hipsY: number;
+}
+
 /** The teacher model, parsed once per window: reopening the classroom doesn't load it again. */
-let teacher: Promise<{ vrm: VRM; hipsY: number }> | null = null;
+let teacher: Promise<TeacherFigure> | null = null;
 export function loadTeacher() {
-  teacher ??= fetchTeacherModel()
-    .then(
-      (bytes) =>
-        new Promise<{ vrm: VRM; hipsY: number }>((resolve, reject) => {
-          const loader = new GLTFLoader();
-          loader.register((parser) => new VRMLoaderPlugin(parser));
-          loader.parse(
-            bytes,
-            "/models/",
-            (gltf) => {
-              const v = gltf.userData.vrm as VRM;
-              VRMUtils.removeUnnecessaryVertices(gltf.scene);
-              VRMUtils.combineSkeletons(gltf.scene);
-              VRMUtils.rotateVRM0(v);
-              v.scene.traverse((o) => {
-                o.frustumCulled = false;
-                if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-              });
-              resolve({ vrm: v, hipsY: v.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0 });
-            },
-            reject,
-          );
-        }),
-    )
-    .catch((e) => {
-      teacher = null;
-      throw e;
-    });
+  teacher ??= parseTeacher().catch((e) => {
+    teacher = null;
+    throw e;
+  });
   return teacher;
+}
+
+/** A new copy of the teacher, from the bytes already downloaded. */
+export async function parseTeacher(): Promise<TeacherFigure> {
+  const bytes = await fetchTeacherModel();
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await loader.parseAsync(bytes, "/models/");
+  const vrm = gltf.userData.vrm as VRM;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.combineSkeletons(gltf.scene);
+  VRMUtils.rotateVRM0(vrm);
+  vrm.scene.traverse((o) => {
+    o.frustumCulled = false;
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  return { vrm, hipsY: vrm.humanoid.getNormalizedBoneNode("hips")?.position.y ?? 0 };
 }
 
 export type V3 = [number, number, number];
