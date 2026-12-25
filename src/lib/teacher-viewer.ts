@@ -3,7 +3,7 @@
 // photo's features without changing the classroom's teacher.
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import { blendPose, clonePose, GESTURES, makeFootShadows, parseTeacher, type GestureName, type V3 } from "./teacher-rig";
+import { blendPose, clonePose, GESTURES, makeFootShadows, parseTeacher, poseArms, type GestureName, type V3 } from "./teacher-rig";
 import { DEFAULT_LOOK, HOLD_BOOK, TeacherWardrobe, type TeacherLook } from "./teacher-look";
 import type { PhotoFeatures } from "./teacher-photo";
 
@@ -97,6 +97,7 @@ export class TeacherViewer {
     const timer = new THREE.Timer();
     let nextBlink = 1.5;
     let talk = 0;
+    let wave = 0;
     const frame = () => {
       this.raf = requestAnimationFrame(frame);
       if (document.hidden) return;
@@ -109,7 +110,7 @@ export class TeacherViewer {
       talk += ((open > 0.05 ? 1 : 0) - talk) * Math.min(1, dt * 4);
       const breathe = Math.sin(time * 1.6);
       const sway = Math.sin(time * 0.5);
-      const wave = this.gesture === "wave" ? Math.sin(time * 9) * 0.3 : 0;
+      wave += ((this.gesture === "wave" ? 1 : 0) - wave) * Math.min(1, dt * 5);
 
       vrm.scene.rotation.y = this.yaw + (old ? Math.PI : 0);
       const set = (name: Parameters<typeof vrm.humanoid.getNormalizedBoneNode>[0], r: V3, x = 0, y = 0, z = 0) =>
@@ -118,12 +119,7 @@ export class TeacherViewer {
       set("chest", [0, 0, 0]);
       set("neck", [0, 0, 0]);
       set("head", pose.head, 0.03 + Math.sin(time * 2.1) * 0.03 * talk, 0, Math.sin(time * 0.9) * 0.03);
-      set("leftUpperArm", pose.lU, 0, 0, breathe * 0.02);
-      set("leftLowerArm", pose.lL);
-      set("rightUpperArm", pose.rU, 0, 0, -breathe * 0.02);
-      set("rightLowerArm", pose.rL, 0, 0, wave);
-      set("leftHand", pose.lH);
-      set("rightHand", pose.rH);
+      poseArms(vrm, mirror, pose, { time, breathe, wave, beat: Math.sin(time * 4.2) * talk, swing: 0 });
       set("leftUpperLeg", [0, 0, 0.02], 0, 0, sway * 0.02);
       set("rightUpperLeg", [0, 0, -0.02], 0, 0, sway * 0.02);
       set("leftLowerLeg", [0, 0, 0]);

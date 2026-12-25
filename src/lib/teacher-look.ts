@@ -52,7 +52,7 @@ export function saveLook(look: TeacherLook) {
 }
 
 /** The left arm carrying an open book in front of her, whatever the right one does. */
-export const HOLD_BOOK: Partial<Pose> = { lU: [-0.3, 0, -1.2], lL: [0, -1.35, 0], lH: [-0.9, 0, 0] };
+export const HOLD_BOOK: Partial<Pose> = { lU: [-0.3, 0, -1.2], lL: [0, -1.35, 0], lH: [-0.9, 0, 0], lF: [0.2, 0.25, 0.05] };
 
 const wardrobes = new WeakMap<VRM, TeacherWardrobe>();
 /** Dresses the classroom's teacher, who is kept between lessons; null when she wears her own look. */

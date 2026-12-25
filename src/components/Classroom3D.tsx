@@ -15,7 +15,7 @@ import { useLesson, useT } from "./lesson-context";
 import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
 import { onTeacherModelProgress } from "@/lib/teacher-model";
-import { blendPose, canvasTexture, clonePose, GESTURES, loadTeacher, makeFootShadows, type GestureName, type V3 } from "@/lib/teacher-rig";
+import { blendPose, canvasTexture, clonePose, GESTURES, loadTeacher, makeFootShadows, poseArms, type GestureName, type V3 } from "@/lib/teacher-rig";
 import { dressTeacher, HOLD_BOOK, savedLook, type TeacherWardrobe } from "@/lib/teacher-look";
 
 const BOARD = { x: -0.25, y: 1.62, z: -2.94, w: 3.3, h: 1.86 };
@@ -270,6 +270,7 @@ export function Classroom3D() {
     let blinkT = -1;
     let point = 0; // 0..1, arm aimed at the board
     let talk = 0;
+    let wave = 0; // 0..1, how much she waves
     let walk = 0; // 0..1, how much the legs are walking
     let phase = 0; // walk cycle
     let yaw = Math.atan2(camera.position.x - HOME.x, camera.position.z - HOME.z);
@@ -396,6 +397,7 @@ export function Classroom3D() {
         if (want !== gesture) gesture = want;
         const target = GESTURES[gesture];
         blendPose(pose, wardrobe && look.book ? { ...target, ...HOLD_BOOK } : target, Math.min(1, dt * (gesture === "point" ? 7 : 4.5)));
+        wave += ((gesture === "wave" ? 1 : 0) - wave) * Math.min(1, dt * 5);
         nod = Math.max(0, nod - dt * 2.2);
 
         // 5. Apply the pose (with a little life on top).
@@ -412,12 +414,7 @@ export function Classroom3D() {
         // Head: nods at the start of a sentence, turns toward the board when presenting or pointing.
         const headTurn = point * 0.35 + (presenting || idle === "look" ? 0.25 : 0);
         setRot("head", pose.head, [0.03 + Math.sin(time * 2.1) * 0.03 * talk + Math.sin(nod * Math.PI) * 0.12, headTurn * Math.sign(angleDelta(classYaw, boardYaw)), Math.sin(time * 0.9) * 0.03]);
-        setRot("leftUpperArm", pose.lU, [swing * 0.35, 0, breathe * 0.02 + beatWave * 0.04]);
-        setRot("leftLowerArm", pose.lL, [0, beatWave * 0.12, 0]);
-        setRot("rightUpperArm", pose.rU, [-swing * 0.35, 0, -breathe * 0.02 - beatWave * 0.04]);
-        setRot("rightLowerArm", pose.rL, [0, -beatWave * 0.12, gesture === "wave" ? Math.sin(time * 9) * 0.35 * Math.min(1, (idleUntil - time) * 2) : 0]);
-        setRot("leftHand", pose.lH);
-        setRot("rightHand", pose.rH);
+        poseArms(vrm, mirror, pose, { time, breathe, wave, beat: beatWave, swing });
         // Legs: a walk cycle, else a slow shift of weight.
         const sway = Math.sin(time * 0.5) * (1 - walk);
         setRot("leftUpperLeg", [-Math.sin(phase) * 0.45 * walk, 0, 0.02 + sway * 0.02]);
