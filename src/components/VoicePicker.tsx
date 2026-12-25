@@ -25,7 +25,9 @@ export function VoicePicker({ variant = "chip", className }: { variant?: "chip" 
   const prefix = LANGUAGE_LABELS[s.settings.language].bcp47;
   // Only the NghiTTS voices are offered (the browser's voice is still used if one fails).
   // AI voices only: the VieNeu server's and NghiTTS (the browser's voice still covers failures).
-  const cloud = s.voices.filter((v) => v.server || (isCloud(v.uri) && v.uri.includes(":piper.")));
+  const allCloud = s.voices.filter((v) => v.server || (isCloud(v.uri) && v.uri.includes(":piper.")));
+  // A basic-plan lesson from "Soạn bài" has the default voice only; the upgraded plan has them all.
+  const cloud = s.lessonTier === "standard" ? allCloud.slice(0, 1) : allCloud;
   const quality = (name: string) => voiceQuality({ name, default: false });
   const list = useRef<HTMLDivElement>(null);
   const currentName = current === SIMULATED_VOICE ? t.silentVoice : (s.voices.find((v) => v.uri === current)?.name ?? t.browserTts);

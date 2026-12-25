@@ -48,6 +48,13 @@ export class QuestionHandler {
     // In chat, a quick action ("Tóm tắt", "Đố mình", ...) sent while a quiz is open is a new request, not the answer.
     const isQuestion = looksLikeQuestion(question) || !openCheck || (chat && chatIntent(question) !== null);
 
+    // Basic plan (a lesson built in "Soạn bài"): students answer the teacher's questions, but don't
+    // interrupt her with their own while she is teaching.
+    if (core.state.lessonTier === "standard" && lessonActive && isQuestion) {
+      core.pushFeed({ kind: "system", slide: slideIdx, text: "Gói cơ bản: học sinh đặt câu hỏi sau khi cô giảng xong bài (gói nâng cấp cho hỏi ngay khi cô đang giảng)." });
+      return;
+    }
+
     // 1. Pause current narration (the narrator keeps its exact position).
     core.narrator.pause();
     core.set({ answering: true, resumeCountdown: null, activity: chat ? core.t.thinking : isQuestion ? core.t.lookingUp : core.t.checkingAnswer });
@@ -110,6 +117,13 @@ export class QuestionHandler {
       if (voice.started) await voice.close();
       core.set({ answering: false });
       return;
+    }
+    // Pro lesson: a wrong answer to the check question also gets the teacher's prepared hint.
+    const hint = core.state.lessonTier === "pro" && (verdict === "miss" || verdict === "partial") ? core.state.lessonHints[slideIdx] : undefined;
+    if (hint && segments.some((sg) => sg.text.trim())) {
+      segments.push({ id: uid("seg"), kind: "note", text: `Gợi ý: ${hint}`, sources: [] });
+      core.patchFeed(feedId, { text: segments.map((sg) => sg.text).join(" ") });
+      voice.sync(segments);
     }
     if (!segments.some((sg) => sg.text.trim())) {
       const sorry: Segment = { id: uid("seg"), kind: "concept", text: chat ? PHRASES[core.state.settings.language].buddy.sorry : PHRASES[core.state.settings.language].sorry, sources: [] };

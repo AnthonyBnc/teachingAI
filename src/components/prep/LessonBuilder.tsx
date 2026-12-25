@@ -178,7 +178,9 @@ export function LessonBuilder() {
           </button>
         </div>
         <p className="fx-muted mb-6 max-w-[70ch] text-sm">
-          {pro ? "Nâng cấp: tới 12 slide, mỗi slide nội dung đều có câu hỏi và gợi ý khi học sinh trả lời sai; sửa được toàn bộ (tiêu đề, ý trên bảng, thêm, xóa, đổi thứ tự slide)." : "Cơ bản: tới 8 slide, một số slide có câu hỏi kiểm tra; sửa được lời cô giảng và câu hỏi."}
+          {pro
+            ? "Gói nâng cấp: tới 12 slide; sửa chuyên sâu (tiêu đề, ý trên bảng, thêm, xóa, đổi thứ tự slide, đáp án); gợi ý khi học sinh trả lời sai; học sinh hỏi cô ngay khi cô đang giảng; nhiều giọng giảng; dùng được cô giáo tạo từ ảnh thật."
+            : "Gói cơ bản: tới 8 slide; sửa các chi tiết nhỏ (lời cô giảng, câu hỏi); cô đặt câu hỏi, học sinh chọn đáp án hoặc trả lời bằng giọng nói; giọng giảng mặc định; học sinh hỏi sau khi cô giảng xong."}
         </p>
 
         <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">

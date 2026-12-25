@@ -42,6 +42,10 @@ export type Phase = "none" | "prepare" | "narrate" | "wait" | "decide" | "comple
 export interface LessonState {
   /** Demo plan: "standard" (chat with the study cat) or "pro" (3D classroom teacher, plus chat). */
   plan: Plan;
+  /** Plan of a lesson built in "Soạn bài" (null for other materials: everything is on). */
+  lessonTier: "standard" | "pro" | null;
+  /** Per slide: what the teacher says when a student answers its check question wrong (Pro lessons). */
+  lessonHints: Record<number, string>;
   textbook: TextbookMaterial;
   deck: DeckMaterial;
   status: LessonStatus;
@@ -97,6 +101,8 @@ export const emptyNarration: NarrationView = { tag: null, state: null, seg: 0, c
 export function initialState(): LessonState {
   return {
     plan: "standard",
+    lessonTier: null,
+    lessonHints: {},
     textbook: { status: "empty", fileName: "", source: "sample", progress: 0, pages: [], pageCount: 0, chunkCount: 0 },
     deck: { status: "empty", fileName: "", source: "sample", progress: 0, slides: [] },
     status: "idle",

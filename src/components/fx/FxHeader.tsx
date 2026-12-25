@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/", label: "Vào lớp" },
+  { href: "/", label: "Trang chủ" },
   { href: "/practice", label: "Luyện tập" },
   { href: "/prep", label: "Soạn bài" },
   { href: "/studio", label: "Cô giáo 3D" },
