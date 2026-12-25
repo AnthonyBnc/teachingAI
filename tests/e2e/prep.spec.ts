@@ -174,3 +174,37 @@ test("without AI, the plan's own headings give a draft that can be approved; an 
   await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
   await expect(page.getByRole("button", { name: "Lên lớp với cô giáo" })).toBeEnabled();
 });
+
+test("a teacher who already has a script starts from it: no rewriting, straight to the review", async ({ page }) => {
+  const asked: string[] = [];
+  await page.route("**/api/lesson", (r) => {
+    const { task } = r.request().postDataJSON();
+    asked.push(task);
+    if (task === "check") return r.fulfill({ json: { issues: [] } });
+    const said = ["Chào các em! Sáng nay trên lá cây có những giọt sương, các em có thấy không?", "Một câu AI tự thêm vào."];
+    return r.fulfill({ json: { data: { ...data, title: "Nước", warnings: [], activities: [data.activities[0]] }, activities: [{ ...activity("a1", "Khởi động", 5, [{ title: "Khởi động", bullets: ["Sương"], teach: said }]) }] } });
+  });
+  await page.goto("/prep");
+  await page.getByRole("button", { name: "Kịch bản dạy học", exact: true }).click();
+  await page.getByRole("button", { name: /Dùng kịch bản mẫu/ }).click();
+  await page.getByRole("button", { name: "Dựng bài từ kịch bản" }).click();
+
+  // What the AI added and left out is listed until the teacher has seen it.
+  await expect(page.getByText("khác bản gốc: “Một câu AI tự thêm vào.”")).toBeVisible();
+  await expect(page.getByText(/chưa được đưa vào: “Mặt trời làm nóng nước/)).toBeVisible();
+  await page.getByRole("button", { name: "Đã xem" }).click();
+  await expect(page.getByText("điểm cần xem từ kịch bản gốc")).toHaveCount(0);
+
+  // The title can change without the script being written again.
+  await page.getByRole("button", { name: "Sửa thông tin, mục tiêu" }).click();
+  await expect(page.getByText("Các hoạt động")).toHaveCount(0);
+  await page.getByLabel("Tên bài").fill("Nước quanh ta");
+  await page.getByRole("button", { name: "Lưu thông tin" }).click();
+  await expect(page.getByRole("heading", { name: "Nước quanh ta" })).toBeVisible();
+  await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
+  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+  await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
+  const s = await state(page);
+  expect(s.deck.slides.map((x) => x.title)).toEqual(["Khởi động"]);
+  expect(asked).toEqual(["import", "check"]);
+});

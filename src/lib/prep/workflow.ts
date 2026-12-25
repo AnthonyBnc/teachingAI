@@ -24,7 +24,12 @@ export interface PrepLesson {
   schema: number;
   id: string;
   tier: LessonTier;
+  /** The document the teacher brought: a lesson plan, or a finished teaching script. */
   plan: string;
+  /** Missing: a lesson plan. */
+  source?: "script";
+  /** What the import of the teacher's own script changed or left out, until they have seen it. */
+  notes?: Issue[];
   data: PlanData;
   /** Goes up when the teacher confirms changed plan data. */
   dataVersion: number;
@@ -51,6 +56,11 @@ export const latest = (l: PrepLesson): ScriptVersion | undefined => l.versions[l
 /** The plan was read again: the scripts written so far stay in the history. */
 export function reanalyzed(l: PrepLesson, plan: string, tier: LessonTier, data: PlanData, by: "ai" | "draft"): PrepLesson {
   return touch({ ...l, plan, tier, data, dataBy: by, dataVersion: l.dataVersion + 1, state: "analysis_review" });
+}
+
+/** Sets the document the lesson comes from, and what its import reported. */
+export function fromDocument(l: PrepLesson, source: "plan" | "script", notes: Issue[] = []): PrepLesson {
+  return { ...l, source: source === "script" ? "script" : undefined, notes: notes.length ? notes : undefined };
 }
 
 export function confirmData(l: PrepLesson, data: PlanData): PrepLesson {

@@ -10,7 +10,7 @@ const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 const minutesOf = (v: string) => (Number(v) > 0 ? Math.min(300, Math.round(Number(v))) : null);
 const nextId = (prefix: string, items: { id: string }[]) => `${prefix}${Math.max(0, ...items.map((x) => Number(x.id.slice(1)) || 0)) + 1}`;
 
-export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { initial: PlanData; tier: LessonTier; onConfirm: (data: PlanData, count: number) => void; onBack: () => void; onKeep?: () => void }) {
+export function ConfirmStep({ initial, tier, infoOnly, onConfirm, onBack, onKeep }: { initial: PlanData; tier: LessonTier; /** The script stays as it is: only the title, objectives and lesson length. */ infoOnly?: boolean; onConfirm: (data: PlanData, count: number) => void; onBack: () => void; onKeep?: () => void }) {
   const [data, setData] = useState(initial);
   const max = MAX_SLIDES[tier];
   const [count, setCount] = useState<number | null>(null);
@@ -41,7 +41,7 @@ export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { init
 
   return (
     <div className="grid gap-7">
-      {data.warnings.length > 0 && (
+      {data.warnings.length > 0 && !infoOnly && (
         <div className="rounded-[10px] border-2 border-[var(--org)] bg-white p-4 text-sm">
           <p className="font-bold">Thầy cô xem giúp những chỗ này</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -88,7 +88,7 @@ export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { init
         )}
       </div>
 
-      <div className="grid gap-3">
+      {!infoOnly && <div className="grid gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-xl font-extrabold">Các hoạt động</h3>
           <p className={`text-sm ${off ? "font-semibold text-[var(--orgd)]" : "fx-muted"}`}>
@@ -142,7 +142,7 @@ export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { init
             <Plus className="h-4 w-4" /> Thêm hoạt động
           </button>
         )}
-      </div>
+      </div>}
 
       {(data.resources.length > 0 || data.assessment.length > 0) && (
         <div className="fx-muted grid gap-1 text-sm">
@@ -152,7 +152,7 @@ export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { init
       )}
 
       <div className="flex flex-wrap items-end gap-3 border-t-2 border-[var(--navy)] pt-5">
-        <label className="grid gap-1">
+        {!infoOnly && <label className="grid gap-1">
           <span className="fx-label text-sm">Số slide</span>
           <select className="fx-field w-32" value={slides} onChange={(e) => setCount(Number(e.target.value))}>
             {Array.from({ length: max - 2 }, (_, i) => i + 3).map((n) => (
@@ -161,16 +161,18 @@ export function ConfirmStep({ initial, tier, onConfirm, onBack, onKeep }: { init
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <button className="fx-btn" disabled={!ready} onClick={confirm}>
-          Xác nhận, viết kịch bản
+          {infoOnly ? "Lưu thông tin" : "Xác nhận, viết kịch bản"}
         </button>
-        <button className="fx-btn ghost" onClick={onBack}>
-          Về kế hoạch
-        </button>
+        {!infoOnly && (
+          <button className="fx-btn ghost" onClick={onBack}>
+            Về kế hoạch
+          </button>
+        )}
         {onKeep && (
           <button className="fx-btn ghost" onClick={onKeep}>
-            Giữ kịch bản đang có
+            {infoOnly ? "Quay lại kịch bản" : "Giữ kịch bản đang có"}
           </button>
         )}
       </div>

@@ -2,17 +2,19 @@
 // Lesson prep from a lesson plan (kế hoạch bài dạy), in four steps: the plan, what was read from it
 // (ConfirmStep), the teaching script by activity (slides, what the teacher says, questions), and
 // the class. The teacher confirms after the second step and approves the third: the 3D teacher
-// only teaches an approved script. Every save, AI change or restore is a new version.
+// only teaches an approved script. A teacher who already has a script starts from it instead: it is
+// divided into activities and slides in their own words, and goes straight to the third step. Every save, AI change or restore is a new version.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { compareWithSource, draftImport, SAMPLE_SCRIPT, type ImportedScript } from "@/lib/prep/import";
 import { questionText, readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type LessonTier } from "@/lib/prep/lesson";
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
-import { addVersion, approve, confirmData, latest, newLesson, reanalyzed, setReview, type PrepLesson } from "@/lib/prep/workflow";
+import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, type PrepLesson } from "@/lib/prep/workflow";
 import { speak, stopSpeaking } from "../practice/speech";
 import { ConfirmStep } from "./ConfirmStep";
 
-type Step = "plan" | "analyzing" | "confirm" | "writing" | "script";
+type Step = "plan" | "importing" | "analyzing" | "confirm" | "writing" | "script";
 
 /** Tidied when a box loses focus, not while typing: trimming then would eat each new space or line. */
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -31,6 +33,9 @@ async function askAi<T>(body: object, signal?: AbortSignal): Promise<T> {
 export function LessonBuilder() {
   const [step, setStep] = useState<Step>("plan");
   const [tier, setTier] = useState<LessonTier>("standard");
+  /** What the teacher starts from. */
+  const [source, setSource] = useState<"plan" | "script">("plan");
+  const own = source === "script";
   const [plan, setPlan] = useState("");
   const [meta, setMeta] = useState({ title: "", subject: "", grade: "" });
   const [status, setStatus] = useState("");
@@ -74,6 +79,7 @@ export function LessonBuilder() {
     open.current = l;
     setLesson(l);
     setTier(l.tier);
+    setSource(l.source ?? "plan");
     setPlan(l.plan);
     setMeta({ title: l.data.title, subject: l.data.subject, grade: l.data.grade });
     setStatus("");
@@ -131,9 +137,38 @@ export function LessonBuilder() {
     }
     if (ctrl.signal.aborted) return;
     if (!data.title) data.title = plan.split("\n").find((l) => l.trim())?.trim().slice(0, 80) || "Bài giảng";
-    keep(before ? reanalyzed(before, plan, tier, data, by) : newLesson(plan, tier, data, by));
+    keep(fromDocument(before ? reanalyzed(before, plan, tier, data, by) : newLesson(plan, tier, data, by), "plan"));
     if (note) setStatus(note);
     setStep("confirm");
+  };
+
+  /** The teacher's own script: divided up, compared with the original, then straight to the review. */
+  const importScript = async () => {
+    const before = open.current;
+    const ctrl = (running.current = new AbortController());
+    setStep("importing");
+    setStatus("");
+    let made: ImportedScript;
+    let by: "ai" | "draft" = "ai";
+    let note = "";
+    try {
+      made = await askAi<ImportedScript>({ task: "import", tier, plan, ...meta }, ctrl.signal);
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      made = draftImport(plan, meta, tier);
+      by = "draft";
+      note = `${why(e)}, nên kịch bản được chia theo các đề mục và nhãn GV/HS. Thầy cô kiểm tra lại cách chia slide giúp.`;
+    }
+    if (ctrl.signal.aborted) return;
+    const { data, activities } = made;
+    if (!data.title) data.title = plan.split("\n").find((l) => l.trim())?.trim().slice(0, 80) || "Bài giảng";
+    const notes: Issue[] = [...data.warnings.map((text): Issue => ({ level: "warn", text })), ...compareWithSource(plan, made)];
+    const base = fromDocument(before ? reanalyzed(before, plan, tier, data, by) : newLesson(plan, tier, data, by), "script", notes);
+    const next = addVersion(base, activities, by, "Kịch bản của thầy cô");
+    keep(next);
+    showScript(next);
+    if (note) setStatus(note);
+    else void review(next);
   };
 
   /** The AI's own review of a saved version; the rule-based checks run without it. */
@@ -179,6 +214,13 @@ export function LessonBuilder() {
       setStatus(`${why(e)}, nên đây là bản nháp dựng từ các hoạt động trong kế hoạch. Thầy cô sửa lại trước khi lên lớp.`);
       showScript(next);
     }
+  };
+
+  /** Title, objectives and length of a lesson that keeps the teacher's own script. */
+  const saveInfo = (data: PlanData) => {
+    const l = confirmData(open.current!, data);
+    keep(l);
+    showScript(l);
   };
 
   const cancel = () => {
@@ -324,10 +366,10 @@ export function LessonBuilder() {
     URL.revokeObjectURL(a.href);
   };
 
-  const at = { plan: 0, analyzing: 1, confirm: 1, writing: 2, script: 2 }[step];
+  const at = own ? (step === "plan" ? 0 : 1) : { plan: 0, importing: 1, analyzing: 1, confirm: 1, writing: 2, script: 2 }[step];
   const steps = (
     <ol className="mb-7 flex flex-wrap gap-2 text-sm font-semibold">
-      {["1. Kế hoạch bài dạy", "2. Xác nhận nội dung", "3. Kịch bản dạy học", "4. Cô giáo đứng lớp"].map((label, i) => (
+      {(own ? ["1. Kịch bản có sẵn", "2. Kiểm tra, duyệt", "3. Cô giáo đứng lớp"] : ["1. Kế hoạch bài dạy", "2. Xác nhận nội dung", "3. Kịch bản dạy học", "4. Cô giáo đứng lớp"]).map((label, i) => (
         <li key={label} aria-current={i === at ? "step" : undefined} className={`rounded-full border-2 border-[var(--navy)] px-3.5 py-1.5 ${i === at ? "bg-[var(--navy)] text-white" : "bg-white"}`}>
           {label}
         </li>
@@ -348,13 +390,23 @@ export function LessonBuilder() {
         {lesson && (
           <div className="mb-5 flex flex-wrap items-center gap-3 text-sm">
             <span>
-              Đang sửa kế hoạch của bài <b>{lesson.data.title}</b>.
+              Đang sửa {own ? "kịch bản gốc" : "kế hoạch"} của bài <b>{lesson.data.title}</b>.
             </span>
             <button className="fx-btn ghost !min-h-9" onClick={startNew}>
               Soạn bài mới
             </button>
           </div>
         )}
+        <p className="fx-label mb-2">Thầy cô đang có gì?</p>
+        <div className="fx-seg mb-2" role="group" aria-label="Bắt đầu từ">
+          <button aria-pressed={!own} onClick={() => setSource("plan")}>
+            Kế hoạch bài dạy
+          </button>
+          <button aria-pressed={own} onClick={() => setSource("script")}>
+            Kịch bản dạy học
+          </button>
+        </div>
+        <p className="fx-muted mb-6 max-w-[70ch] text-sm">{own ? "AI chỉ chia kịch bản thành hoạt động và slide, giữ nguyên lời của thầy cô, và báo lại nếu có câu nào khác bản gốc." : "AI đọc kế hoạch để thầy cô xác nhận, rồi viết kịch bản dạy học."}</p>
         <div className="fx-seg mb-5" role="group" aria-label="Gói">
           <button aria-pressed={!pro} onClick={() => setTier("standard")}>
             Gói cơ bản
@@ -384,13 +436,13 @@ export function LessonBuilder() {
                 void onFile(e.dataTransfer.files[0]);
               }}
             >
-              <p className="font-bold">Thả kế hoạch bài dạy vào đây</p>
+              <p className="font-bold">Thả {own ? "kịch bản dạy học" : "kế hoạch bài dạy"} vào đây</p>
               <p className="fx-muted text-sm">File Word (.docx), PDF hoặc .txt. Hoặc dán nội dung vào ô bên phải.</p>
               <span className="fx-btn">Chọn file</span>
               <input type="file" accept=".docx,.pdf,.txt,.md" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
             </label>
-            <button className="fx-btn ghost justify-self-start" onClick={() => (setPlan(SAMPLE_PLAN), setMeta({ title: "Quang hợp ở thực vật", subject: "Sinh học", grade: "Lớp 11" }), setStatus(""))}>
-              Dùng kế hoạch mẫu: Quang hợp
+            <button className="fx-btn ghost justify-self-start" onClick={() => (setPlan(own ? SAMPLE_SCRIPT : SAMPLE_PLAN), setMeta(own ? { title: "Vòng tuần hoàn của nước", subject: "Khoa học", grade: "Lớp 5" } : { title: "Quang hợp ở thực vật", subject: "Sinh học", grade: "Lớp 11" }), setStatus(""))}>
+              {own ? "Dùng kịch bản mẫu: Vòng tuần hoàn của nước" : "Dùng kế hoạch mẫu: Quang hợp"}
             </button>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="grid gap-1">
@@ -409,17 +461,17 @@ export function LessonBuilder() {
           </div>
           <div className="grid content-start gap-2">
             <label htmlFor="plan" className="fx-label">
-              Nội dung kế hoạch bài dạy
+              {own ? "Nội dung kịch bản dạy học" : "Nội dung kế hoạch bài dạy"}
             </label>
-            <textarea id="plan" rows={16} className="fx-field w-full resize-y leading-normal" value={plan} onChange={(e) => setPlan(e.target.value)} placeholder="Mục tiêu, tiến trình dạy học, các hoạt động, câu hỏi…" />
-            {plan.length > MAX_PLAN && <p className="text-sm text-[var(--orgd)]">Kế hoạch quá dài: AI chỉ đọc {MAX_PLAN.toLocaleString("vi-VN")} ký tự đầu (đang có {plan.length.toLocaleString("vi-VN")}). Hãy bỏ bớt phần không cần.</p>}
+            <textarea id="plan" rows={16} className="fx-field w-full resize-y leading-normal" value={plan} onChange={(e) => setPlan(e.target.value)} placeholder={own ? "Các hoạt động, lời giáo viên (GV: …), việc của học sinh (HS: …), câu hỏi và đáp án…" : "Mục tiêu, tiến trình dạy học, các hoạt động, câu hỏi…"} />
+            {plan.length > MAX_PLAN && <p className="text-sm text-[var(--orgd)]">{own ? "Kịch bản" : "Kế hoạch"} quá dài: AI chỉ đọc {MAX_PLAN.toLocaleString("vi-VN")} ký tự đầu (đang có {plan.length.toLocaleString("vi-VN")}). Hãy bỏ bớt phần không cần.</p>}
             {status && (
               <p className="text-sm text-[var(--orgd)]" role="status">
                 {status}
               </p>
             )}
-            <button className="fx-btn justify-self-start" disabled={plan.trim().length < 40} onClick={() => void analyze()}>
-              AI phân tích kế hoạch
+            <button className="fx-btn justify-self-start" disabled={plan.trim().length < 40} onClick={() => void (own ? importScript() : analyze())}>
+              {own ? "Dựng bài từ kịch bản" : "AI phân tích kế hoạch"}
             </button>
           </div>
         </div>
@@ -447,13 +499,13 @@ export function LessonBuilder() {
       </section>
     );
 
-  if (step === "analyzing" || step === "writing")
+  if (step === "analyzing" || step === "importing" || step === "writing")
     return (
       <section>
         {steps}
         <div className="flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-[var(--navy)] bg-white p-8 text-lg">
           <Loader2 className="h-6 w-6 animate-spin" />
-          <span className="flex-1">{step === "analyzing" ? "AI đang đọc mục tiêu, hoạt động và thời lượng trong kế hoạch…" : "AI đang viết kịch bản cho từng hoạt động: slide, lời giảng, câu hỏi…"}</span>
+          <span className="flex-1">{step === "importing" ? "AI đang chia kịch bản của thầy cô thành hoạt động và slide… Kịch bản dài có thể mất vài phút." : step === "analyzing" ? "AI đang đọc mục tiêu, hoạt động và thời lượng trong kế hoạch…" : "AI đang viết kịch bản cho từng hoạt động: slide, lời giảng, câu hỏi…"}</span>
           <button className="fx-btn ghost" onClick={cancel}>
             Hủy
           </button>
@@ -466,10 +518,10 @@ export function LessonBuilder() {
     return (
       <section>
         {steps}
-        <h2 className="mb-1 text-2xl font-extrabold">Kiểm tra nội dung đọc được</h2>
-        <p className="fx-muted mb-5 max-w-[80ch] text-sm">Kịch bản sẽ được viết theo đúng những gì thầy cô xác nhận ở đây.</p>
+        <h2 className="mb-1 text-2xl font-extrabold">{lesson.source ? "Thông tin và mục tiêu bài học" : "Kiểm tra nội dung đọc được"}</h2>
+        <p className="fx-muted mb-5 max-w-[80ch] text-sm">{lesson.source ? "Sửa ở đây không làm thay đổi kịch bản của thầy cô." : "Kịch bản sẽ được viết theo đúng những gì thầy cô xác nhận ở đây."}</p>
         {note}
-        <ConfirmStep key={`${lesson.id}-${lesson.dataVersion}`} initial={lesson.data} tier={lesson.tier} onConfirm={(d, n) => void write(d, n)} onBack={toPlan} onKeep={lesson.versions.length ? () => (setStatus(""), showScript(lesson)) : undefined} />
+        <ConfirmStep key={`${lesson.id}-${lesson.dataVersion}`} initial={lesson.data} tier={lesson.tier} infoOnly={!!lesson.source} onConfirm={(d, n) => (lesson.source ? saveInfo(d) : void write(d, n))} onBack={toPlan} onKeep={lesson.versions.length ? () => (setStatus(""), showScript(lesson)) : undefined} />
       </section>
     );
 
@@ -492,10 +544,10 @@ export function LessonBuilder() {
         </div>
         <div className="flex flex-wrap gap-2.5">
           <button className="fx-btn ghost" disabled={revising} onClick={() => (save(), toPlan())}>
-            Kế hoạch và các bài
+            {lesson.source ? "Kịch bản gốc và các bài" : "Kế hoạch và các bài"}
           </button>
           <button className="fx-btn ghost" disabled={revising} onClick={() => (save(), setStatus(""), setStep("confirm"))}>
-            Sửa nội dung, viết lại
+            {lesson.source ? "Sửa thông tin, mục tiêu" : "Sửa nội dung, viết lại"}
           </button>
           <button className="fx-btn ghost" onClick={download}>
             Tải kịch bản (.md)
@@ -512,6 +564,26 @@ export function LessonBuilder() {
         </div>
       </div>
       {note}
+
+      {lesson.notes && (
+        <div className="mb-4 rounded-[10px] border-2 border-[var(--org)] bg-white p-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="font-bold">{lesson.notes.length} điểm cần xem từ kịch bản gốc</p>
+            <button className="fx-btn ghost !min-h-9" onClick={() => keep({ ...open.current!, notes: undefined })}>
+              Đã xem
+            </button>
+          </div>
+          <ul className="mt-2 grid max-h-52 gap-1 overflow-auto">
+            {lesson.notes.map((i, k) => (
+              <li key={k}>
+                <button className="text-left hover:underline disabled:no-underline" disabled={!i.activityId} onClick={() => jump(i)}>
+                  {i.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="mb-6 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">

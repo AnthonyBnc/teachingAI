@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { POST } from "@/app/api/lesson/route";
+import { cleanImport, compareWithSource, draftImport, SAMPLE_SCRIPT } from "@/lib/prep/import";
 import { SAMPLE_PLAN } from "@/lib/prep/lesson";
 import { checkScript, cleanPlanData, cleanScript, draftPlanData, draftScript, type Activity } from "@/lib/prep/script";
 import { addVersion, approve, confirmData, latest, newLesson, setReview, toClassLesson } from "@/lib/prep/workflow";
@@ -99,6 +100,46 @@ test("versions are kept, and the class gets the approved one only", () => {
   expect(confirmData(l, { ...data, title: "Khác" }).dataVersion).toBe(2);
 });
 
+// ---------------------------------------------------------------- the teacher's own script
+
+test("without AI, a teacher's script is divided by its headings and GV/HS labels, word for word", () => {
+  const made = draftImport(SAMPLE_SCRIPT, none, "standard");
+  expect(made.data).toMatchObject({ title: "Vòng tuần hoàn của nước", subject: "Khoa học", minutes: 35 });
+  expect(made.activities.map((a) => [a.name, a.minutes])).toEqual([["Khởi động", 5], ["Tìm hiểu vòng tuần hoàn của nước", 15], ["Luyện tập", 10], ["Củng cố", 5]]);
+  expect(made.activities[0].parts[0].teach[1]).toBe("Theo các em, nước đó từ đâu mà có?");
+  expect(made.activities[0].students).toBe("Trả lời theo suy nghĩ của mình.");
+  expect(compareWithSource(SAMPLE_SCRIPT, made)).toEqual([]);
+});
+
+test("a script without section headings or labels still keeps every line, within the slide limit", () => {
+  const body = Array.from({ length: 90 }, (_, i) => `Đây là câu giảng thứ ${i + 1} của cô.`);
+  const text = ["Khởi động (5 phút)", ...body.slice(0, 40), "Luyện tập", ...body.slice(40)].join("\n");
+  const made = draftImport(text, { ...none, title: "Bài" }, "standard");
+  expect(made.activities.map((a) => a.type)).toEqual(["warm_up", "practice"]);
+  expect(made.activities.flatMap((a) => a.parts.flatMap((p) => p.teach))).toEqual(body);
+  expect(made.activities.flatMap((a) => a.parts).length).toBeLessThanOrEqual(8);
+});
+
+test("lines the AI changed or left out are reported", () => {
+  const made = draftImport(SAMPLE_SCRIPT, none, "standard");
+  made.activities[1].parts[0].teach[0] = "Mặt trời đun nóng nước nên nước bay hơi.";
+  made.activities[3].parts[0].teach = [];
+  const text = compareWithSource(SAMPLE_SCRIPT, made).map((i) => `${i.activityId ?? "-"} ${i.text}`);
+  expect(text.some((t) => t.startsWith("a2") && t.includes("khác bản gốc") && t.includes("đun nóng"))).toBe(true);
+  expect(text.some((t) => t.startsWith("-") && t.includes("chưa được đưa vào") && t.includes("nguồn nước sạch"))).toBe(false); // it is on the board
+  made.activities[3].parts[0].bullets = [];
+  expect(compareWithSource(SAMPLE_SCRIPT, made).some((i) => i.text.includes("nguồn nước sạch"))).toBe(true);
+});
+
+test("the teacher's own questions are kept when the answer is a letter or missing", () => {
+  const q = { prompt: "Khí gì?", options: ["Nitơ", "Oxi"] };
+  const { activities } = cleanImport({ title: "T", activities: [{ name: "" }, { name: "Một", parts: [part("a", { question: { ...q, answer: "B." } }), part("b", { question: { ...q, answer: "" } })] }, { name: "Nhóm", parts: [] }] });
+  expect(activities.map((a) => a.name)).toEqual(["Một", "Nhóm"]);
+  expect(activities[0].parts.map((p) => p.question?.answer)).toEqual(["Oxi", ""]);
+  expect(activities[1].parts).toHaveLength(1); // nothing to say yet: the checks ask for it
+  expect(() => cleanImport({ activities: [{ name: "Trống" }] })).toThrow();
+});
+
 // ---------------------------------------------------------------- the API, behind a fake Gemini
 
 const realFetch = globalThis.fetch;
@@ -135,6 +176,13 @@ test("script: the plan's slide limit holds on the server", async () => {
   const r = await post({ task: "script", tier: "standard", plan: SAMPLE_PLAN, data, count: 99 });
   expect(r.body.activities).toHaveLength(2);
   expect(prompts[0]).toContain("khoảng 8 slide");
+});
+
+test("import: the script goes in as material, and comes back as activities", async () => {
+  gemini(JSON.stringify({ title: "X", activities: [{ name: "Khởi động", minutes: 5, parts: [part("x")] }] }));
+  const r = await post({ task: "import", tier: "pro", plan: SAMPLE_SCRIPT, title: "Nước" });
+  expect(r.body).toMatchObject({ data: { title: "Nước" }, activities: [{ id: "a1", minutes: 5, parts: [{ teach: ["Cô giảng."] }] }] });
+  expect(prompts[0]).toContain("Tối đa 12 slide");
 });
 
 test("revise: Pro only, and the activity keeps its id and type", async () => {

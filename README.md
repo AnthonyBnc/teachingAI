@@ -34,7 +34,9 @@ From the teacher's lesson plan (kế hoạch bài dạy) to a class, with the te
 3. **Teaching script** (kịch bản dạy học): for each activity, the slides, what the teacher says, what the students do and the questions. Rules check objective coverage, timing and questions as it is edited, and the AI reviews facts and answers. With the advanced plan, the AI can also change one activity on request.
 4. **Approve, then teach**: the 3D teacher only teaches an approved script. Every save, AI change or restore is a new version.
 
-Without a `GEMINI_API_KEY` the plan is read by its headings and the script is a draft made of its own lines. Lessons are kept in this browser (`src/lib/prep/store.ts`); there are no accounts yet, and the plan (basic or advanced) is what the page says it is, not checked against a subscription.
+A teacher who already has a teaching script starts from it instead: the AI only divides it into activities and slides, keeping the teacher's words, and it goes straight to step 3. The page compares the result with the original and lists every line that was changed or left out (`src/lib/prep/import.ts`).
+
+Without a `GEMINI_API_KEY` a script is divided by its headings and its GV/HS labels; the plan is read by its headings and the script is a draft made of its own lines. Lessons are kept in this browser (`src/lib/prep/store.ts`); there are no accounts yet, and the plan (basic or advanced) is what the page says it is, not checked against a subscription.
 
 ## Run it
 
@@ -129,6 +131,7 @@ src/lib/
   orchestrator/questions.ts   student questions and check-question answers
   orchestrator/voice-input.ts spoken questions from the microphone
   prep/script.ts          lesson prep: plan data, script by activity, cleaning AI replies, rule checks, drafts
+  prep/import.ts          the teacher's own script: divided up, compared with the original
   prep/workflow.ts        a lesson being prepared: versions, approval, what the class gets
   prep/store.ts           where prepared lessons are kept (this browser, for now)
 src/app/api/lesson/route.ts  lesson prep's AI steps: analyze, script, revise, check
