@@ -2,6 +2,7 @@
 // answer (spoken as it arrives) -> offer to resume. Questions are handled one at a time, in order.
 import type { Segment } from "@/lib/types";
 import { uid } from "@/lib/utils";
+import { gradeByKey } from "@/lib/ai/check";
 import { chatIntent, looksLikeQuestion } from "@/lib/ai/model";
 import { PHRASES } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
@@ -46,7 +47,8 @@ export class QuestionHandler {
     const lessonActive = !chat && (core.state.running || core.narrator.activeState === "suspended");
     const openCheck = core.state.openCheck && core.state.openCheck.slide === slideIdx ? core.state.openCheck : null;
     // In chat, a quick action ("Tóm tắt", "Đố mình", ...) sent while a quiz is open is a new request, not the answer.
-    const isQuestion = looksLikeQuestion(question) || !openCheck || (chat && chatIntent(question) !== null);
+    const marked = !!openCheck?.key && gradeByKey(question, openCheck.key) !== null;
+    const isQuestion = (!marked && looksLikeQuestion(question)) || !openCheck || (chat && chatIntent(question) !== null);
 
     // 1. Pause current narration (the narrator keeps its exact position).
     core.narrator.pause();
@@ -123,7 +125,11 @@ export class QuestionHandler {
     for (const sg of segments) for (const src of sg.sources) if (src.kind === "textbook") this.quoted.push(src.snippet);
     this.quoted = this.quoted.slice(-12);
     if (verdict === "miss" || verdict === "partial") core.needsRecap.add(slideIdx);
-    if (asked) core.set({ openCheck: { slide: slideIdx, ...asked } });
+    else if (verdict === "good" && openCheck?.hinted) core.needsRecap.delete(slideIdx); // right on the second try
+    // A first wrong answer got the teacher's hint: the question stays open for another try.
+    const retry = !!openCheck?.key?.hint && !openCheck.hinted && (verdict === "miss" || verdict === "partial");
+    if (retry) core.set({ openCheck: { ...openCheck, hinted: true } });
+    else if (asked) core.set({ openCheck: { slide: slideIdx, ...asked } });
     else if (wasCheckAnswer || chat) core.set({ openCheck: null });
 
     // 4. Finish reading the answer aloud (it started while the answer was still streaming).

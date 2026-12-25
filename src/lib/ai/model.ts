@@ -4,9 +4,10 @@
 // the passages the retriever actually returned, and it never cites a page it did not
 // retrieve. To use a real LLM, implement `TeachingModel` (e.g. an API route that streams
 // tokens) and emit the same events.
-import type { Difficulty, Language, Segment, Slide, SourceRef } from "@/lib/types";
+import type { CheckQuestion, Difficulty, Language, Segment, Slide, SourceRef } from "@/lib/types";
 import { ensurePeriod, lowerFirst, uid } from "@/lib/utils";
 import { isSupported, tokenize, type RetrievedPassage, type Retriever, type ScoredSentence } from "@/lib/rag/retriever";
+import { answerLabel, gradeByKey } from "./check";
 import { PHRASES } from "./phrases";
 
 export type ModelEvent =
@@ -41,7 +42,7 @@ export interface QuestionContext {
   recentlyQuoted?: Set<string>;
   /** Recent student questions and instructor answers, oldest first (used by LLM models). */
   history?: { question: string; answer: string }[];
-  openCheck?: { text: string; reference?: { sentence: string; page: number; heading: string } };
+  openCheck?: CheckQuestion & { hinted?: boolean };
   offerResume: boolean;
   /** "chat": one-on-one conversation with the study companion, not a question during a lesson. */
   mode?: "lesson" | "chat";
@@ -86,6 +87,28 @@ export function smallTalk(text: string): "greeting" | "thanks" | "who" | null {
 export function looksLikeQuestion(text: string): boolean {
   const t = text.trim().replace(/\s*(ạ|vậy|nhỉ|nhé)\s*$/i, "");
   return text.trim().endsWith("?") || QUESTION_START.test(t) || QUESTION_VI.test(t);
+}
+
+type Verdict = "good" | "partial" | "miss";
+
+/**
+ * What the teacher says about a reply to a question she has the answer to: the hint after a first
+ * wrong answer (without giving the answer away), otherwise the right answer.
+ */
+export async function* keyFeedback(ctx: QuestionContext, verdict: Verdict, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+  const P = PHRASES[ctx.language];
+  const { key, hinted } = ctx.openCheck!;
+  yield { type: "assessment", verdict };
+  const src = [slideRef(ctx.slide.index)];
+  const hint = key!.hint?.trim();
+  if (verdict !== "good" && hint && !hinted) {
+    yield* streamPlan([seg("recap", `${P.answerMiss} ${P.hint(ensurePeriod(hint))} ${P.tryAgain}`, src)], signal, 16);
+    return;
+  }
+  const lead = verdict === "good" ? P.answerGood : verdict === "partial" ? P.answerPartial : P.answerMiss;
+  const segments = [seg("recap", `${lead} ${P.correctAnswer(answerLabel(key!))}`, src)];
+  if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));
+  yield* streamPlan(segments, signal, 16);
 }
 
 const isQuestionSentence = (s: string) => s.includes("?") || /^\(?\d+[).]\s/.test(s);
@@ -523,6 +546,22 @@ export class SimulatedTeachingModel implements TeachingModel {
     const W = chat ? P.buddy : P;
     const { retriever, slide } = ctx;
     const segments: Segment[] = [];
+
+    // A question the teacher wrote, with its answer: mark clear replies exactly, others by their words.
+    const key = ctx.openCheck?.key;
+    if (key) {
+      let verdict: Verdict | null = gradeByKey(ctx.question, key);
+      if (!verdict && !looksLikeQuestion(ctx.question)) {
+        const want = new Set(tokenize(key.answer));
+        const said = new Set(tokenize(ctx.question, true));
+        const ratio = [...want].filter((t) => said.has(t)).length / Math.max(1, want.size);
+        verdict = ratio >= 0.75 && !key.options.length ? "good" : ratio >= 0.25 ? "partial" : "miss";
+      }
+      if (verdict) {
+        yield* keyFeedback(ctx, verdict, signal);
+        return;
+      }
+    }
 
     // Student responding to the instructor's check question rather than asking one.
     if (ctx.openCheck && !looksLikeQuestion(ctx.question)) {

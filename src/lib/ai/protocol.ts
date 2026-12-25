@@ -43,6 +43,8 @@ export type AiRequest =
       question: string;
       history: { question: string; answer: string }[];
       openCheck?: string;
+      /** The teacher's answer to it, when they wrote the question; `hint` only while it is still to be given. */
+      openCheckKey?: { options: string[]; answer: string; hint?: string };
       offerResume: boolean;
       /** "chat": one-on-one conversation with the study companion (Standard plan), no lesson running. */
       mode?: "lesson" | "chat";

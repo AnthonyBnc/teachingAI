@@ -35,6 +35,10 @@ type Dict = {
   answerPartial: string;
   answerMiss: string;
   answerNoRef: string;
+  /** Check questions the teacher wrote: the hint after a wrong answer, then the right answer. */
+  hint: (h: string) => string;
+  tryAgain: string;
+  correctAnswer: (a: string) => string;
   moving: (n: number) => string;
   noAnswersYet: string;
   /** Spoken when no answer could be produced. */
@@ -111,6 +115,9 @@ const en: Dict = {
   answerPartial: "You're on the right track. Let me complete the picture.",
   answerMiss: "Not quite. Let's look at it again.",
   answerNoRef: "Thanks for your answer.",
+  hint: (h) => `Here's a hint: ${h}`,
+  tryAgain: "Have another try.",
+  correctAnswer: (a) => `The answer is ${a}.`,
   moving: (n) => `Moving on to slide ${n}.`,
   noAnswersYet: "No responses yet, so let's keep going.",
   sorry: "Sorry, I couldn't put an answer together just now. Could you ask that again?",
@@ -176,6 +183,9 @@ const es: Dict = {
   answerPartial: "Vas por buen camino. Completemos la idea.",
   answerMiss: "No exactamente. Veámoslo de nuevo.",
   answerNoRef: "Gracias por tu respuesta.",
+  hint: (h) => `Una pista: ${h}`,
+  tryAgain: "Inténtalo otra vez.",
+  correctAnswer: (a) => `La respuesta es ${a}.`,
   moving: (n) => `Pasamos a la diapositiva ${n}.`,
   noAnswersYet: "Aún no hay respuestas, así que sigamos.",  buddy: {
     goodQuestion: ["¡Buena pregunta!", "¡Qué buena pregunta!", "¡Me encanta esa pregunta!"],
@@ -233,6 +243,9 @@ const fr: Dict = {
   answerPartial: "Vous êtes sur la bonne voie. Complétons l'idée.",
   answerMiss: "Pas tout à fait. Revoyons cela.",
   answerNoRef: "Merci pour votre réponse.",
+  hint: (h) => `Un indice : ${h}`,
+  tryAgain: "Essaie encore une fois.",
+  correctAnswer: (a) => `La réponse est ${a}.`,
   moving: (n) => `Passons à la diapositive ${n}.`,
   noAnswersYet: "Pas encore de réponses, continuons.",  buddy: {
     goodQuestion: ["Bonne question !", "Excellente question !", "J'adore cette question !"],
@@ -289,6 +302,9 @@ const vi: Dict = {
   answerPartial: "Em đang đi đúng hướng. Cô bổ sung thêm cho đầy đủ nhé.",
   answerMiss: "Chưa đúng lắm. Chúng ta cùng xem lại nhé.",
   answerNoRef: "Cảm ơn câu trả lời của em.",
+  hint: (h) => `Cô gợi ý nhé: ${h}`,
+  tryAgain: "Em thử trả lời lại nhé.",
+  correctAnswer: (a) => `Đáp án đúng là ${a}.`,
   moving: (n) => `Chuyển sang slide ${n}.`,
   noAnswersYet: "Chưa có ai trả lời, chúng ta học tiếp nhé.",
   sorry: "Xin lỗi, cô chưa trả lời được ngay lúc này. Em hỏi lại giúp cô nhé?",

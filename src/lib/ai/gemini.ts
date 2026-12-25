@@ -3,6 +3,8 @@
 // against exactly those passages.
 import type { Slide } from "@/lib/types";
 import type { RetrievedPassage } from "@/lib/rag/retriever";
+import { gradeByKey } from "./check";
+import { keyFeedback } from "./model";
 import type { FurtherContext, ModelEvent, QuestionContext, SlideContext, TeachingModel } from "./model";
 import { SegmentStreamParser, type AiRequest, type PassageRef, type SlideBrief } from "./protocol";
 
@@ -87,6 +89,13 @@ export class GeminiTeachingModel implements TeachingModel {
   }
 
   async *answer(ctx: QuestionContext, signal: AbortSignal): AsyncGenerator<ModelEvent> {
+    // A clear reply to a question the teacher wrote is marked against their answer, without a request.
+    const check = ctx.openCheck;
+    const verdict = check?.key ? gradeByKey(ctx.question, check.key) : null;
+    if (verdict) {
+      yield* keyFeedback(ctx, verdict, signal);
+      return;
+    }
     const retrieved = [...ctx.retriever.search(ctx.question, 4)];
     if (ctx.previousQuestion) retrieved.push(...ctx.retriever.search(`${ctx.question} ${ctx.previousQuestion}`, 3));
     const req: AiRequest = {
@@ -97,7 +106,8 @@ export class GeminiTeachingModel implements TeachingModel {
       passages: toPassages(retrieved, 5),
       question: ctx.question,
       history: ctx.history ?? [],
-      openCheck: ctx.openCheck?.text,
+      openCheck: check?.text,
+      openCheckKey: check?.key && { ...check.key, hint: check.hinted ? undefined : check.key.hint },
       offerResume: ctx.offerResume,
       mode: ctx.mode,
     };

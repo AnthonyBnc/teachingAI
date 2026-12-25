@@ -78,7 +78,7 @@ export function saveLesson(lesson: GeneratedLesson) {
   } catch {
     /* storage full or blocked */
   }
-  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question) }));
+  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint } : undefined }));
 }
 
 /** The question as the teacher reads it out, options included. */

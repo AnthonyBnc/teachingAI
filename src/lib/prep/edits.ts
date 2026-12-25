@@ -1,12 +1,15 @@
 // What the teacher wrote in "Soạn bài" for each slide of a deck: the lines the 3D teacher says
 // (used instead of an AI-written explanation) and a check question for the class. Kept in the
 // browser, keyed by the deck's file name, so the same .pptx opened in class picks them up.
-import type { Explanation, Segment } from "@/lib/types";
+import type { CheckKey, Explanation, Segment } from "@/lib/types";
+import { uid } from "@/lib/utils";
 
 export interface SlideEdit {
   /** One sentence per line. */
   teach: string;
   question: string;
+  /** The question's answer and hint, when the lesson was built from a plan. */
+  key?: CheckKey;
 }
 
 const key = (deck: string) => `lesson-edits:${deck}`;
@@ -23,7 +26,7 @@ export function loadEdits(deck: string): Record<number, SlideEdit> {
 export function saveEdit(deck: string, slide: number, edit: SlideEdit) {
   const all = loadEdits(deck);
   if (!edit.teach.trim() && !edit.question.trim()) delete all[slide];
-  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim() };
+  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim(), ...(edit.key && { key: edit.key }) };
   try {
     localStorage.setItem(key(deck), JSON.stringify(all));
   } catch {
@@ -48,14 +51,16 @@ export function editedExplanation(deck: string, slide: number, settings: Explana
     text,
     sources: [{ kind: "slide", slide, part: "notes" }],
   }));
+  // She asks the question last, then waits for the class.
+  if (edit.question) segments.push({ id: uid("seg"), kind: "question", text: edit.question, sources: [{ kind: "slide", slide, part: "notes" }] });
   return {
     slide,
     segments,
-    streamedChars: lines.join(" ").length,
+    streamedChars: segments.map((s) => s.text).join(" ").length,
     complete: true,
     generatedAt: Date.now(),
     by: { label: "Thầy cô soạn", simulated: false },
     settings,
-    ...(edit.question ? { checkQuestion: { text: edit.question } } : {}),
+    ...(edit.question ? { checkQuestion: { text: edit.question, key: edit.key } } : {}),
   };
 }

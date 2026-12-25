@@ -8,6 +8,7 @@ import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
 import type { ExplanationPrefetcher } from "./prefetch";
 import { Cancelled } from "./state";
+import { answerLabel } from "@/lib/ai/check";
 import { editedExplanation } from "@/lib/prep/edits";
 
 export class TeachingLoop {
@@ -170,6 +171,8 @@ export class TeachingLoop {
     }
 
     // 6. Decide whether more explanation is needed
+    // A hint was given but nobody tried again: the recap tells them the answer.
+    const unanswered = core.state.openCheck?.hinted ? core.state.openCheck.key : undefined;
     core.set({ phase: "decide", openCheck: null });
     core.set({ activity: core.activityForPhase() });
     await core.wait(500, token);
@@ -184,7 +187,7 @@ export class TeachingLoop {
       const rec: Segment = {
         id: uid("seg"),
         kind: "recap",
-        text: `${P.recap(slide.title.replace(/[?.!]$/, ""))} ${slide.bullets.map((b) => b.replace(/[.]$/, "")).join("; ")}.`,
+        text: `${P.recap(slide.title.replace(/[?.!]$/, ""))} ${slide.bullets.map((b) => b.replace(/[.]$/, "")).join("; ")}.${unanswered ? ` ${P.correctAnswer(answerLabel(unanswered))}` : ""}`,
         sources: [{ kind: "slide", slide: i, part: "content" }],
       };
       core.set({ explanations: { ...core.state.explanations, [i]: { ...core.state.explanations[i], segments: [...core.state.explanations[i].segments, rec] } } });

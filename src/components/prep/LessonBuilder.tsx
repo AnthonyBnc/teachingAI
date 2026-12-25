@@ -9,6 +9,7 @@ import { speak, stopSpeaking } from "../practice/speech";
 
 type Step = "plan" | "building" | "review";
 
+/** Tidied when a box loses focus, not while typing: trimming then would eat each new space or line. */
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
 export function LessonBuilder() {
@@ -328,7 +329,7 @@ export function LessonBuilder() {
           <div className="aspect-[16/10] overflow-hidden rounded border-8 border-[#9a6a3c] bg-[var(--boardc)] p-[5%] text-white">
             <div className="fx-display text-[clamp(1.2rem,2.2vw,2rem)] font-bold">{slide.title}</div>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-[clamp(.8rem,1.2vw,1.05rem)] text-white/90">
-              {slide.bullets.map((b, i) => (
+              {slide.bullets.filter((b) => b.trim()).map((b, i) => (
                 <li key={i}>{b}</li>
               ))}
             </ul>
@@ -364,7 +365,7 @@ export function LessonBuilder() {
               <label className="fx-label">Tiêu đề slide</label>
               <input className="fx-field w-full" value={slide.title} onChange={(e) => editSlide({ title: e.target.value })} />
               <label className="fx-label mt-2">Ý trên bảng, mỗi dòng một ý</label>
-              <textarea rows={4} className="fx-field w-full resize-y leading-normal" value={slide.bullets.join("\n")} onChange={(e) => editSlide({ bullets: lines(e.target.value) })} />
+              <textarea rows={4} className="fx-field w-full resize-y leading-normal" value={slide.bullets.join("\n")} onChange={(e) => editSlide({ bullets: e.target.value.split("\n") })} onBlur={() => editSlide({ bullets: lines(slide.bullets.join("\n")) })} />
             </>
           )}
           <label className="fx-label mt-2">Lời cô giảng, mỗi dòng một câu</label>
@@ -379,7 +380,7 @@ export function LessonBuilder() {
           {pro && slide.question && (
             <>
               <label className="fx-label mt-2">Các lựa chọn, mỗi dòng một lựa chọn (để trống: câu trả lời ngắn)</label>
-              <textarea rows={4} className="fx-field w-full resize-y" value={slide.question.options.join("\n")} onChange={(e) => editSlide({ question: { ...slide.question!, options: lines(e.target.value).slice(0, 4) } })} />
+              <textarea rows={4} className="fx-field w-full resize-y" value={slide.question.options.join("\n")} onChange={(e) => editSlide({ question: { ...slide.question!, options: e.target.value.split("\n") } })} onBlur={() => editSlide({ question: { ...slide.question!, options: lines(slide.question!.options.join("\n")).slice(0, 4) } })} />
               <label className="fx-label mt-2">Đáp án</label>
               <input className="fx-field w-full" value={slide.question.answer} onChange={(e) => editSlide({ question: { ...slide.question!, answer: e.target.value } })} />
               <label className="fx-label mt-2">Gợi ý khi học sinh trả lời sai</label>

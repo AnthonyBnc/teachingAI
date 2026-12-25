@@ -1,6 +1,6 @@
 // The lesson's observable state and small shared helpers. Everything the UI renders comes from
 // one LessonState snapshot; the orchestrator modules update it through LessonCore.set().
-import type { DeckMaterial, Explanation, FeedItem, LessonStatus, Plan, PrepStep, Settings, SourceRef, TextbookMaterial } from "@/lib/types";
+import type { CheckQuestion, DeckMaterial, Explanation, FeedItem, LessonStatus, Plan, PrepStep, Settings, SourceRef, TextbookMaterial } from "@/lib/types";
 import type { JobState } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
@@ -63,7 +63,8 @@ export interface LessonState {
   resumeCountdown: number | null;
   waitCountdown: number | null;
   waitTotal: number;
-  openCheck: { slide: number; text: string; reference?: { sentence: string; page: number; heading: string } } | null;
+  /** `hinted`: a wrong answer already got the teacher's hint, so the next one gets the answer. */
+  openCheck: (CheckQuestion & { slide: number; hinted?: boolean }) | null;
   completedSlides: number[];
   startedAt: number | null;
   model: {

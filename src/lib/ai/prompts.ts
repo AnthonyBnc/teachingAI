@@ -92,9 +92,17 @@ ${plan}`;
     const history = req.history.length
       ? `RECENT CONVERSATION (oldest first):\n${req.history.map((h) => `Student: ${h.question}\nInstructor: ${h.answer}`).join("\n")}`
       : "RECENT CONVERSATION: none";
+    const key = req.openCheckKey;
+    const feedback = !key
+      ? "give brief, encouraging feedback and the correct answer in recap segments."
+      : `judge it only against the correct answer, "${key.answer}". ${
+          key.hint
+            ? `If it is right, say so in a recap segment. If it is partial or a miss, do NOT reveal the correct answer: give this hint in a recap segment and invite the student to try again, with no closing segment: "${key.hint}"`
+            : "Then give brief, encouraging feedback and the correct answer in recap segments."
+        }`;
     const check = req.openCheck
       ? `You recently asked the class this check question: "${req.openCheck}".
-If the student's message is an attempt to answer it, begin with the line "@@ assessment | good", "@@ assessment | partial" or "@@ assessment | miss", then give brief, encouraging feedback and the correct answer in recap segments.
+If the student's message is an attempt to answer it, begin with the line "@@ assessment | good", "@@ assessment | partial" or "@@ assessment | miss", then ${feedback}
 If it is a new question instead, answer it normally and do not write an assessment line.`
       : "";
     return `TASK: A student has interrupted the lesson. Respond as their instructor.

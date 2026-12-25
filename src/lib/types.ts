@@ -56,13 +56,28 @@ export interface Segment {
   bulletIndex?: number;
 }
 
+/** The teacher's own answer to a check question written in "Soạn bài". */
+export interface CheckKey {
+  /** Multiple choice; empty for a short answer. */
+  options: string[];
+  answer: string;
+  /** Said after a first wrong answer, before the student tries again. */
+  hint?: string;
+}
+
+export interface CheckQuestion {
+  text: string;
+  reference?: { sentence: string; page: number; heading: string };
+  key?: CheckKey;
+}
+
 export interface Explanation {
   slide: number;
   segments: Segment[];
   /** Text streamed so far while the explanation is being generated. */
   streamedChars: number;
   complete: boolean;
-  checkQuestion?: { text: string; reference?: { sentence: string; page: number; heading: string } };
+  checkQuestion?: CheckQuestion;
   generatedAt: number;
   /** The engine that actually wrote it (the simulated fallback when Gemini failed). */
   by?: { label: string; simulated: boolean };
