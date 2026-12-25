@@ -18,6 +18,7 @@ import type { AiStatus } from "@/lib/ai/protocol";
 import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
 import { parsePptx } from "@/lib/materials/pptx";
+import { loadLesson, toPages, toSlides } from "@/lib/prep/lesson";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
 import { CloudSpeechBackend } from "@/lib/speech/cloud";
 import { listPiperVoices, PIPER_PREFIX } from "@/lib/speech/synth";
@@ -107,7 +108,9 @@ export class LessonOrchestrator {
     this.restorePrefs();
     this.ticker = setInterval(() => this.tick(), 250);
     this.voice.detectSupport();
-    void this.loadSampleMaterials();
+    // A lesson built in "Soạn bài" (?lesson=<name>) opens instead of the demo files.
+    const lessonName = new URLSearchParams(window.location.search).get("lesson");
+    if (!(lessonName && this.loadGeneratedLesson(lessonName))) void this.loadSampleMaterials();
     void this.detectAi();
     const voices = await loadVoices();
     this.core.browserVoices = voices;
@@ -275,6 +278,30 @@ export class LessonOrchestrator {
   }
 
   // ---------------------------------------------------------------- materials
+  /**
+   * Opens a lesson the AI built from the teacher's lesson plan in "Soạn bài": its slides are the
+   * deck, and the plan (with the script) is what the teacher searches to answer questions.
+   */
+  loadGeneratedLesson(name: string): boolean {
+    const lesson = loadLesson(name);
+    if (!lesson?.slides.length) return false;
+    this.resetTeaching();
+    const pages = toPages(lesson);
+    const retriever = new KeywordRetriever(pages);
+    this.core.retriever = retriever;
+    this.textbookSample = null;
+    this.deckSample = null;
+    const slides = toSlides(lesson);
+    this.set({
+      textbook: { status: "ready", fileName: `Kế hoạch bài dạy · ${lesson.title}`, source: "upload", progress: 1, pages, pageCount: pages.length, chunkCount: retriever.passageCount, detail: this.t.passagesIndexed(retriever.passageCount) },
+      deck: { status: "ready", fileName: lesson.name, source: "upload", progress: 1, slides, detail: this.t.deckSummary(slides.length, slides.length) },
+      slideIndex: 0,
+      textbookPage: 1,
+    });
+    this.afterMaterialsChanged();
+    return true;
+  }
+
   /** Loads the demo files in the teaching language (Vietnamese, or English for any other language). */
   async loadSampleMaterials() {
     const set = sampleSetFor(this.state.settings.language);

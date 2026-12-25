@@ -3,42 +3,13 @@
 //   POST { task: "check", question, answer, reply }     -> { correct: boolean, feedback: string }
 // Without GEMINI_API_KEY, or if Gemini fails, it answers 503 and the page uses its built-in set
 // and keyword grading instead.
-import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
+import { askJson as ask } from "@/lib/ai/json";
 import type { PracticeQuestion } from "@/lib/practice/bank";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const env = (name: string) => process.env[name]?.trim() || "";
-let client: GoogleGenAI | null = null;
-
-async function askJson<T>(prompt: string, maxTokens: number): Promise<T> {
-  const apiKey = env("GEMINI_API_KEY");
-  if (!apiKey) throw new Error("not configured");
-  client ??= new GoogleGenAI({ apiKey });
-  const models = [env("GEMINI_MODEL") || "gemini-2.5-flash", env("GEMINI_FALLBACK_MODEL")].filter(Boolean);
-  let last: unknown;
-  for (const model of [...new Set(models)]) {
-    // Short replies: as little thinking as the model allows (thinking tokens count against the
-    // output limit and could leave no room for the answer). Models that reject it get no setting.
-    for (const level of [ThinkingLevel.MINIMAL, ThinkingLevel.LOW, null]) {
-      try {
-        const config: GenerateContentConfig = { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.4, abortSignal: AbortSignal.timeout(25_000) };
-        if (level) config.thinkingConfig = { thinkingLevel: level };
-        const res = await client.models.generateContent({ model, contents: prompt, config });
-        const text = (res.text ?? "").replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "").trim();
-        if (!text) throw new Error("Gemini returned an empty reply");
-        return JSON.parse(text) as T;
-      } catch (e) {
-        last = e;
-        const msg = String((e as Error)?.message ?? e);
-        console.warn(`[api/practice] ${model}${level ? ` (thinking ${level})` : ""}: ${msg.slice(0, 200)}`);
-        if (!/thinking/i.test(msg)) break; // only a rejected thinking level is worth retrying here
-      }
-    }
-  }
-  throw last instanceof Error ? last : new Error("Gemini failed");
-}
+const askJson = <T,>(prompt: string, maxTokens: number) => ask<T>(prompt, maxTokens, { tag: "api/practice" });
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
