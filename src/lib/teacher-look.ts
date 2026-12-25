@@ -1,11 +1,10 @@
-// Dressing the Pro teacher's figure (public/models/teacher.vrm) for the studio page: hairstyle and
+// Dressing the Pro teacher's figure (public/models/teacher.vrm), in the studio and the classroom: hairstyle and
 // colour, outfit and colour, embroidery, book, glasses, and features taken from a photo. The model
 // has one hairstyle and one outfit; the others are made here from its own hair strands and body.
-// It changes the model's geometry and textures, so give it its own copy (parseTeacher).
 // Coordinates are the model's own: metres, y up, she faces -z, arms out along x.
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import { canvasTexture } from "./teacher-rig";
+import { canvasTexture, type Pose } from "./teacher-rig";
 import type { PhotoFeatures } from "./teacher-photo";
 
 export interface TeacherLook {
@@ -22,8 +21,52 @@ export interface TeacherLook {
 /** The model's own hair colour. */
 export const NATURAL_HAIR = "#1a1412";
 export const OUTFIT_COLOR: Record<TeacherLook["outfit"], string> = { jacket: "#9ba57c", aodai: "#0d8683", tee: "#f4f1ea" };
-/** The teacher as she is in the classroom. */
+/** The teacher as her model was made. */
 export const DEFAULT_LOOK: TeacherLook = { hair: "long", hairColor: NATURAL_HAIR, outfit: "jacket", cloth: null, book: false, flower: true, glasses: false };
+
+const LOOK_KEY = "teacher-look";
+
+/** The look chosen in the studio, kept in this browser. */
+export function savedLook(): TeacherLook {
+  try {
+    const s = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Partial<TeacherLook>;
+    const color = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+    return {
+      hair: s.hair === "shoulder" || s.hair === "pony" ? s.hair : "long",
+      hairColor: color(s.hairColor) ? s.hairColor : DEFAULT_LOOK.hairColor,
+      outfit: s.outfit === "aodai" || s.outfit === "tee" ? s.outfit : "jacket",
+      cloth: color(s.cloth) ? s.cloth : null,
+      book: s.book ?? DEFAULT_LOOK.book,
+      flower: s.flower ?? DEFAULT_LOOK.flower,
+      glasses: s.glasses ?? DEFAULT_LOOK.glasses,
+    };
+  } catch {
+    return { ...DEFAULT_LOOK };
+  }
+}
+
+export function saveLook(look: TeacherLook) {
+  try {
+    localStorage.setItem(LOOK_KEY, JSON.stringify(look));
+  } catch {}
+}
+
+/** The left arm carrying an open book in front of her, whatever the right one does. */
+export const HOLD_BOOK: Partial<Pose> = { lU: [-0.3, 0, -1.2], lL: [0, -1.35, 0], lH: [-0.9, 0, 0] };
+
+const wardrobes = new WeakMap<VRM, TeacherWardrobe>();
+/** Dresses the classroom's teacher, who is kept between lessons; null when she wears her own look. */
+export function dressTeacher(vrm: VRM, look: TeacherLook): TeacherWardrobe | null {
+  let w = wardrobes.get(vrm) ?? null;
+  if (!w) {
+    const own = (Object.keys(DEFAULT_LOOK) as (keyof TeacherLook)[]).every((k) => k === "flower" || look[k] === DEFAULT_LOOK[k]);
+    if (own) return null;
+    w = new TeacherWardrobe(vrm);
+    wardrobes.set(vrm, w);
+  }
+  w.apply(look);
+  return w;
+}
 
 type V3 = [number, number, number];
 type Skinned = THREE.SkinnedMesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
@@ -32,6 +75,8 @@ type Toon = THREE.ShaderMaterial & { map: THREE.Texture | null; shadeMultiplyTex
 
 /** Size of the mask of her top. */
 const MASK = 256;
+/** Height the áo dài's panels swing from. */
+const HINGE_Y = 0.85;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -53,6 +98,9 @@ export class TeacherWardrobe {
   private aodai: Skinned[] = [];
   private tee: Skinned[] = [];
   private frontPanel!: Skinned;
+  /** The áo dài's panels hang from these; her legs push them as she walks. */
+  private hinges = { front: new THREE.Bone(), back: new THREE.Bone() };
+  private panelSkeleton!: THREE.Skeleton;
   private book = makeBook();
   private glasses = makeGlasses();
   private painters = new Map<string, Painter>();
@@ -79,6 +127,13 @@ export class TeacherWardrobe {
     this.faceRest = Float32Array.from(this.mesh("FaceSkin").geometry.attributes.position.array);
 
     this.hairLine = materials(this.hair)[1]?.outlineWidthFactor ?? 0;
+    const hip = this.inBone("J_Bip_C_Hips", [0, HINGE_Y, -0.007]);
+    const inverse = new THREE.Matrix4().makeTranslation(0, -HINGE_Y, 0.007);
+    for (const h of [this.hinges.front, this.hinges.back]) {
+      h.position.set(...hip);
+      this.bone("J_Bip_C_Hips").add(h);
+    }
+    this.panelSkeleton = new THREE.Skeleton([...this.skeleton.bones, this.hinges.front, this.hinges.back], [...this.skeleton.boneInverses, inverse, inverse.clone()]);
     this.makeHairStyles();
     this.makeOutfits();
     this.tie = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.007, 10, 24), new THREE.MeshStandardMaterial({ color: "#1b3154", roughness: 0.7 }));
@@ -88,6 +143,7 @@ export class TeacherWardrobe {
     this.glasses.position.set(...this.inBone("J_Bip_C_Head", [0, 1.379, -0.098]));
     this.bone("J_Bip_C_Head").add(this.glasses);
     vrm.scene.add(this.book);
+    for (const o of [this.tie, ...this.book.children, ...this.glasses.children]) o.castShadow = true;
     this.apply(this.look);
   }
 
@@ -167,11 +223,38 @@ export class TeacherWardrobe {
     this.paint();
   }
 
-  /** Keeps the book in her left hand; call after the pose is updated. */
-  update() {
+  /** Moves the clothes and the book with her; call after the pose is updated. */
+  update(dt: number) {
+    if (this.look.outfit === "aodai") this.swingPanels(dt);
     if (!this.book.visible) return;
     const p = this.vrm.scene.worldToLocal(this.vrm.humanoid.getRawBoneNode("leftHand")!.getWorldPosition(new THREE.Vector3()));
     this.book.position.set(p.x + 0.035, p.y + 0.035, p.z - 0.075);
+  }
+
+  /** Lets the front panel ride on the leg that is forward, and the back one on the leg behind. */
+  private swingPanels(dt: number) {
+    const hips = this.bone("J_Bip_C_Hips");
+    hips.updateWorldMatrix(true, true);
+    const p = new THREE.Vector3();
+    let front = 0;
+    let back = 0;
+    for (const s of ["L", "R"]) {
+      const top = this.worldOf(`J_Bip_${s}_UpperLeg`).sub(this.worldOf("J_Bip_C_Hips"));
+      for (const part of ["LowerLeg", "Foot"]) {
+        const name = `J_Bip_${s}_${part}`;
+        const rest = this.worldOf(name).sub(this.worldOf(`J_Bip_${s}_UpperLeg`));
+        hips.worldToLocal(this.bone(name).getWorldPosition(p)).sub(top);
+        // Forward is -z.
+        const angle = Math.atan2(-p.z, -p.y) - Math.atan2(-rest.z, -rest.y);
+        front = Math.max(front, angle);
+        back = Math.max(back, -angle);
+      }
+    }
+    // Pushed out at once, falls back softly.
+    const { front: f, back: b } = this.hinges;
+    const fall = Math.min(1, dt * 7);
+    f.rotation.x = Math.max(front, lerp(f.rotation.x, front, fall));
+    b.rotation.x = -Math.max(back, lerp(-b.rotation.x, back, fall));
   }
 
   dispose() {
@@ -295,9 +378,7 @@ export class TeacherWardrobe {
     const sw = g.attributes.skinWeight;
     const n = pos.count;
     const bones = this.hair.skeleton.bones;
-    const at = bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
-    this.vrm.scene.updateMatrixWorld(true);
-    at.forEach((p) => this.vrm.scene.worldToLocal(p));
+    const at = bones.map((_, i) => restOf(this.hair.skeleton, i));
     const head = bones.findIndex((b) => b.name === "J_Bip_C_Head");
     const chains = new Map<string, number[]>();
     bones.forEach((b, i) => {
@@ -449,7 +530,8 @@ export class TeacherWardrobe {
     m.userData.cloth = cloth;
     m.frustumCulled = false;
     this.body.parent!.add(m);
-    m.bind(this.skeleton, this.body.bindMatrix);
+    m.castShadow = true;
+    m.bind(this.panelSkeleton, this.body.bindMatrix);
     if (!cloth) tint(m, "#f4f1ea");
     return m;
   }
@@ -593,8 +675,7 @@ export class TeacherWardrobe {
     };
     const build = new Build();
     const hips = this.bones.get("J_Bip_C_Hips")!;
-    const kind = side < 0 ? "Front" : "Back";
-    const swing = ["L", "R"].map((s) => this.bones.get(`J_Sec_${s}_Skirt${kind}`) ?? hips);
+    const hinge = this.skeleton.bones.length + (side < 0 ? 0 : 1);
     for (let r = 0; r <= ROWS; r++) {
       let last = -1;
       for (let c = 0; c <= COLS; c++) {
@@ -611,12 +692,11 @@ export class TeacherWardrobe {
         const x = Math.max(last + 0.002, R * Math.sin(a) + dh * Math.cos(a));
         last = x;
         const z = side * (R * Math.cos(a) - dh * Math.sin(a)) - 0.012;
-        const loose = 0.3 * smooth(0.1, 1, t);
-        const right = smooth(-0.08, 0.08, x);
-        build.vertex([x * (1 + 0.06 * t), lerp(TOP, BOTTOM, t), z], [0, 0, side], [side < 0 ? 1 - c / COLS : c / COLS, t], [
+        const y = lerp(TOP, BOTTOM, t);
+        const loose = smooth(HINGE_Y + 0.05, HINGE_Y - 0.08, y);
+        build.vertex([x * (1 + 0.06 * t), y, z], [0, 0, side], [side < 0 ? 1 - c / COLS : c / COLS, t], [
           [hips, 1 - loose],
-          [swing[0], loose * (1 - right)],
-          [swing[1], loose * right],
+          [hinge, loose],
         ]);
       }
     }
@@ -674,9 +754,9 @@ export class TeacherWardrobe {
     return this.skeleton.bones[this.bones.get(name)!];
   }
 
-  /** Where a bone is, in the model's coordinates. */
+  /** Where a bone is at rest, in the model's coordinates. */
   private worldOf(name: string) {
-    return this.vrm.scene.worldToLocal(this.bone(name).getWorldPosition(new THREE.Vector3()));
+    return restOf(this.skeleton, this.bones.get(name)!);
   }
 
   /** A model point as a position inside a bone (the bones aren't turned at rest). */
@@ -794,6 +874,11 @@ class Painter {
     this.canvas.getContext("2d")!.putImageData(out, 0, 0);
     this.texture.needsUpdate = true;
   }
+}
+
+/** Where a bone was when the model was made, whatever pose it is in now. */
+function restOf(s: THREE.Skeleton, i: number) {
+  return new THREE.Vector3().setFromMatrixPosition(s.boneInverses[i].clone().invert());
 }
 
 function tint(m: Skinned, color: string) {

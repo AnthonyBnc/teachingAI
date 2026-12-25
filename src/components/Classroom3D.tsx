@@ -16,6 +16,7 @@ import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
 import { onTeacherModelProgress } from "@/lib/teacher-model";
 import { blendPose, canvasTexture, clonePose, GESTURES, loadTeacher, makeFootShadows, type GestureName, type V3 } from "@/lib/teacher-rig";
+import { dressTeacher, HOLD_BOOK, savedLook, type TeacherWardrobe } from "@/lib/teacher-look";
 
 const BOARD = { x: -0.25, y: 1.62, z: -2.94, w: 3.3, h: 1.86 };
 // The teacher stands well in front of the board, so that she fills most of the frame's height
@@ -192,6 +193,9 @@ export function Classroom3D() {
     // arm lowered for VRM 1.0 goes up). So for them: half a turn more, and x/z angles mirrored.
     let mirror = 1;
     let stick: THREE.Group | null = null;
+    // The look chosen in the studio.
+    const look = savedLook();
+    let wardrobe: TeacherWardrobe | null = null;
     const footShadows = makeFootShadows();
     const stopProgress = onTeacherModelProgress((p) => {
       if (!vrm && !disposed) setLoaded(Math.min(0.95, p * 0.95));
@@ -202,6 +206,11 @@ export function Classroom3D() {
         if (t.vrm.lookAt) t.vrm.lookAt.target = lookTarget;
         t.vrm.scene.position.set(HOME.x, 0, HOME.z);
         stick = makePointer(t.vrm);
+        try {
+          wardrobe = dressTeacher(t.vrm, look);
+        } catch (e) {
+          console.warn("The teacher keeps her own look:", e);
+        }
         // Compile her shaders before she appears, so the first frames don't stall.
         await renderer.compileAsync(t.vrm.scene, camera, scene).catch(() => {});
         if (disposed) return;
@@ -210,6 +219,7 @@ export function Classroom3D() {
         vrm = t.vrm;
         hipsY = t.hipsY;
         mirror = t.vrm.meta.metaVersion === "0" ? -1 : 1;
+        el.dataset.outfit = wardrobe ? look.outfit : "jacket";
         el.dataset.teacher = "ready";
         setLoaded(1);
       },
@@ -385,7 +395,7 @@ export function Classroom3D() {
         else want = "rest";
         if (want !== gesture) gesture = want;
         const target = GESTURES[gesture];
-        blendPose(pose, target, Math.min(1, dt * (gesture === "point" ? 7 : 4.5)));
+        blendPose(pose, wardrobe && look.book ? { ...target, ...HOLD_BOOK } : target, Math.min(1, dt * (gesture === "point" ? 7 : 4.5)));
         nod = Math.max(0, nod - dt * 2.2);
 
         // 5. Apply the pose (with a little life on top).
@@ -481,6 +491,7 @@ export function Classroom3D() {
         el.dataset.gesture = gesture;
         el.dataset.walking = walk > 0.5 ? "true" : "false";
         vrm.update(dt);
+        wardrobe?.update(dt);
         footShadows.update(vrm);
       }
       renderer.render(scene, camera);

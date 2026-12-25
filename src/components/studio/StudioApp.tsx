@@ -1,10 +1,10 @@
 "use client";
 // The 3D teacher's page (FelixAI look): the Pro classroom's teacher, to dress and try out. A photo
 // can give her its features and colours; it is processed on this device, and only the chosen
-// clothes and hair are saved. Drag to turn her, tap her to wave.
+// clothes and hair are saved, for the classroom too. Drag to turn her, tap her to wave.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { DEFAULT_LOOK, OUTFIT_COLOR, type TeacherLook } from "@/lib/teacher-look";
+import { DEFAULT_LOOK, OUTFIT_COLOR, savedLook, saveLook, type TeacherLook } from "@/lib/teacher-look";
 import { readPhoto, type PhotoFeatures } from "@/lib/teacher-photo";
 import type { GestureName } from "@/lib/teacher-rig";
 import { TeacherViewer } from "@/lib/teacher-viewer";
@@ -21,7 +21,6 @@ const GESTURE_BUTTONS: [GestureName, string][] = [
   ["listen", "Lắng nghe"],
 ];
 
-const LOOK_KEY = "teacher-look";
 const HAIR = [
   ["long", "Dài"],
   ["shoulder", "Ngang vai"],
@@ -49,24 +48,6 @@ const CLOTH_COLORS = [
   ["#6a4c93", "Tím"],
 ];
 const JACKET_COLOR = [OUTFIT_COLOR.jacket, "Xanh rêu"];
-
-function savedLook(): TeacherLook {
-  try {
-    const s = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Partial<TeacherLook>;
-    const color = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
-    return {
-      hair: HAIR.some(([v]) => v === s.hair) ? s.hair! : DEFAULT_LOOK.hair,
-      hairColor: color(s.hairColor) ? s.hairColor : DEFAULT_LOOK.hairColor,
-      outfit: OUTFITS.some(([v]) => v === s.outfit) ? s.outfit! : DEFAULT_LOOK.outfit,
-      cloth: color(s.cloth) ? s.cloth : null,
-      book: s.book ?? DEFAULT_LOOK.book,
-      flower: s.flower ?? DEFAULT_LOOK.flower,
-      glasses: s.glasses ?? DEFAULT_LOOK.glasses,
-    };
-  } catch {
-    return { ...DEFAULT_LOOK };
-  }
-}
 
 export function StudioApp() {
   const host = useRef<HTMLDivElement>(null);
@@ -115,9 +96,7 @@ export function StudioApp() {
     const next = { ...look, ...patch };
     setLook(next);
     viewer.current?.dress(next);
-    try {
-      localStorage.setItem(LOOK_KEY, JSON.stringify(next));
-    } catch {}
+    saveLook(next);
   };
 
   const applyPhoto = async (img: CanvasImageSource, w: number, h: number) => {
@@ -346,6 +325,7 @@ export function StudioApp() {
                 ))}
               </div>
             </Field>
+            <p className="fx-muted text-sm">Tóc, trang phục và phụ kiện được lưu trên máy này; cô giáo trong lớp học Pro cũng mặc như vậy. Nét mặt lấy từ ảnh thì chỉ dùng ở trang này.</p>
             <div className="flex flex-wrap gap-2.5">
               <button className="fx-btn" disabled={!ready} onClick={() => void greet()}>
                 {speaking ? "Dừng" : "Nghe cô chào lớp"}

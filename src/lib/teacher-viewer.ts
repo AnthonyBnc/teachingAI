@@ -1,14 +1,11 @@
 // The Pro teacher standing on her own, for the studio page: turns, gestures, blinks and moves her
-// lips with the voice. She has her own copy of the model here, so she can be dressed differently
-// (teacher-look.ts) without changing the classroom's teacher.
+// lips with the voice. She has her own copy of the model here, so she can take a
+// photo's features without changing the classroom's teacher.
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import { blendPose, clonePose, GESTURES, makeFootShadows, parseTeacher, type GestureName, type Pose, type V3 } from "./teacher-rig";
-import { DEFAULT_LOOK, TeacherWardrobe, type TeacherLook } from "./teacher-look";
+import { blendPose, clonePose, GESTURES, makeFootShadows, parseTeacher, type GestureName, type V3 } from "./teacher-rig";
+import { DEFAULT_LOOK, HOLD_BOOK, TeacherWardrobe, type TeacherLook } from "./teacher-look";
 import type { PhotoFeatures } from "./teacher-photo";
-
-/** Left arm carrying an open book in front of her, whatever the right one does. */
-const HOLD_BOOK: Partial<Pose> = { lU: [-0.3, 0, -1.2], lL: [0, -1.35, 0], lH: [-0.9, 0, 0] };
 
 export class TeacherViewer {
   gesture: GestureName = "rest";
@@ -147,7 +144,7 @@ export class TeacherViewer {
         em.setValue("happy", this.gesture === "wave" ? 0.5 * (1 - open) : 0);
       }
       vrm.update(dt);
-      this.wardrobe?.update();
+      this.wardrobe?.update(dt);
       this.shadows.update(vrm);
       this.renderer.render(this.scene, this.camera);
     };
