@@ -50,6 +50,9 @@ export function LessonBuilder() {
   const [revising, setRevising] = useState(false);
   const [checking, setChecking] = useState(false);
   const [playing, setPlaying] = useState(false);
+  /** The box an issue points at, to scroll to and blink; a new object each time, so it can be asked for again. */
+  const [goal, setGoal] = useState<Issue | null>(null);
+  const editor = useRef<HTMLDivElement>(null);
   /** The open lesson, for replies that arrive later. */
   const open = useRef<PrepLesson | null>(null);
   const running = useRef<AbortController | null>(null);
@@ -62,6 +65,21 @@ export function LessonBuilder() {
       stopSpeaking();
     };
   }, []);
+
+  useEffect(() => {
+    if (!goal) return;
+    const find = (name?: string) => (name ? editor.current?.querySelector<HTMLElement>(`[data-field="${name}"]`) : null);
+    // The basic plan has fewer boxes: the question stands in for its answer, then the slide's words or the whole activity.
+    const el = find(goal.objectiveId && `objective-${goal.objectiveId}`) ?? find(goal.field) ?? (["options", "answer", "hint"].includes(goal.field ?? "") ? find("question") : null) ?? find(goal.part === undefined ? "activity" : "teach");
+    if (!el) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    (el.matches("input, textarea") ? el : goal.objectiveId ? el.querySelector("input") : null)?.focus({ preventScroll: true });
+    const lit = { backgroundColor: "#ffe08a", boxShadow: "0 0 0 4px #d9801f" };
+    // Three blinks once the scroll has mostly settled; a steady light for people who asked for less motion.
+    const blink = calm ? el.animate([lit, lit], 1800) : el.animate([{}, lit, {}], { duration: 600, iterations: 3, delay: 350 });
+    return () => blink.cancel();
+  }, [goal]);
 
   const keep = (l: PrepLesson) => {
     open.current = l;
@@ -529,8 +547,15 @@ export function LessonBuilder() {
   if (!lesson || !slide) return null;
   const jump = (i: Issue) => {
     const a = acts.findIndex((x) => x.id === i.activityId);
-    if (a >= 0) setCur({ a, p: 0 });
+    if (a >= 0) setCur({ a, p: Math.min(i.part ?? (a === cur.a ? cur.p : 0), acts[a].parts.length - 1) });
+    setGoal({ ...i });
   };
+  const goTo = (i: Issue) =>
+    (i.field || acts.some((a) => a.id === i.activityId)) && (
+      <button type="button" className="ml-2 whitespace-nowrap font-semibold text-[var(--blue)] underline underline-offset-2" aria-label={`Đến chỗ cần sửa: ${i.text}`} onClick={() => jump(i)}>
+        Đến chỗ cần sửa →
+      </button>
+    );
   const all: (Issue & { ai?: boolean })[] = [...issues, ...(version?.review ?? []).map((i) => ({ ...i, ai: true }))];
   return (
     <section>
@@ -576,9 +601,8 @@ export function LessonBuilder() {
           <ul className="mt-2 grid max-h-52 gap-1 overflow-auto">
             {lesson.notes.map((i, k) => (
               <li key={k}>
-                <button className="text-left hover:underline disabled:no-underline" disabled={!i.activityId} onClick={() => jump(i)}>
-                  {i.text}
-                </button>
+                {i.text}
+                {goTo(i)}
               </li>
             ))}
           </ul>
@@ -599,10 +623,9 @@ export function LessonBuilder() {
           <ul className="mt-2 grid max-h-44 gap-1 overflow-auto">
             {all.map((i, k) => (
               <li key={k}>
-                <button className="text-left hover:underline disabled:no-underline" disabled={!i.activityId} onClick={() => jump(i)}>
-                  <b className={i.level === "error" ? "text-[#a3271f]" : "text-[var(--orgd)]"}>{i.level === "error" ? "Lỗi" : "Lưu ý"}</b>
-                  {i.ai && " (AI)"}: {i.text}
-                </button>
+                <b className={i.level === "error" ? "text-[#a3271f]" : "text-[var(--orgd)]"}>{i.level === "error" ? "Lỗi" : "Lưu ý"}</b>
+                {i.ai && " (AI)"}: {i.text}
+                {goTo(i)}
               </li>
             ))}
           </ul>
@@ -610,7 +633,7 @@ export function LessonBuilder() {
         <p className="fx-muted mt-2">{version?.review ? "AI đã kiểm tra kiến thức và đáp án của phiên bản này; thầy cô vẫn là người quyết định cuối cùng." : "Kiến thức và đáp án của phiên bản này chưa được AI kiểm tra."}</p>
       </div>
 
-      <div className="grid gap-7 border-t-2 border-[var(--navy)] pt-7 lg:grid-cols-[230px_minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div ref={editor} className="grid gap-7 border-t-2 border-[var(--navy)] pt-7 lg:grid-cols-[230px_minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-2">
           <ol className="grid max-h-[600px] content-start gap-3 overflow-auto">
             {acts.map((a, k) => (
@@ -696,17 +719,17 @@ export function LessonBuilder() {
               {slide.question.hint && <p className="fx-muted mt-1">Gợi ý khi sai: {slide.question.hint}</p>}
             </div>
           )}
-          <fieldset disabled={revising} className="grid gap-2.5 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
+          <fieldset data-field="activity" disabled={revising} className="grid gap-2.5 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
             <p className="font-bold">Hoạt động: {activity.name}</p>
             <label className="flex items-center gap-2">
               <span className="fx-label">Thời lượng (phút)</span>
-              <input className="fx-field !min-h-9 w-24" type="number" min={1} max={300} value={activity.minutes ?? ""} onChange={(e) => editActivity({ minutes: Number(e.target.value) > 0 ? Math.min(300, Math.round(Number(e.target.value))) : null })} />
+              <input data-field="minutes" className="fx-field !min-h-9 w-24" type="number" min={1} max={300} value={activity.minutes ?? ""} onChange={(e) => editActivity({ minutes: Number(e.target.value) > 0 ? Math.min(300, Math.round(Number(e.target.value))) : null })} />
             </label>
             {lesson.data.objectives.length > 0 && (
-              <div className="grid gap-1">
+              <div data-field="objectives" className="grid gap-1 rounded">
                 <span className="fx-label">Dạy các mục tiêu</span>
                 {lesson.data.objectives.map((o) => (
-                  <label key={o.id} className="flex items-start gap-2">
+                  <label key={o.id} data-field={`objective-${o.id}`} className="flex items-start gap-2 rounded">
                     <input type="checkbox" className="mt-1" checked={activity.objectiveIds.includes(o.id)} onChange={(e) => editActivity({ objectiveIds: e.target.checked ? [...activity.objectiveIds, o.id] : activity.objectiveIds.filter((x) => x !== o.id) })} />
                     {o.text}
                   </label>
@@ -717,11 +740,11 @@ export function LessonBuilder() {
               <>
                 <label className="grid gap-1">
                   <span className="fx-label">Học sinh làm gì</span>
-                  <textarea rows={2} className="fx-field w-full resize-y leading-normal" value={activity.students} onChange={(e) => editActivity({ students: e.target.value })} />
+                  <textarea rows={2} data-field="students" className="fx-field w-full resize-y leading-normal" value={activity.students} onChange={(e) => editActivity({ students: e.target.value })} />
                 </label>
                 <label className="grid gap-1">
                   <span className="fx-label">Kết quả mong đợi</span>
-                  <textarea rows={2} className="fx-field w-full resize-y leading-normal" value={activity.expected} onChange={(e) => editActivity({ expected: e.target.value })} />
+                  <textarea rows={2} data-field="expected" className="fx-field w-full resize-y leading-normal" value={activity.expected} onChange={(e) => editActivity({ expected: e.target.value })} />
                 </label>
                 <label className="grid gap-1">
                   <span className="fx-label">Nhờ AI sửa hoạt động này</span>
@@ -753,15 +776,16 @@ export function LessonBuilder() {
           {pro && (
             <>
               <label className="fx-label">Tiêu đề slide</label>
-              <input className="fx-field w-full" value={slide.title} onChange={(e) => editSlide({ title: e.target.value })} />
+              <input data-field="title" className="fx-field w-full" value={slide.title} onChange={(e) => editSlide({ title: e.target.value })} />
               <label className="fx-label mt-2">Ý trên bảng, mỗi dòng một ý</label>
-              <textarea rows={4} className="fx-field w-full resize-y leading-normal" value={slide.bullets.join("\n")} onChange={(e) => editSlide({ bullets: e.target.value.split("\n") })} onBlur={() => editSlide({ bullets: lines(slide.bullets.join("\n")) })} />
+              <textarea rows={4} data-field="bullets" className="fx-field w-full resize-y leading-normal" value={slide.bullets.join("\n")} onChange={(e) => editSlide({ bullets: e.target.value.split("\n") })} onBlur={() => editSlide({ bullets: lines(slide.bullets.join("\n")) })} />
             </>
           )}
           <label className="fx-label mt-2">Lời cô giảng, mỗi dòng một câu</label>
-          <textarea rows={pro ? 7 : 9} className="fx-field w-full resize-y leading-normal" value={slide.teach.join("\n")} onChange={(e) => editSlide({ teach: e.target.value.split("\n") })} onBlur={() => editSlide({ teach: lines(slide.teach.join("\n")) })} />
+          <textarea rows={pro ? 7 : 9} data-field="teach" className="fx-field w-full resize-y leading-normal" value={slide.teach.join("\n")} onChange={(e) => editSlide({ teach: e.target.value.split("\n") })} onBlur={() => editSlide({ teach: lines(slide.teach.join("\n")) })} />
           <label className="fx-label mt-2">Câu hỏi kiểm tra</label>
           <input
+            data-field="question"
             className="fx-field w-full"
             value={slide.question?.prompt ?? ""}
             placeholder="Để trống nếu slide này không hỏi"
@@ -770,11 +794,11 @@ export function LessonBuilder() {
           {pro && slide.question && (
             <>
               <label className="fx-label mt-2">Các lựa chọn, mỗi dòng một lựa chọn (để trống: câu trả lời ngắn)</label>
-              <textarea rows={4} className="fx-field w-full resize-y" value={slide.question.options.join("\n")} onChange={(e) => editSlide({ question: { ...slide.question!, options: e.target.value.split("\n") } })} onBlur={() => editSlide({ question: { ...slide.question!, options: lines(slide.question!.options.join("\n")).slice(0, 4) } })} />
+              <textarea rows={4} data-field="options" className="fx-field w-full resize-y" value={slide.question.options.join("\n")} onChange={(e) => editSlide({ question: { ...slide.question!, options: e.target.value.split("\n") } })} onBlur={() => editSlide({ question: { ...slide.question!, options: lines(slide.question!.options.join("\n")).slice(0, 4) } })} />
               <label className="fx-label mt-2">Đáp án</label>
-              <input className="fx-field w-full" value={slide.question.answer} onChange={(e) => editSlide({ question: { ...slide.question!, answer: e.target.value } })} />
+              <input data-field="answer" className="fx-field w-full" value={slide.question.answer} onChange={(e) => editSlide({ question: { ...slide.question!, answer: e.target.value } })} />
               <label className="fx-label mt-2">Gợi ý khi học sinh trả lời sai</label>
-              <input className="fx-field w-full" value={slide.question.hint ?? ""} onChange={(e) => editSlide({ question: { ...slide.question!, hint: e.target.value } })} />
+              <input data-field="hint" className="fx-field w-full" value={slide.question.hint ?? ""} onChange={(e) => editSlide({ question: { ...slide.question!, hint: e.target.value } })} />
             </>
           )}
           <div className="mt-2 flex items-center gap-3">

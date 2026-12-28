@@ -79,6 +79,19 @@ test("the rule checks find uncovered objectives, timing and broken slides", () =
   expect(text([act("a1", { parts: [part("x", { teach: [], question: { ...q, answer: "Heli" } })] })])).toMatch(/error .*chưa có lời giảng\.\nerror .*không trùng/);
 });
 
+test("issues say where to go: the slide and box, and the activity closest to an objective", () => {
+  const list = [act("a1"), act("a2", { parts: [part("Vai trò của quang hợp"), part("y", { teach: [] })] })];
+  const issues = checkScript(data, list);
+  expect(issues.find((i) => i.objectiveId === "m2")).toMatchObject({ activityId: "a2", field: "objectives" });
+  expect(issues.find((i) => i.level === "error")).toMatchObject({ activityId: "a2", part: 1, field: "teach" });
+});
+
+test("an objective leads to the activity that teaches it, not to the greeting that reads it out", () => {
+  const d = draftPlanData(SAMPLE_PLAN, none);
+  const list = draftScript(d, 8);
+  expect(checkScript(d, list).filter((i) => i.objectiveId).map((i) => list.find((a) => a.id === i.activityId)!.name)).toEqual(["Khái niệm quang hợp", "Vai trò của quang hợp", "Các yếu tố cần cho quang hợp"]);
+});
+
 test("versions are kept, and the class gets the approved one only", () => {
   let l = newLesson("kế hoạch", "standard", data, "ai");
   expect(toClassLesson(l)).toBeNull();
@@ -195,9 +208,9 @@ test("revise: Pro only, and the activity keeps its id and type", async () => {
 });
 
 test("check: issues come back tied to known activities; without a key it's 503", async () => {
-  gemini(JSON.stringify({ issues: [{ level: "error", activityId: "a1", text: "Sai" }, { level: "?", activityId: "q", text: "Lạ" }] }));
+  gemini(JSON.stringify({ issues: [{ level: "error", activityId: "a1", slide: 1, field: "answer", text: "Sai" }, { level: "?", activityId: "q", slide: 1, text: "Lạ" }, { activityId: "a1", slide: 9, field: "x", text: "Xa" }] }));
   const r = await post({ task: "check", data, activities: [act("a1")] });
-  expect(r.body.issues).toEqual([{ level: "error", activityId: "a1", text: "Sai" }, { level: "warn", text: "Lạ" }]);
+  expect(r.body.issues).toEqual([{ level: "error", activityId: "a1", part: 0, field: "answer", text: "Sai" }, { level: "warn", text: "Lạ" }, { level: "warn", activityId: "a1", text: "Xa" }]);
   delete process.env.GEMINI_API_KEY;
   expect(await post({ task: "check", data, activities: [act("a1")] })).toEqual({ status: 503, body: { error: "not configured" } });
 });

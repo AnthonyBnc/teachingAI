@@ -65,9 +65,18 @@ export interface Activity {
   parts: LessonSlide[];
 }
 
+/** The boxes of the script editor an issue can point at. */
+export const FIELDS = ["minutes", "objectives", "students", "expected", "title", "bullets", "teach", "question", "options", "answer", "hint"] as const;
+export type Field = (typeof FIELDS)[number];
+
 export interface Issue {
   level: "error" | "warn";
   activityId?: string;
+  /** Which slide of the activity, from 0. */
+  part?: number;
+  field?: Field;
+  /** With field "objectives": the one to tick. */
+  objectiveId?: string;
   text: string;
 }
 
@@ -197,12 +206,16 @@ export function cleanScript(raw: unknown, data: PlanData, count: number): { acti
 }
 
 export function cleanIssues(raw: unknown, activities: Activity[]): Issue[] {
-  const ids = new Set(activities.map((a) => a.id));
   return arr(obj(raw).issues)
     .map((x): Issue => {
       const o = obj(x);
       const id = str(o.activityId, 10);
-      return { level: o.level === "error" ? "error" : "warn", text: str(o.text, 300), ...(ids.has(id) ? { activityId: id } : {}) };
+      const issue: Issue = { level: o.level === "error" ? "error" : "warn", text: str(o.text, 300) };
+      const activity = activities.find((a) => a.id === id);
+      if (!activity) return issue;
+      const part = Number(o.slide) - 1;
+      const field = FIELDS.find((f) => f === o.field);
+      return { ...issue, activityId: id, ...(activity.parts[part] ? { part } : {}), ...(field ? { field } : {}) };
     })
     .filter((i) => i.text)
     .slice(0, 12);
@@ -215,27 +228,46 @@ const PACE = 150;
 export const speechMinutes = (a: Activity) => a.parts.reduce((n, p) => n + [...p.teach, p.question?.prompt ?? ""].join(" ").split(/\s+/).filter(Boolean).length, 0) / PACE;
 export const totalMinutes = (list: { minutes: number | null }[]) => list.reduce((n, a) => n + (a.minutes ?? 0), 0);
 
+/**
+ * The activity most likely meant to teach an objective, by shared words: names and slide titles
+ * count double. A warm-up counts less, and a spoken line that reads the objective out doesn't count.
+ */
+export function closestActivity(objective: string, activities: Activity[]): Activity | undefined {
+  const flat = (s: string) => (s.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+  const said = flat(objective);
+  const wanted = [...new Set(said.split(" "))];
+  const words = (lines: string[]) => new Set(lines.map(flat).flatMap((l) => l.split(" ")));
+  let best: { a: Activity; n: number } | undefined;
+  for (const a of activities) {
+    const names = words([a.name, ...a.parts.map((p) => p.title)]);
+    const body = words([a.students, a.expected, ...a.parts.flatMap((p) => [...p.bullets, ...p.teach, p.question?.prompt ?? ""])].filter((l) => !flat(l).includes(said)));
+    const n = wanted.reduce((sum, w) => sum + (names.has(w) ? 2 : body.has(w) ? 1 : 0), 0) * (a.type === "warm_up" ? 0.6 : 1);
+    if (!best || n > best.n) best = { a, n };
+  }
+  return best?.a;
+}
+
 /** Objectives, timing and questions, checked by rule each time the script changes. */
 export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
   const issues: Issue[] = [];
-  for (const o of data.objectives) if (!activities.some((a) => a.objectiveIds.includes(o.id))) issues.push({ level: "warn", text: `Chưa hoạt động nào được gắn với mục tiêu: ${o.text}` });
+  for (const o of data.objectives) if (!activities.some((a) => a.objectiveIds.includes(o.id))) issues.push({ level: "warn", activityId: closestActivity(o.text, activities)?.id, field: "objectives", objectiveId: o.id, text: `Chưa hoạt động nào được gắn với mục tiêu: ${o.text}` });
   const total = totalMinutes(activities);
-  if (data.minutes && activities.every((a) => a.minutes) && total !== data.minutes) issues.push({ level: "warn", text: `Tổng thời lượng các hoạt động là ${total} phút, tiết học là ${data.minutes} phút.` });
+  if (data.minutes && activities.every((a) => a.minutes) && total !== data.minutes) issues.push({ level: "warn", field: "minutes", text: `Tổng thời lượng các hoạt động là ${total} phút, tiết học là ${data.minutes} phút.` });
   for (const a of activities) {
     const at = { activityId: a.id };
-    if (!a.minutes) issues.push({ level: "warn", ...at, text: `${a.name}: chưa có thời lượng.` });
-    else if (speechMinutes(a) > a.minutes) issues.push({ level: "warn", ...at, text: `${a.name}: riêng lời giảng đã khoảng ${Math.ceil(speechMinutes(a))} phút, dài hơn ${a.minutes} phút dự kiến.` });
+    if (!a.minutes) issues.push({ level: "warn", ...at, field: "minutes", text: `${a.name}: chưa có thời lượng.` });
+    else if (speechMinutes(a) > a.minutes) issues.push({ level: "warn", ...at, field: "minutes", text: `${a.name}: riêng lời giảng đã khoảng ${Math.ceil(speechMinutes(a))} phút, dài hơn ${a.minutes} phút dự kiến.` });
     if (!a.parts.length) issues.push({ level: "error", ...at, text: `${a.name}: chưa có slide nào.` });
     a.parts.forEach((p, i) => {
       const where = `${a.name}, slide ${i + 1}`;
-      if (!p.teach.some((t) => t.trim())) issues.push({ level: "error", ...at, text: `${where}: chưa có lời giảng.` });
+      if (!p.teach.some((t) => t.trim())) issues.push({ level: "error", ...at, part: i, field: "teach", text: `${where}: chưa có lời giảng.` });
       const q = p.question;
       if (!q?.prompt.trim()) return;
-      if (!q.answer.trim()) issues.push({ level: "warn", ...at, text: `${where}: câu hỏi chưa có đáp án, nên cô không chấm được chắc chắn.` });
-      else if (q.options.length && !q.options.includes(q.answer)) issues.push({ level: "error", ...at, text: `${where}: đáp án không trùng với lựa chọn nào.` });
+      if (!q.answer.trim()) issues.push({ level: "warn", ...at, part: i, field: "answer", text: `${where}: câu hỏi chưa có đáp án, nên cô không chấm được chắc chắn.` });
+      else if (q.options.length && !q.options.includes(q.answer)) issues.push({ level: "error", ...at, part: i, field: "answer", text: `${where}: đáp án không trùng với lựa chọn nào.` });
     });
   }
-  if (activities.length && !activities.some((a) => a.parts.some((p) => p.question?.prompt.trim()))) issues.push({ level: "warn", text: "Cả bài chưa có câu hỏi nào cho học sinh." });
+  if (activities.length && !activities.some((a) => a.parts.some((p) => p.question?.prompt.trim()))) issues.push({ level: "warn", field: "question", text: "Cả bài chưa có câu hỏi nào cho học sinh." });
   return issues;
 }
 

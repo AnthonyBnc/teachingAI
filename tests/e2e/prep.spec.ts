@@ -208,3 +208,39 @@ test("a teacher who already has a script starts from it: no rewriting, straight 
   expect(s.deck.slides.map((x) => x.title)).toEqual(["Khởi động"]);
   expect(asked).toEqual(["import", "check"]);
 });
+
+test("an issue leads to its box, which blinks for a moment", async ({ page }) => {
+  await page.route("**/api/lesson", (r) => {
+    const { task } = r.request().postDataJSON();
+    const replies: Record<string, object> = {
+      analyze: { data: { ...data, objectives: [...data.objectives, { id: "m2", text: "Tóm tắt và củng cố bài học" }] } },
+      script: { activities: written, drafted: [] },
+      check: { issues: [{ level: "error", activityId: "a1", part: 0, field: "answer", text: "Đáp án chưa đúng." }] },
+    };
+    return r.fulfill({ json: replies[task] });
+  });
+  await page.goto("/prep");
+  await page.getByRole("button", { name: "Gói nâng cấp" }).click();
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await confirmContent(page);
+
+  const blinking = (el: Element) => el.getAnimations().length;
+  // The objective nobody teaches: the closest activity opens, with that objective's box ready to tick.
+  await page.getByRole("button", { name: /Đến chỗ cần sửa: Chưa hoạt động nào.*Tóm tắt/ }).click();
+  await expect(page.getByText("Hoạt động: Củng cố")).toBeVisible();
+  const goal = page.locator('[data-field="objective-m2"]');
+  await expect(goal).toBeInViewport();
+  expect(await goal.evaluate(blinking)).toBe(1);
+  await expect(goal.getByRole("checkbox")).toBeFocused();
+  await expect.poll(() => goal.evaluate(blinking), { timeout: 4000 }).toBe(0);
+  await goal.getByRole("checkbox").check();
+  await expect(page.getByText(/Chưa hoạt động nào/)).toHaveCount(0);
+
+  // What the AI found, in the other activity's slide.
+  await page.getByRole("button", { name: /Đến chỗ cần sửa: Đáp án chưa đúng/ }).click();
+  const answer = page.locator('[data-field="answer"]');
+  await expect(answer).toBeFocused();
+  await expect(answer).toHaveValue("Oxi");
+  expect(await answer.evaluate(blinking)).toBe(1);
+});

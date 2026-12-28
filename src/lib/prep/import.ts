@@ -71,9 +71,11 @@ const SHOWN = 15;
 export function compareWithSource(source: string, { data, activities }: ImportedScript): Issue[] {
   const from = plain(source);
   const changed: Issue[] = activities.flatMap((a) =>
-    sentences(a.parts.flatMap((p) => p.teach))
-      .filter((s) => words(s).length >= 3 && !from.includes(plain(s)))
-      .map((s) => ({ level: "warn" as const, activityId: a.id, text: `${a.name}: câu này khác bản gốc: “${s}”` })),
+    a.parts.flatMap((p, part) =>
+      sentences(p.teach)
+        .filter((s) => words(s).length >= 3 && !from.includes(plain(s)))
+        .map((s) => ({ level: "warn" as const, activityId: a.id, part, field: "teach" as const, text: `${a.name}: câu này khác bản gốc: “${s}”` })),
+    ),
   );
 
   const kept = [data.title, data.subject, data.grade, ...data.objectives.map((o) => o.text), ...data.resources, ...data.assessment, ...activities.flatMap((a) => [a.name, a.students, a.expected, ...a.resources, ...a.parts.flatMap((p) => [p.title, ...p.bullets, ...p.teach, p.question?.prompt ?? "", ...(p.question?.options ?? []), p.question?.answer ?? "", p.question?.hint ?? ""])])].map(plain).join("|");

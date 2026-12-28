@@ -10,7 +10,7 @@ import { ThinkingLevel } from "@google/genai";
 import { askJson } from "@/lib/ai/json";
 import { cleanImport } from "@/lib/prep/import";
 import { MAX_SLIDES, type LessonTier } from "@/lib/prep/lesson";
-import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, MAX_PLAN, type Activity, type PlanData } from "@/lib/prep/script";
+import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, FIELDS, MAX_PLAN, type Activity, type PlanData } from "@/lib/prep/script";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -149,7 +149,8 @@ function check(data: PlanData, activities: Activity[]) {
 Tìm lỗi thật sự cần sửa: kiến thức sai hoặc trái với kế hoạch; đáp án sai hoặc có hai đáp án đúng; mục tiêu ghi là có dạy nhưng nội dung không dạy; ngôn ngữ không hợp lứa tuổi; học sinh không có việc để làm.
 Không nêu lời khen, không nêu góp ý về văn phong. Không có lỗi thì trả danh sách rỗng.
 "level" là "error" cho lỗi kiến thức hoặc đáp án, còn lại là "warn". "text" là một câu tiếng Việt nói rõ lỗi ở đâu và nên sửa thế nào.
-Trả về JSON: {"issues":[{"level":"error","activityId":"a1","text":"..."}]}
+Chỉ rõ chỗ cần sửa: "slide" là số thứ tự slide trong "parts" của hoạt động, tính từ 1 (null nếu lỗi của cả hoạt động); "field" là một trong: ${FIELDS.join(", ")}.
+Trả về JSON: {"issues":[{"level":"error","activityId":"a1","slide":1,"field":"answer","text":"..."}]}
 
 ${quoted("DỮ LIỆU BÀI HỌC", JSON.stringify(data))}
 
