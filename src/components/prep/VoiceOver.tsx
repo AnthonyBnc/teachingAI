@@ -134,7 +134,7 @@ function Panel({ lessonId, title, slides, languages }: { lessonId: string; title
     <section aria-label="Giọng đọc cho bài" className="mb-6 grid gap-3 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
       <div>
         <h3 className="font-bold">Giọng đọc cho bài{spoken ? ` (${done}/${spoken} slide)` : ""}</h3>
-        <p className="fx-muted">Tạo sẵn lời giảng bằng giọng TTSForFree. Khi lên lớp, cô giáo đọc bằng giọng này; câu trả lời cho học sinh vẫn dùng giọng có sẵn.</p>
+        <p className="fx-muted">Tạo sẵn lời giảng bằng giọng TTSForFree. Khi lên lớp, cô giáo đọc bằng giọng này; câu trả lời cho học sinh dùng giọng của trình duyệt.</p>
       </div>
       {languages.error && <Retry what="danh sách ngôn ngữ" error={languages.error} onRetry={languages.retry} />}
       {languages.data?.length === 0 && <p>TTSForFree chưa có ngôn ngữ nào cho tài khoản này.</p>}

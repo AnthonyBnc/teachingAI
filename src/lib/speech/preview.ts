@@ -1,7 +1,6 @@
 // Plays a short sample sentence in a voice, so a voice can be heard before it is chosen.
-// Works for the browser's voices, the VietTTS server voices ("__cloud__:<id>") and the silent voice.
+// Works for the browser's voices, a lesson's own recording and the silent voice.
 import type { Language } from "@/lib/types";
-import { synthesize } from "./synth";
 
 export const VOICE_SAMPLE: Record<Language, string> = {
   vi: "Chào các em, hôm nay chúng ta cùng tìm hiểu bài học mới nhé.",
@@ -15,9 +14,6 @@ interface PreviewOptions {
   language: Language;
   rate: number;
   volume: number;
-  cloudPrefix: string;
-  /** VieNeu server voices ("vieneu:<id>"). */
-  serverPrefix: string;
   silentUri: string;
   /** The voice is a recording already made: play the start of it. */
   recordingUrl?: string;
@@ -52,32 +48,6 @@ export function previewVoice(uri: string, o: PreviewOptions, done: (error?: stri
       live = false;
       clearTimeout(t);
       audio.pause();
-    };
-  }
-
-  const isCloud = uri.startsWith(`${o.cloudPrefix}:`);
-  if (isCloud || uri.startsWith(o.serverPrefix)) {
-    const voice = isCloud ? uri.slice(o.cloudPrefix.length + 1) : uri.slice(o.serverPrefix.length);
-    let audio: HTMLAudioElement | null = null;
-    let url = "";
-    synthesize(text, voice)
-      .then(async (blob) => {
-        if (!live) return;
-        url = URL.createObjectURL(blob);
-        audio = new Audio(url);
-        audio.playbackRate = o.rate;
-        audio.volume = o.volume;
-        audio.onended = () => finish();
-        audio.onerror = () => finish("audio could not be played");
-        await audio.play();
-      })
-      .catch((e: Error) => {
-        if (e.name !== "AbortError") finish(e.message);
-      });
-    return () => {
-      live = false;
-      audio?.pause();
-      if (url) URL.revokeObjectURL(url);
     };
   }
 

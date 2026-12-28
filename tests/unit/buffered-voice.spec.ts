@@ -2,17 +2,17 @@ import { expect, test } from "@playwright/test";
 import { Narrator, type NarrationProgress, type SpeakCallbacks, type SpeechBackend } from "@/lib/speech/narrator";
 import { LipSync } from "@/lib/speech/lipsync";
 
-// The narrator with a buffered backend (a TTS server such as VieNeu): it waits for each sentence's
+// The narrator with a buffered backend (one that plays audio files): it waits for each sentence's
 // audio without moving on, prefetches the next sentence, and lips follow the audio's loudness.
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A server-like backend: each sentence takes `loadMs` to arrive, then `playMs` to play. */
+/** Like recorded audio: each sentence takes `loadMs` to arrive, then `playMs` to play. */
 function bufferedBackend(loadMs = 30, playMs = 15) {
   const spoken: string[] = [];
   const prefetched: string[] = [];
   const backend: SpeechBackend = {
-    kind: "server",
+    kind: "recorded",
     buffered: true,
     speak(text: string, _opts: unknown, cb: SpeakCallbacks) {
       let t = setTimeout(() => {

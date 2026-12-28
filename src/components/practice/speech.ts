@@ -1,77 +1,33 @@
-// Reading the cat's lines aloud in practice mode: a NghiTTS voice ("piper.<id>"), the
-// browser's Vietnamese voice ("browser"), or nothing ("off").
-import { listPiperVoices, PIPER_PREFIX, synthesize } from "@/lib/speech/synth";
-
+// Reading the cat's lines aloud in practice mode: the browser's Vietnamese voice ("browser"), or
+// nothing ("off").
 export interface VoiceOption {
   id: string;
   name: string;
 }
 
-/** NghiTTS voices, the VieNeu server's voices when it is running, the browser's voice, silence. */
-export async function practiceVoices(): Promise<VoiceOption[]> {
-  const [piper, server] = await Promise.all([
-    listPiperVoices(),
-    fetch("/api/tts", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ online?: boolean; voices?: { id: string; name: string }[] }>) : null))
-      .catch(() => null),
-  ]);
-  const vieneu = server?.online ? (server.voices ?? []).map((v) => ({ id: v.id, name: `VieNeu · ${v.name}` })) : [];
-  return [...piper.map((v) => ({ id: `${PIPER_PREFIX}${v.id}`, name: v.name })), ...vieneu, { id: "browser", name: "Giọng trình duyệt" }, { id: "off", name: "Tắt tiếng" }];
-}
+export const VOICES: VoiceOption[] = [
+  { id: "browser", name: "Giọng trình duyệt" },
+  { id: "off", name: "Tắt tiếng" },
+];
 
-let audio: HTMLAudioElement | null = null;
 let rate = 1;
 /** Reading speed (Plus): 0.75 slow … 1.25 fast. */
 export function setSpeechRate(r: number) {
   rate = r;
-  if (audio) audio.playbackRate = r;
 }
 let token = 0;
 
-// ---- lip sync: how open the cat's mouth should be right now (0..1)
-let ctx: AudioContext | null = null;
-let analyser: AnalyserNode | null = null;
-const samples = new Uint8Array(1024);
 let browserTalking = false;
 
-function connectAnalyser(a: HTMLAudioElement) {
-  try {
-    ctx ??= new AudioContext();
-    void ctx.resume();
-    const src = ctx.createMediaElementSource(a);
-    analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    src.connect(analyser);
-    analyser.connect(ctx.destination);
-  } catch {
-    analyser = null;
-  }
-}
-
-/** Mouth opening for the voice playing now: measured from the audio, or simulated for the browser voice. */
+/** How open the cat's mouth should be right now (0..1): the browser's voice can't be measured, so it's simulated. */
 export function mouthOpen(): number {
-  if (audio && !audio.paused && analyser) {
-    analyser.getByteTimeDomainData(samples);
-    let sum = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const v = (samples[i] - 128) / 128;
-      sum += v * v;
-    }
-    const rms = Math.sqrt(sum / samples.length);
-    return Math.max(0, Math.min(1, (rms - 0.015) * 7));
-  }
-  if (audio && !audio.paused) return 0.35 + 0.35 * Math.sin(performance.now() / 70);
-  if (browserTalking) {
-    const t = performance.now() / 1000;
-    return Math.max(0, 0.45 * Math.sin(t * 15) + 0.3 * Math.sin(t * 23.3) + 0.2);
-  }
-  return 0;
+  if (!browserTalking) return 0;
+  const t = performance.now() / 1000;
+  return Math.max(0, 0.45 * Math.sin(t * 15) + 0.3 * Math.sin(t * 23.3) + 0.2);
 }
 
 export function stopSpeaking() {
   token++;
-  audio?.pause();
-  audio = null;
   browserTalking = false;
   if (typeof window !== "undefined") window.speechSynthesis?.cancel();
 }
@@ -94,32 +50,10 @@ function browserSpeak(text: string, my: number): Promise<void> {
   });
 }
 
-/** Reads text aloud; resolves when done or stopped. Falls back to the browser voice on errors. */
-export async function speak(text: string, voice: string, onLoading?: (loading: boolean) => void): Promise<void> {
+/** Reads text aloud; resolves when done or stopped. */
+export async function speak(text: string, voice: string): Promise<void> {
   stopSpeaking();
-  const my = token;
-  if (voice === "off" || !text.trim()) return;
-  if (voice === "browser") return browserSpeak(text, my);
-  try {
-    onLoading?.(true);
-    const blob = await synthesize(text, voice);
-    onLoading?.(false);
-    if (my !== token) return;
-    const url = URL.createObjectURL(blob);
-    const a = new Audio(url);
-    a.playbackRate = rate;
-    audio = a;
-    connectAnalyser(a);
-    await new Promise<void>((resolve) => {
-      a.onended = a.onerror = () => resolve();
-      a.onpause = () => resolve();
-      a.play().catch(() => resolve());
-    });
-    URL.revokeObjectURL(url);
-  } catch {
-    onLoading?.(false);
-    if (my === token) await browserSpeak(text, my);
-  }
+  if (voice !== "off" && text.trim()) await browserSpeak(text, token);
 }
 
 type Recognition = {

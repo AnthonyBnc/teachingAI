@@ -4,8 +4,6 @@ import type { CheckQuestion, DeckMaterial, Explanation, FeedItem, LessonStatus, 
 import type { JobState } from "@/lib/speech/narrator";
 
 export const SIMULATED_VOICE = "__simulated__";
-/** Prefix of the NghiTTS voices run in the browser ("__cloud__:piper.<model>"). */
-export const CLOUD_VOICE = "__cloud__";
 /** The audio made for this lesson in "Soạn bài" (TTSForFree), one recording per slide. */
 export const RECORDED_VOICE = "__recorded__";
 
@@ -13,16 +11,6 @@ export interface VoiceOption {
   uri: string;
   name: string;
   lang: string;
-  /** A voice of the TTS server (VieNeu-TTS) rather than of the browser. */
-  server?: boolean;
-}
-
-/** The TTS server, as the app sees it. */
-export interface TtsView {
-  configured: boolean;
-  online: boolean;
-  model: string;
-  error: string | null;
 }
 
 export interface NarrationView {
@@ -33,7 +21,7 @@ export interface NarrationView {
   depth: number;
   texts: string[];
   segmentIds: string[];
-  /** The voice is fetching the current sentence's audio (TTS server). */
+  /** The recording of the current slide is still loading. */
   loading?: boolean;
 }
 
@@ -62,8 +50,7 @@ export interface LessonState {
   feed: FeedItem[];
   settings: Settings;
   voices: VoiceOption[];
-  engine: "browser" | "simulated" | "server" | "cloud";
-  tts: TtsView;
+  engine: "browser" | "simulated" | "recorded";
   resumeCountdown: number | null;
   waitCountdown: number | null;
   waitTotal: number;
@@ -120,7 +107,6 @@ export function initialState(): LessonState {
     settings: { rate: 1, volume: 0.8, voiceURI: null, language: "vi", uiLanguage: "vi", difficulty: "intermediate", waitSeconds: 8 },
     voices: [],
     engine: "simulated",
-    tts: { configured: false, online: false, model: "", error: null },
     resumeCountdown: null,
     waitCountdown: null,
     waitTotal: 0,

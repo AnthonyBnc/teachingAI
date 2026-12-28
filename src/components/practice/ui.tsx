@@ -152,7 +152,7 @@ export function TopBar({ cat, nav, progress, plan, extra }: { cat: CatVoice; nav
       <div className="ml-auto" />
       {extra}
       <div className="flex h-10 items-center gap-1.5 rounded-full bg-white/80 pl-3 pr-1.5 shadow-sm backdrop-blur">
-        {cat.loading ? <Loader2 className="h-4 w-4 animate-spin text-slate-500" /> : <Volume2 className="h-4 w-4 text-slate-500" />}
+        <Volume2 className="h-4 w-4 text-slate-500" />
         <select
           value={cat.voice}
           onChange={(e) => cat.setVoice(e.target.value)}

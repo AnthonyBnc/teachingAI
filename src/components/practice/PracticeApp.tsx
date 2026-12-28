@@ -40,7 +40,7 @@ export function PracticeApp({ initialPlan = "standard", setId }: { initialPlan?:
     setPlanState(p);
     window.history.replaceState(null, "", `/practice?plan=${p}${setId ? `&set=${setId}` : ""}`);
   };
-  const cat = useCatVoice(GREETING, plus);
+  const cat = useCatVoice(GREETING);
   const [activity, setActivity] = useState<Activity>("quiz");
   const [reply, setReply] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
