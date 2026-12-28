@@ -1,37 +1,11 @@
 "use client";
-// Controls shared by the setup and class screens: plan, interface language and AI engine.
+// Controls shared by the setup and class screens: the AI engine.
 import { AlertTriangle, Cpu, Info, Sparkles } from "lucide-react";
-import type { UiLanguage } from "@/lib/types";
 import type { AiEngine } from "@/lib/orchestrator/lesson";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "./ui/select";
 import { Tip } from "./ui/tooltip";
-
-export function LanguageToggle() {
-  const s = useLesson();
-  const t = useT();
-  const orch = useOrchestrator();
-  const langs: UiLanguage[] = ["vi", "en"];
-  return (
-    <div className="flex items-center rounded-full bg-white/[0.04] p-0.5 ring-1 ring-white/[0.08]" role="radiogroup" aria-label={t.uiLanguage}>
-      {langs.map((l) => (
-        <button
-          key={l}
-          role="radio"
-          aria-checked={s.settings.uiLanguage === l}
-          onClick={() => orch.setUiLanguage(l)}
-          className={cn(
-            "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase",
-            s.settings.uiLanguage === l ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200",
-          )}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function AiEngineBadge() {
   const s = useLesson();

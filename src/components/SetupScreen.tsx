@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
 import { SlideCanvas } from "./SlideCanvas";
 import { MaterialsPanel } from "./MaterialsSidebar";
-import { AiEngineBadge, LanguageToggle } from "./AppControls";
+import { AiEngineBadge } from "./AppControls";
 import { SectionLabel } from "./common";
 import { Button } from "./ui/button";
 import { Slider } from "./ui/slider";
@@ -74,7 +74,6 @@ export function SetupScreen({
           <div className="truncate text-[10.5px] text-slate-500">{t.setup.subtitle}</div>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <LanguageToggle />
           <div className="hidden items-center gap-1.5 md:flex">
             <Tip side="bottom" className="max-w-xs" content={t.present.monitorHint(second)}>
               <span className="flex cursor-help items-center gap-1 text-slate-500" data-testid="monitor-hint">
@@ -274,7 +273,8 @@ function AiSettings() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(LANGUAGE_LABELS) as Language[]).map((l) => (
+              {/* Vietnamese isn't offered; only a lesson whose script is in Vietnamese opens in it. */}
+              {(Object.keys(LANGUAGE_LABELS) as Language[]).filter((l) => l !== "vi" || settings.language === "vi").map((l) => (
                 <SelectItem key={l} value={l}>
                   {LANGUAGE_LABELS[l].label}
                 </SelectItem>

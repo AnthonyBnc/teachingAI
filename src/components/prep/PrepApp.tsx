@@ -13,12 +13,12 @@ import { speak, stopSpeaking } from "../practice/speech";
 import { SessionList, SessionView } from "./Sessions";
 
 const DEMOS = [
-  { name: "quang-hop-bai-giang-demo.pptx", label: "Bài mẫu: Quang hợp", lang: "vi" },
-  { name: "photosynthesis-lesson-demo.pptx", label: "Demo: Photosynthesis", lang: "en" },
+  { name: "quang-hop-bai-giang-demo.pptx", label: "Bài mẫu: Quang hợp" },
+  { name: "photosynthesis-lesson-demo.pptx", label: "Demo: Photosynthesis" },
 ];
 
 export function PptxEditor() {
-  const [deck, setDeck] = useState<{ name: string; slides: Slide[]; lang: string } | null>(null);
+  const [deck, setDeck] = useState<{ name: string; slides: Slide[] } | null>(null);
   const [status, setStatus] = useState("");
   const [current, setCurrent] = useState(0);
   const [edits, setEdits] = useState<Record<number, SlideEdit>>({});
@@ -27,11 +27,11 @@ export function PptxEditor() {
   const [playing, setPlaying] = useState(false);
   const [over, setOver] = useState(false);
 
-  const open = async (name: string, data: () => Promise<ArrayBuffer>, lang = "vi") => {
+  const open = async (name: string, data: () => Promise<ArrayBuffer>) => {
     setStatus(`Đang đọc ${name}…`);
     try {
       const slides = await parsePptx(await data());
-      setDeck({ name, slides, lang });
+      setDeck({ name, slides });
       setEdits(loadEdits(name));
       setCurrent(0);
       setStatus("");
@@ -41,7 +41,7 @@ export function PptxEditor() {
   };
 
   useEffect(() => {
-    void open(DEMOS[0].name, () => fetch(`/samples/${DEMOS[0].name}`).then((r) => r.arrayBuffer()), "vi");
+    void open(DEMOS[0].name, () => fetch(`/samples/${DEMOS[0].name}`).then((r) => r.arrayBuffer()));
   }, []);
 
   // Load the slide's saved text into the form when the slide or the deck changes.
@@ -107,7 +107,7 @@ export function PptxEditor() {
             <span className="fx-label">Hoặc dùng bài mẫu</span>
             <div className="flex flex-wrap gap-2.5">
               {DEMOS.map((d) => (
-                <button key={d.name} className="fx-btn ghost" aria-pressed={deck?.name === d.name} onClick={() => void open(d.name, () => fetch(`/samples/${d.name}`).then((r) => r.arrayBuffer()), d.lang)}>
+                <button key={d.name} className="fx-btn ghost" aria-pressed={deck?.name === d.name} onClick={() => void open(d.name, () => fetch(`/samples/${d.name}`).then((r) => r.arrayBuffer()))}>
                   {d.label}
                 </button>
               ))}
@@ -118,7 +118,7 @@ export function PptxEditor() {
               </p>
             )}
             {status && <p className="text-sm text-[var(--orgd)]" role="status">{status}</p>}
-            <Link href={`/?plan=pro&lang=${deck?.lang ?? "vi"}`} className="fx-btn justify-self-start">
+            <Link href="/?plan=pro" className="fx-btn justify-self-start">
               Vào lớp với cô 3D
             </Link>
           </div>

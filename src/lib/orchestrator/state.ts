@@ -104,7 +104,7 @@ export function initialState(): LessonState {
     explanations: {},
     narration: emptyNarration,
     feed: [],
-    settings: { rate: 1, volume: 0.8, voiceURI: null, language: "vi", uiLanguage: "vi", difficulty: "intermediate", waitSeconds: 8 },
+    settings: { rate: 1, volume: 0.8, voiceURI: null, language: "en", uiLanguage: "en", difficulty: "intermediate", waitSeconds: 8 },
     voices: [],
     engine: "simulated",
     resumeCountdown: null,

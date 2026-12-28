@@ -88,7 +88,7 @@ const TOOLS: { stage: string; body: string; tone: string; items: { label: string
     body: "Cô giáo AI đứng lớp theo kịch bản đã duyệt.",
     tone: "bg-[#e7f6ee] text-[#1f8a55]",
     items: [
-      { label: "Lên lớp với cô giáo AI", body: "Cô giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh.", href: "/?plan=pro&lang=vi", Icon: BookOpenCheck },
+      { label: "Lên lớp với cô giáo AI", body: "Cô giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh.", href: "/?plan=pro", Icon: BookOpenCheck },
       { label: "Cô giáo 3D", body: "Xem, chỉnh giao diện cô giáo, tạo cô từ ảnh.", href: "/studio", Icon: UserRound },
     ],
   },

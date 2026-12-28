@@ -9,7 +9,7 @@
 //   voice-input.ts  spoken questions from the microphone
 //   messages.ts     status texts in the interface language
 // The UI subscribes to `getState()` snapshots via `subscribe()`.
-import type { Difficulty, Language, Plan, Slide, TextbookMaterial, TextbookPage, UiLanguage } from "@/lib/types";
+import type { Difficulty, Language, Plan, Slide, TextbookMaterial, TextbookPage } from "@/lib/types";
 import { lowerFirst, splitSentences, uid } from "@/lib/utils";
 import { KeywordRetriever } from "@/lib/rag/retriever";
 import type { TeachingModel } from "@/lib/ai/model";
@@ -148,10 +148,13 @@ export class LessonOrchestrator {
     this.narrator.cancelAll();
   }
 
-  /** Plan and interface language from the URL (?plan=pro&lang=en) or from the last visit. */
+  /**
+   * Plan from the URL (?plan=pro) or from the last visit. The class is in English; only a prepared
+   * lesson whose script is in Vietnamese opens in Vietnamese (&lang=vi&lesson=…).
+   */
   private restorePrefs() {
     if (typeof window === "undefined") return;
-    let saved: { plan?: Plan; ui?: UiLanguage } = {};
+    let saved: { plan?: Plan } = {};
     try {
       saved = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}");
     } catch {
@@ -159,16 +162,15 @@ export class LessonOrchestrator {
     }
     const params = new URLSearchParams(window.location.search);
     const plan = (params.get("plan") ?? saved.plan) as Plan | undefined;
-    const ui = (params.get("lang") ?? saved.ui) as UiLanguage | undefined;
     const patch: Partial<LessonState> = {};
     if (plan === "standard" || plan === "pro") patch.plan = plan;
-    if (ui === "vi" || ui === "en") patch.settings = { ...this.state.settings, uiLanguage: ui, language: ui };
+    if (params.has("lesson") && params.get("lang") === "vi") patch.settings = { ...this.state.settings, uiLanguage: "vi", language: "vi" };
     this.set({ ...patch, activity: MESSAGES[patch.settings?.uiLanguage ?? this.state.settings.uiLanguage].waitingMaterials });
   }
 
   private savePrefs() {
     try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ plan: this.state.plan, ui: this.state.settings.uiLanguage }));
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ plan: this.state.plan }));
     } catch {
       // Private mode or storage disabled: preferences just aren't remembered.
     }
@@ -567,15 +569,6 @@ export class LessonOrchestrator {
       engine = "browser";
     }
     this.set({ settings: { ...this.state.settings, voiceURI: uri }, engine });
-  }
-
-  /** Interface language (Vietnamese or English). The teaching language follows it. */
-  setUiLanguage(ui: UiLanguage) {
-    if (ui === this.state.settings.uiLanguage && ui === this.state.settings.language) return;
-    this.set({ settings: { ...this.state.settings, uiLanguage: ui } });
-    this.savePrefs();
-    this.setLanguage(ui);
-    if (!this.state.running && this.ready) this.set({ activity: this.core.activityForPhase() });
   }
 
   setLanguage(language: Language) {

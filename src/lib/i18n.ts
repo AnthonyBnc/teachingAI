@@ -9,7 +9,6 @@ const en = {
   planStandardHint: "Chat with the AI study cat. It waits for you and answers from the textbook.",
   planProHint: "The AI teacher teaches the lesson in a 3D classroom. Includes the chat features.",
   planLabel: "Plan (demo)",
-  uiLanguage: "Interface language",
   loadingLesson: "Loading lesson…",
   status: {
     idle: "Idle",
@@ -268,7 +267,6 @@ const vi: Strings = {
   planStandardHint: "Trò chuyện với mèo AI. Mèo chờ bạn hỏi và trả lời theo sách giáo khoa.",
   planProHint: "Giáo viên AI đứng lớp giảng bài trong lớp học 3D. Có đủ tính năng trò chuyện.",
   planLabel: "Gói (demo)",
-  uiLanguage: "Ngôn ngữ giao diện",
   loadingLesson: "Đang tải bài học…",
   status: { idle: "Sẵn sàng", preparing: "Đang chuẩn bị", teaching: "Đang giảng", listening: "Đang nghe", paused: "Tạm dừng", answering: "Đang trả lời" },
   chatStatus: { idle: "Sẵn sàng", preparing: "Sẵn sàng", teaching: "Đang nói", listening: "Đang nghe", paused: "Tạm dừng", answering: "Đang nghĩ" },

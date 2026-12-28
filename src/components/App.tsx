@@ -15,7 +15,7 @@ import { SettingsPane, SetupScreen, type Monitor } from "./SetupScreen";
 import { openProjectorWindow, hasSecondScreen, ProjectorHost } from "@/lib/projector";
 import { prefetchTeacherModel } from "@/lib/teacher-model";
 import { prefetchCatModel } from "@/lib/cat-model";
-import { AiEngineBadge, LanguageToggle } from "./AppControls";
+import { AiEngineBadge } from "./AppControls";
 import { VoicePicker } from "./VoicePicker";
 import { Button } from "./ui/button";
 import { Tip, TooltipProvider } from "./ui/tooltip";
@@ -258,7 +258,6 @@ function PresenterView({ placed, onEnd }: { placed: boolean; onEnd: () => void }
               <Settings2 className="!h-3.5 !w-3.5" /> {t.settings}
             </Button>
           )}
-          <LanguageToggle />
           <Button size="sm" variant="danger" className="h-8" onClick={onEnd}>
             <Square className="!h-3 !w-3" /> {t.present.end}
           </Button>
@@ -343,7 +342,6 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
             </Button>
           </Tip>
         )}
-        <LanguageToggle />
       </div>
     </header>
   );

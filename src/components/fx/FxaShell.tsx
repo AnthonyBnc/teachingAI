@@ -27,7 +27,7 @@ const NAV: { group?: string; items: NavItem[] }[] = [
   {
     group: "Lớp học",
     items: [
-      { href: "/?plan=pro&lang=vi", label: "Lên lớp với cô giáo AI", Icon: BookOpenCheck },
+      { href: "/?plan=pro", label: "Lên lớp với cô giáo AI", Icon: BookOpenCheck },
       { href: "/practice", label: "Luyện tập với mèo", Icon: Cat },
       { href: "/studio", label: "Cô giáo 3D", Icon: UserRound },
       { href: "#", label: "Quản lý lớp học", Icon: Users, soon: true },
