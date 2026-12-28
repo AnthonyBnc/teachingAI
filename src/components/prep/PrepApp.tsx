@@ -8,9 +8,9 @@ import Link from "next/link";
 import { parsePptx } from "@/lib/materials/pptx";
 import { loadEdits, saveEdit, splitLines, type SlideEdit } from "@/lib/prep/edits";
 import type { Slide } from "@/lib/types";
-import { FxHeader } from "../fx/FxHeader";
+import { FxaShell } from "../fx/FxaShell";
 import { speak, stopSpeaking } from "../practice/speech";
-import { LessonBuilder } from "./LessonBuilder";
+import { SessionList, SessionView } from "./Sessions";
 
 const DEMOS = [
   { name: "quang-hop-bai-giang-demo.pptx", label: "Bài mẫu: Quang hợp", lang: "vi" },
@@ -196,25 +196,14 @@ export function PptxEditor() {
   );
 }
 
-/** "Soạn bài": from a lesson plan or a finished script (default), or edit the script of an existing PowerPoint. */
+/** "Soạn bài với FelixAI": the list of lesson-prep sessions, or one session (?session=<id>). */
 export function PrepApp() {
-  const [mode, setMode] = useState<"plan" | "pptx">("plan");
-  return (
-    <div className="fx min-h-[100dvh]">
-      <FxHeader />
-      <main className="mx-auto max-w-[1360px] px-[clamp(16px,4vw,56px)] pb-20 pt-9">
-        <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Soạn bài</h1>
-        <p className="mt-3 max-w-[70ch] text-lg">Tải lên kế hoạch bài dạy, hoặc kịch bản dạy học thầy cô đã có. Với kế hoạch, AI đọc mục tiêu, hoạt động để thầy cô xác nhận, rồi viết kịch bản dạy học (slide, lời giảng, câu hỏi). Thầy cô sửa, duyệt, rồi cô giáo 3D đứng lớp theo đúng kịch bản đó.</p>
-        <div className="fx-seg my-6" role="tablist" aria-label="Cách soạn">
-          <button role="tab" aria-pressed={mode === "plan"} aria-selected={mode === "plan"} onClick={() => setMode("plan")}>
-            Từ kế hoạch hoặc kịch bản
-          </button>
-          <button role="tab" aria-pressed={mode === "pptx"} aria-selected={mode === "pptx"} onClick={() => setMode("pptx")}>
-            Từ PowerPoint có sẵn
-          </button>
-        </div>
-        {mode === "plan" ? <LessonBuilder /> : <PptxEditor />}
-      </main>
-    </div>
-  );
+  const [session, setSession] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => setSession(new URLSearchParams(window.location.search).get("session"));
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+  return <FxaShell>{session ? <SessionView key={session} id={session} /> : <SessionList />}</FxaShell>;
 }

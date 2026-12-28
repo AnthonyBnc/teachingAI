@@ -11,6 +11,7 @@ import { questionText, readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type L
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
 import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, type PrepLesson } from "@/lib/prep/workflow";
+import { SMART_MATH_META, SMART_MATH_PLAN, SMART_MATH_SCRIPT } from "@/lib/prep/samples";
 import { speak, stopSpeaking } from "../practice/speech";
 import { ConfirmStep } from "./ConfirmStep";
 
@@ -30,14 +31,25 @@ async function askAi<T>(body: object, signal?: AbortSignal): Promise<T> {
   return j;
 }
 
-export function LessonBuilder() {
+interface Props {
+  /** Inside a "phiên soạn bài": the lesson it holds, opened at once. */
+  lessonId?: string;
+  /** The session's title, subject and class, for a new lesson. */
+  defaults?: { title: string; subject: string; grade: string };
+  /** Each time the lesson is stored (so the session can link it). */
+  onLesson?(lesson: PrepLesson): void;
+  /** Inside a session: no list of other lessons, no "new lesson" button. */
+  embedded?: boolean;
+}
+
+export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }: Props = {}) {
   const [step, setStep] = useState<Step>("plan");
   const [tier, setTier] = useState<LessonTier>("standard");
   /** What the teacher starts from. */
   const [source, setSource] = useState<"plan" | "script">("plan");
   const own = source === "script";
   const [plan, setPlan] = useState("");
-  const [meta, setMeta] = useState({ title: "", subject: "", grade: "" });
+  const [meta, setMeta] = useState(defaults ?? { title: "", subject: "", grade: "" });
   const [status, setStatus] = useState("");
   const [over, setOver] = useState(false);
   const [lessons, setLessons] = useState<PrepLesson[]>([]);
@@ -59,7 +71,11 @@ export function LessonBuilder() {
   const pro = tier === "pro";
 
   useEffect(() => {
-    void store.list().then(setLessons);
+    void store.list().then((all) => {
+      setLessons(all);
+      const mine = lessonId ? all.find((l) => l.id === lessonId) : undefined;
+      if (mine) openLesson(mine);
+    });
     return () => {
       running.current?.abort();
       stopSpeaking();
@@ -84,6 +100,7 @@ export function LessonBuilder() {
   const keep = (l: PrepLesson) => {
     open.current = l;
     setLesson(l);
+    onLesson?.(l);
     store.save(l).catch(() => setStatus("Trình duyệt không lưu được bài này (bộ nhớ đầy hoặc bị chặn). Hãy tải học liệu về máy trước khi đóng trang."));
   };
   const showScript = (l: PrepLesson) => {
@@ -405,7 +422,7 @@ export function LessonBuilder() {
     return (
       <section>
         {steps}
-        {lesson && (
+        {lesson && !embedded && (
           <div className="mb-5 flex flex-wrap items-center gap-3 text-sm">
             <span>
               Đang sửa {own ? "kịch bản gốc" : "kế hoạch"} của bài <b>{lesson.data.title}</b>.
@@ -462,6 +479,9 @@ export function LessonBuilder() {
             <button className="fx-btn ghost justify-self-start" onClick={() => (setPlan(own ? SAMPLE_SCRIPT : SAMPLE_PLAN), setMeta(own ? { title: "Vòng tuần hoàn của nước", subject: "Khoa học", grade: "Lớp 5" } : { title: "Quang hợp ở thực vật", subject: "Sinh học", grade: "Lớp 11" }), setStatus(""))}>
               {own ? "Dùng kịch bản mẫu: Vòng tuần hoàn của nước" : "Dùng kế hoạch mẫu: Quang hợp"}
             </button>
+            <button className="fx-btn ghost justify-self-start" onClick={() => (setPlan(own ? SMART_MATH_SCRIPT : SMART_MATH_PLAN), setMeta(SMART_MATH_META), setStatus(""))}>
+              {own ? "Dùng kịch bản mẫu: Smart Math 1 – Numbers 0 to 5" : "Dùng kế hoạch mẫu: Smart Math 1 – Numbers 0 to 5"}
+            </button>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="grid gap-1">
                 <span className="fx-label text-sm">Tên bài</span>
@@ -493,7 +513,7 @@ export function LessonBuilder() {
             </button>
           </div>
         </div>
-        {lessons.length > 0 && (
+        {lessons.length > 0 && !embedded && (
           <div className="mt-9 border-t-2 border-[var(--navy)] pt-6">
             <h2 className="mb-3 text-2xl font-extrabold">Bài đã soạn</h2>
             <ul className="grid gap-2">

@@ -2,8 +2,8 @@
 // The question-and-answer activity: the cat asks, the student answers (or asks back), the cat
 // grades and explains, and the results are kept at the end.
 import { useCallback, useState } from "react";
-import { DEMO_CONTEXT, DEMO_QUESTIONS, DEMO_TOPIC, gradeLocally, matchOption, type PracticeQuestion } from "@/lib/practice/bank";
-import { askCat, checkAnswer, generateQuestions, isDemo } from "./api";
+import { gradeLocally, matchOption, type PracticeQuestion } from "@/lib/practice/bank";
+import { askCat, checkAnswer, generateQuestions } from "./api";
 import { saveHistory, scoreLine } from "./results";
 import type { ActivityDeps, QuizPhase, QuizResult } from "./types";
 
@@ -11,7 +11,7 @@ import type { ActivityDeps, QuizPhase, QuizResult } from "./types";
 const looksLikeQuestion = (text: string) =>
   /\?\s*$|^(tại sao|vì sao|sao |cho mình hỏi|mèo ơi|giải thích|là gì|thế nào|như thế nào|nghĩa là gì)|( là gì| thế nào| như nào| nghĩa là gì)\s*$/i.test(text.trim());
 
-export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: ActivityDeps) {
+export function useQuiz({ cat, stopMic, listenNext, clearInput, plus, bank }: ActivityDeps) {
   const [phase, setPhase] = useState<QuizPhase>("setup");
   const [topic, setTopic] = useState("");
   const [useDemo, setUseDemo] = useState(true);
@@ -24,7 +24,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: Activity
   const q = questions[index] as PracticeQuestion | undefined;
   const last = results[results.length - 1];
   const score = results.filter((r) => r.correct).length;
-  const context = isDemo(questions) ? DEMO_CONTEXT : "";
+  const context = questions === bank.questions ? bank.context : "";
 
   const ask = useCallback(
     async (list: PracticeQuestion[], i: number) => {
@@ -44,8 +44,8 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: Activity
   const start = async () => {
     setResults([]);
     if (!plus || useDemo || !topic.trim()) {
-      setQuestions(DEMO_QUESTIONS);
-      return void ask(DEMO_QUESTIONS, 0);
+      setQuestions(bank.questions);
+      return void ask(bank.questions, 0);
     }
     setPhase("loading");
     cat.setLine(`Đợi mình chút, mình đang soạn câu hỏi về "${topic.trim()}"…`);
@@ -54,9 +54,9 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: Activity
       setQuestions(generated);
       return void ask(generated, 0);
     }
-    setQuestions(DEMO_QUESTIONS);
-    await cat.say("Mình chưa soạn được câu hỏi cho chủ đề này, nên mình ôn bài Quang hợp với bạn nhé!");
-    void ask(DEMO_QUESTIONS, 0);
+    setQuestions(bank.questions);
+    await cat.say(`Mình chưa soạn được câu hỏi cho chủ đề này, nên mình ôn bài ${bank.title} với bạn nhé!`);
+    void ask(bank.questions, 0);
   };
 
   /** The student asks the cat something; it answers (hinting only), then asks the question again. */
@@ -113,7 +113,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: Activity
     cat.hush();
     if (index + 1 < questions.length) return ask(questions, index + 1);
     setPhase("done");
-    saveHistory(useDemo ? DEMO_TOPIC : topic, results);
+    saveHistory(useDemo ? bank.title : topic, results);
     await cat.say(scoreLine(score, questions.length));
   };
 
@@ -137,7 +137,7 @@ export function useQuiz({ cat, stopMic, listenNext, clearInput, plus }: Activity
   /** Reads the question (or the feedback) again. */
   const repeat = () => void cat.say(phase === "feedback" && last ? last.feedback : (q?.prompt ?? cat.line));
 
-  return { hint, retryWrong, wrongCount, aiTopic, phase, topic, setTopic, useDemo, setUseDemo, questions, index, q, results, last, score, lastReply, askMode, setAskMode, start, submit, next, changeTopic, resumeLine, repeat };
+  return { bank, hint, retryWrong, wrongCount, aiTopic, phase, topic, setTopic, useDemo, setUseDemo, questions, index, q, results, last, score, lastReply, askMode, setAskMode, start, submit, next, changeTopic, resumeLine, repeat };
 }
 
 export type Quiz = ReturnType<typeof useQuiz>;

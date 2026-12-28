@@ -23,4 +23,14 @@ export interface ActivityDeps {
   clearInput(): void;
   /** Plus plan: AI topics, AI grading and asking the cat. */
   plus: boolean;
+  /** The set to practise: the demo lesson, or one the teacher made in "Soạn bài". */
+  bank: Bank;
+}
+
+export interface Bank {
+  title: string;
+  /** Under the title, e.g. "6 câu · Sinh học 11". */
+  meta: string;
+  questions: import("@/lib/practice/bank").PracticeQuestion[];
+  context: string;
 }

@@ -1,18 +1,12 @@
 "use client";
-// The start page (FelixAI look). The menu at the top already leads to each part of the app, so
-// this page doesn't repeat it: it says what FelixAI does, how a lesson goes from the teacher's
-// plan to the 3D teacher in class, and what the basic and upgraded plans include.
-import { useState } from "react";
+// The start page, as felixai.vn's "Tổng quan": a greeting, what has been made, the AI tools by
+// stage of the lesson, the work to pick up again, and what the two plans include.
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FxHeader } from "./fx/FxHeader";
+import { FxaShell, FxaTop } from "./fx/FxaShell";
+import { BookOpenCheck, Cat, FileText, Presentation, UserRound } from "lucide-react";
+import { listSessions, type PrepSession } from "@/lib/prep/sessions";
 import { speak, stopSpeaking } from "./practice/speech";
-
-const STEPS = [
-  { n: "1", title: "Tải kế hoạch bài dạy", body: "File Word, PDF hoặc dán nội dung giáo án." },
-  { n: "2", title: "AI soạn bài giảng", body: "Slide, lời cô giảng và câu hỏi kiểm tra, bám đúng kế hoạch." },
-  { n: "3", title: "Thầy cô xem, sửa", body: "Nghe thử từng slide, sửa lời giảng, câu hỏi, đáp án." },
-  { n: "4", title: "Cô giáo 3D đứng lớp", body: "Giảng, chỉ bảng, đặt câu hỏi và trả lời học sinh." },
-];
 
 const PLANS: { area: string; rows: [string, string, string][] }[] = [
   {
@@ -39,6 +33,12 @@ const PLANS: { area: string; rows: [string, string, string][] }[] = [
 
 export function Landing() {
   const [playing, setPlaying] = useState(false);
+  const [sessions, setSessions] = useState<PrepSession[]>([]);
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    setSessions(listSessions());
+    setToday(new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+  }, []);
   const hello = async () => {
     if (playing) {
       stopSpeaking();
@@ -49,74 +49,142 @@ export function Landing() {
     setPlaying(false);
   };
 
-  return (
-    <div className="fx min-h-[100dvh]">
-      <FxHeader />
-      <main>
-        {/* hero */}
-        <section className="fx-wall-bg grid overflow-hidden md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <div className="grid content-center gap-5 px-[clamp(16px,4vw,56px)] py-12">
-            <h1 className="text-[clamp(2.2rem,4.6vw,4.2rem)] font-black uppercase">Cô giáo AI đứng lớp, mèo AI ôn bài ở nhà</h1>
-            <p className="max-w-[52ch] text-lg">Thầy cô đưa kế hoạch bài dạy, FelixAI soạn bài giảng và học liệu, rồi cô giáo 3D giảng trên lớp. Về nhà, học sinh ôn lại cùng mèo AI bằng giọng nói.</p>
-            <div className="flex flex-wrap gap-2.5">
-              <Link href="/prep" className="fx-btn">
-                Bắt đầu soạn bài
-              </Link>
-              <button className="fx-btn ghost bg-white/40" onClick={() => void hello()}>
-                {playing ? "Dừng" : "Nghe cô giáo chào"}
-              </button>
-            </div>
-          </div>
-          <div className="grid items-end justify-items-center px-3 md:min-h-[460px] md:pr-6">
-            {/* One picture of the two together, standing on the section's bottom edge. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/teacher/teacher-cat.webp" width={1500} height={888} alt="Cô giáo và mèo AI đập tay nhau bên bàn học" className="block h-auto w-full max-w-[760px]" />
-          </div>
-        </section>
+  const sets = sessions.reduce((n, s) => n + s.practice.length, 0);
+  const stats = [
+    { label: "Phiên soạn bài", n: sessions.length, href: "/prep" },
+    { label: "Bài có kịch bản", n: sessions.filter((s) => s.lessonId).length, href: "/prep" },
+    { label: "Bộ luyện tập với mèo", n: sets, href: "/prep" },
+  ];
+  const TOOLS: { stage: string; body: string; items: { label: string; body: string; href: string; Icon: typeof FileText; color: string }[] }[] = [
+    {
+      stage: "Chuẩn bị bài giảng",
+      body: "Soạn kế hoạch, kịch bản và học liệu trước giờ lên lớp.",
+      items: [
+        { label: "Soạn bài từ kế hoạch", body: "AI đọc kế hoạch bài dạy, viết kịch bản giảng theo từng hoạt động.", href: "/prep", Icon: FileText, color: "text-[#3b82f6]" },
+        { label: "Slide bài giảng có sẵn", body: "Mở PowerPoint, soạn lời cô giảng cho từng slide.", href: "/prep", Icon: Presentation, color: "text-[#f59e0b]" },
+      ],
+    },
+    {
+      stage: "Tổ chức lớp học",
+      body: "Cô giáo AI đứng lớp theo kịch bản đã duyệt.",
+      items: [
+        { label: "Lên lớp với cô giáo AI", body: "Xem bài mẫu: cô giảng, chỉ bảng, hỏi và trả lời học sinh.", href: "/?plan=pro&lang=vi", Icon: BookOpenCheck, color: "text-[#1e6149]" },
+        { label: "Cô giáo 3D", body: "Xem, chỉnh giao diện cô giáo, tạo cô từ ảnh.", href: "/studio", Icon: UserRound, color: "text-[#7a5bd6]" },
+      ],
+    },
+    {
+      stage: "Học tập và luyện tập",
+      body: "Học sinh ôn bài ở nhà cùng mèo AI.",
+      items: [{ label: "Luyện tập với mèo", body: "Hỏi đáp bằng giọng nói, flashcard, gói cơ bản hoặc nâng cấp.", href: "/practice?plan=standard", Icon: Cat, color: "text-[#a9560c]" }],
+    },
+  ];
 
-        {/* how a lesson goes */}
-        <section className="px-[clamp(16px,4vw,56px)] py-12">
-          <h2 className="text-[clamp(1.6rem,3vw,2.4rem)] font-extrabold uppercase">Từ giáo án đến tiết học</h2>
-          <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((s) => (
-              <li key={s.n} className="rounded-[10px] border-2 border-[var(--navy)] bg-white p-5">
-                <span className="fx-display text-3xl font-black text-[var(--org)]">{s.n}</span>
-                <p className="mt-1 text-lg font-bold">{s.title}</p>
-                <p className="fx-muted mt-1">{s.body}</p>
+  return (
+    <FxaShell>
+      <FxaTop>Tổng quan</FxaTop>
+      <section className="fxa-panel mb-5 grid overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+        <div className="grid content-center gap-3 p-6">
+          <h1 className="text-[26px] font-bold">Xin chào, Thầy/Cô 👋</h1>
+          <p className="text-[var(--mut)] first-letter:uppercase">{today && `Hôm nay là ${today}`}</p>
+          <p className="mt-2 text-lg font-semibold">Thầy/Cô muốn chuẩn bị gì cho tiết dạy hôm nay?</p>
+          <div className="flex flex-wrap gap-2.5">
+            <Link href="/prep" className="fx-btn">
+              Soạn kế hoạch bài dạy
+            </Link>
+            <button className="fx-btn ghost" onClick={() => void hello()}>
+              {playing ? "Dừng" : "Nghe cô giáo chào"}
+            </button>
+          </div>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/teacher/teacher-cat.webp" width={1500} height={888} alt="Cô giáo và mèo AI đập tay nhau bên bàn học" className="block h-full max-h-[300px] w-full object-cover object-center" />
+      </section>
+
+      <ul className="mb-6 grid gap-4 sm:grid-cols-3">
+        {stats.map((x, i) => (
+          <li key={x.label}>
+            <Link href={x.href} className={`fxa-card grid gap-1 p-5 ${["bg-[#fae4d6]", "bg-[#e5f1ef]", "bg-[#e8e2fc]"][i]}`}>
+              <span className="text-[15px] text-[#4b5563]">{x.label}</span>
+              <span className="text-[34px] font-bold leading-none">{x.n}</span>
+              <span className="text-sm font-semibold text-[var(--tl)]">Tạo mới</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <section className="fxa-panel mb-6 p-5">
+        <h2 className="text-[20px] font-semibold">Trợ giảng AI</h2>
+        <p className="mb-4 text-[var(--mut)]">Các công cụ AI hỗ trợ thầy cô, dùng được ngay.</p>
+        <div className="grid gap-5 lg:grid-cols-3">
+          {TOOLS.map((g, i) => (
+            <div key={g.stage} className="grid content-start gap-2">
+              <p className="flex items-center gap-2 font-semibold">
+                <span className="grid h-6 w-6 place-content-center rounded-full bg-[var(--tl)] text-xs text-white">{i + 1}</span>
+                {g.stage} <span className="font-normal text-[var(--mut)]">({g.items.length})</span>
+              </p>
+              <p className="text-sm text-[var(--mut)]">{g.body}</p>
+              {g.items.map((t) => (
+                <Link key={t.label} href={t.href} className="flex items-start gap-3 rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 hover:bg-[#f7f9f9]">
+                  <t.Icon className={`mt-0.5 h-5 w-5 shrink-0 ${t.color}`} />
+                  <span>
+                    <span className="block font-semibold">{t.label}</span>
+                    <span className="block text-sm text-[var(--mut)]">{t.body}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {sessions.length > 0 && (
+        <section className="fxa-panel mb-6 p-5">
+          <h2 className="mb-3 text-[20px] font-semibold">Tiếp tục công việc</h2>
+          <ul className="grid gap-2">
+            {sessions.slice(0, 4).map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--line)] px-4 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{s.title}</span>
+                  <span className="text-sm text-[var(--mut)]">
+                    {s.grade} · {s.subject} · cập nhật {new Date(s.updatedAt).toLocaleDateString("vi-VN")}
+                  </span>
+                </span>
+                <Link href={`/prep?session=${s.id}`} className="fx-btn ghost !min-h-9">
+                  Tiếp tục
+                </Link>
               </li>
             ))}
-          </ol>
+          </ul>
         </section>
+      )}
 
-        {/* plans */}
-        <section className="fx-grid-bg px-[clamp(16px,4vw,56px)] py-12">
-          <h2 className="text-[clamp(1.6rem,3vw,2.4rem)] font-extrabold uppercase">Gói cơ bản và gói nâng cấp</h2>
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            {PLANS.map((p) => (
-              <div key={p.area} className="overflow-hidden rounded-[10px] border-2 border-[var(--navy)] bg-white">
-                <table className="w-full text-left text-[15px]">
-                  <thead className="bg-[var(--navy)] text-white">
-                    <tr>
-                      <th className="px-4 py-2.5">{p.area}</th>
-                      <th className="px-4 py-2.5">Cơ bản</th>
-                      <th className="px-4 py-2.5">Nâng cấp</th>
+      <section className="fxa-panel p-5">
+        <h2 className="mb-4 text-[20px] font-semibold">Gói cơ bản và gói nâng cấp</h2>
+        <div className="grid gap-5 lg:grid-cols-2">
+          {PLANS.map((p) => (
+            <div key={p.area} className="overflow-hidden rounded-xl border border-[var(--line)]">
+              <table className="w-full text-left text-[15px]">
+                <thead className="bg-[var(--tl)] text-white">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">{p.area}</th>
+                    <th className="px-4 py-2.5 font-semibold">Cơ bản</th>
+                    <th className="px-4 py-2.5 font-semibold">Nâng cấp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.rows.map(([f, a, b]) => (
+                    <tr key={f} className="border-t border-[var(--line)] align-top">
+                      <td className="px-4 py-2.5">{f}</td>
+                      <td className="px-4 py-2.5">{a}</td>
+                      <td className="px-4 py-2.5 font-semibold">{b}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {p.rows.map(([f, a, b]) => (
-                      <tr key={f} className="border-t border-[var(--rule)] align-top">
-                        <td className="px-4 py-2.5">{f}</td>
-                        <td className="px-4 py-2.5">{a}</td>
-                        <td className="px-4 py-2.5 font-semibold">{b}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-    </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      </section>
+    </FxaShell>
   );
 }

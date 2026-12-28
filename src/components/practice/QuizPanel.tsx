@@ -16,22 +16,26 @@ interface Props {
   setAutoListen(v: boolean): void;
   plus: boolean;
   onUnlock(): void;
+  /** Opens the exercise library. */
+  onLibrary(): void;
 }
 
-export function QuizPanel({ quiz, mic, reply, setReply, autoListen, setAutoListen, plus, onUnlock }: Props) {
+export function QuizPanel({ quiz, mic, reply, setReply, autoListen, setAutoListen, plus, onUnlock, onLibrary }: Props) {
   const { phase, q, last } = quiz;
 
   if (phase === "setup")
     return (
       <div className="flex flex-col gap-3">
         <div className="grid gap-2 sm:grid-cols-2">
-          <button
-            onClick={() => quiz.setUseDemo(true)}
-            className={cn("rounded-2xl border-2 px-4 py-3 text-left", quiz.useDemo ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-slate-300")}
-          >
-            <div className="font-semibold">Bài mẫu: Quang hợp</div>
-            <div className="text-sm text-slate-500">6 câu · Sinh học 11</div>
-          </button>
+          <div className={cn("flex items-start justify-between gap-2 rounded-2xl border-2 px-4 py-3", quiz.useDemo ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-slate-300")}>
+            <button onClick={() => quiz.setUseDemo(true)} className="min-w-0 flex-1 text-left">
+              <div className="font-semibold">{quiz.bank.title}</div>
+              <div className="text-sm text-slate-500">{quiz.bank.meta}</div>
+            </button>
+            <button onClick={onLibrary} className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Chọn từ kho bài tập
+            </button>
+          </div>
           {!plus ? (
             <button onClick={onUnlock} className="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/60 px-4 py-2.5 text-left hover:bg-amber-50">
               <div className="flex items-center gap-1.5 font-semibold">
@@ -137,7 +141,11 @@ export function QuizPanel({ quiz, mic, reply, setReply, autoListen, setAutoListe
           </button>
         )}
         {plus && !quiz.askMode && (
-          <button onClick={() => void quiz.hint()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-200 disabled:opacity-60">
+          <button
+            onClick={() => void quiz.hint()}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-200 disabled:opacity-60"
+          >
             <Lightbulb className="h-4 w-4" /> Gợi ý
           </button>
         )}
@@ -192,8 +200,8 @@ function QuizResults({ quiz, plus }: { quiz: Quiz; plus: boolean }) {
         )}
         {plus && (
           <button onClick={() => downloadCsv(quiz.results)} className="flex h-11 items-center gap-1.5 rounded-2xl border-2 border-slate-200 px-5 font-semibold text-slate-700 hover:border-slate-300">
-          <Download className="h-4 w-4" /> Tải câu trả lời (CSV)
-        </button>
+            <Download className="h-4 w-4" /> Tải câu trả lời (CSV)
+          </button>
         )}
         <button onClick={quiz.changeTopic} className="flex h-11 items-center rounded-2xl px-4 font-medium text-slate-600 hover:bg-slate-100">
           Đổi chủ đề

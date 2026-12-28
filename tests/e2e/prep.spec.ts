@@ -18,6 +18,15 @@ const written = [
   activity("a2", "Củng cố", 40, [{ title: "Củng cố", bullets: ["Tóm tắt"], teach: ["Chúng ta đã học xong."] }]),
 ];
 
+/** As on felixai.vn: a new lesson-prep session for a class, then its lesson plan and teaching script. */
+async function newSession(page: Page) {
+  await page.goto("/prep");
+  await page.getByRole("button", { name: "Tạo phiên soạn bài mới" }).click();
+  await page.getByLabel("Lớp học *").selectOption("Lớp 11");
+  await page.getByRole("button", { name: "Bắt đầu soạn" }).click();
+  await page.getByRole("button", { name: /Kế hoạch bài dạy & kịch bản giảng/ }).click();
+}
+
 /** Stubs the AI and walks to the written script. */
 async function toScript(page: Page, pro: boolean) {
   const asked: { task: string; data?: typeof data }[] = [];
@@ -32,9 +41,9 @@ async function toScript(page: Page, pro: boolean) {
     };
     return r.fulfill({ json: replies[body.task] });
   });
-  await page.goto("/prep");
+  await newSession(page);
   if (pro) await page.getByRole("button", { name: "Gói nâng cấp" }).click();
-  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
   await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
   await expect(page.getByText("Kế hoạch chưa ghi học liệu.")).toBeVisible();
   await expect(page.getByText("5 phút là AI đề xuất")).toBeVisible();
@@ -144,14 +153,15 @@ test("the confirmed content is what the script is written from; edits, AI change
   await expect(teach).toHaveValue("Chào các em.");
   await expect(page.getByRole("button", { name: "Duyệt kịch bản" })).toBeEnabled();
 
-  // The lesson is still there after a reload, and can be deleted.
+  // The lesson is still in its session after a reload ("Đã tạo"), and goes with the session.
   await page.reload();
-  await page.getByRole("button", { name: "Mở bài Quang hợp ở lá" }).click();
+  await page.getByRole("tab", { name: "Đã tạo" }).click();
+  await page.getByRole("button", { name: "Mở" }).click();
   await expect(page.getByText("Các phiên bản (4)")).toBeVisible();
-  await page.getByRole("button", { name: "Kế hoạch và các bài" }).click();
+  await page.getByRole("button", { name: "Soạn bài với FelixAI" }).click();
   page.on("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Xóa bài Quang hợp ở lá" }).click();
-  await expect(page.getByText("Bài đã soạn")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Xóa phiên/ }).click();
+  await expect(page.getByText("Tìm thấy 0 phiên")).toBeVisible();
 });
 
 test("without AI, the plan's own headings give a draft that can be approved; an earlier lesson is kept", async ({ page }) => {
@@ -161,12 +171,14 @@ test("without AI, the plan's own headings give a draft that can be approved; an 
     localStorage.setItem("generated-lesson:cu.lesson", JSON.stringify({ name: "cu.lesson", title: "Bài cũ", subject: "", grade: "", objectives: ["Một"], tier: "standard", plan: "Kế hoạch cũ", slides: [{ title: "Slide cũ", bullets: [], teach: ["Xin chào."] }], createdAt: 1, by: "ai" }));
   });
   await page.route("**/api/lesson", (r) => r.fulfill({ status: 503, json: { error: "not configured" } }));
+  // The earlier lesson gets a session of its own.
   await page.goto("/prep");
-  await page.getByRole("button", { name: "Mở bài Bài cũ" }).click();
+  await page.getByRole("button", { name: /^Bài cũ/ }).click();
+  await page.getByRole("tab", { name: "Đã tạo" }).click();
+  await page.getByRole("button", { name: "Mở" }).click();
   await expect(page.getByRole("button", { name: "Slide cũ" })).toBeVisible();
-  await page.getByRole("button", { name: "Kế hoạch và các bài" }).click();
-  await page.getByRole("button", { name: "Soạn bài mới" }).click();
-  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await newSession(page);
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
   await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
   await expect(page.getByText(/thiếu GEMINI_API_KEY/)).toBeVisible();
   await confirmContent(page);
@@ -184,9 +196,9 @@ test("a teacher who already has a script starts from it: no rewriting, straight 
     const said = ["Chào các em! Sáng nay trên lá cây có những giọt sương, các em có thấy không?", "Một câu AI tự thêm vào."];
     return r.fulfill({ json: { data: { ...data, title: "Nước", warnings: [], activities: [data.activities[0]] }, activities: [{ ...activity("a1", "Khởi động", 5, [{ title: "Khởi động", bullets: ["Sương"], teach: said }]) }] } });
   });
-  await page.goto("/prep");
+  await newSession(page);
   await page.getByRole("button", { name: "Kịch bản dạy học", exact: true }).click();
-  await page.getByRole("button", { name: /Dùng kịch bản mẫu/ }).click();
+  await page.getByRole("button", { name: /Dùng kịch bản mẫu: Vòng/ }).click();
   await page.getByRole("button", { name: "Dựng bài từ kịch bản" }).click();
 
   // What the AI added and left out is listed until the teacher has seen it.
@@ -219,9 +231,9 @@ test("an issue leads to its box, which blinks for a moment", async ({ page }) =>
     };
     return r.fulfill({ json: replies[task] });
   });
-  await page.goto("/prep");
+  await newSession(page);
   await page.getByRole("button", { name: "Gói nâng cấp" }).click();
-  await page.getByRole("button", { name: /Dùng kế hoạch mẫu/ }).click();
+  await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
   await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
   await confirmContent(page);
 
@@ -243,4 +255,33 @@ test("an issue leads to its box, which blinks for a moment", async ({ page }) =>
   await expect(answer).toBeFocused();
   await expect(answer).toHaveValue("Oxi");
   expect(await answer.evaluate(blinking)).toBe(1);
+});
+
+test("a session's approved script goes to the class and its questions to the cat", async ({ page }) => {
+  await toScript(page, false);
+  await confirmContent(page);
+  await page.getByRole("button", { name: "Duyệt kịch bản" }).click();
+  await page.getByRole("tab", { name: "Loại học liệu" }).click();
+  await page.getByRole("button", { name: /Luyện tập với mèo/ }).click();
+  await expect(page.getByText("Quang hợp thải ra khí gì?")).toBeVisible();
+  await page.getByRole("tab", { name: "Đã tạo" }).click();
+  await expect(page.getByText(/^Luyện tập với mèo: /)).toBeVisible();
+  await page.getByRole("tab", { name: "Kết quả" }).click();
+  await page.getByRole("link", { name: "Mở gói cơ bản" }).click();
+  await expect(page).toHaveURL(/\/practice\?plan=standard&set=/);
+  await expect(page.getByText(/bài thầy cô giao/)).toBeVisible();
+});
+
+test("the cat practises an exercise picked from the library: FelixAI's, the originals, or the teacher's own", async ({ page }) => {
+  await page.goto("/practice?plan=standard");
+  await page.getByRole("button", { name: "Chọn từ kho bài tập" }).click();
+  const library = page.getByRole("dialog", { name: "Kho bài tập" });
+  await library.getByRole("button", { name: /^FelixAI soạn/ }).click();
+  await expect(library.getByText(/Chưa kết nối kho felixai.vn/)).toBeVisible();
+  await library.getByRole("button", { name: /^Học liệu gốc/ }).click();
+  await library.getByRole("listitem").filter({ hasText: "Numbers from 0 to 5" }).getByRole("button", { name: "Luyện tập" }).click();
+  await expect(library).toHaveCount(0);
+  await expect(page.getByText(/Mình ôn bài “Smart Math 1/)).toBeVisible();
+  await page.getByRole("button", { name: "Bắt đầu luyện tập" }).click();
+  await expect(page.getByText("Số 0 trong tiếng Anh là gì?").first()).toBeVisible();
 });

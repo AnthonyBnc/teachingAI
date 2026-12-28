@@ -8,7 +8,7 @@ import { DEFAULT_LOOK, OUTFIT_COLOR, savedLook, saveLook, type TeacherLook } fro
 import { readPhoto, type PhotoFeatures } from "@/lib/teacher-photo";
 import type { GestureName } from "@/lib/teacher-rig";
 import { TeacherViewer } from "@/lib/teacher-viewer";
-import { FxHeader } from "../fx/FxHeader";
+import { FxaShell, FxaTop } from "../fx/FxaShell";
 import { mouthOpen, speak, stopSpeaking } from "../practice/speech";
 
 const GESTURE_BUTTONS: [GestureName, string][] = [
@@ -213,11 +213,9 @@ export function StudioApp() {
   const ready = state === "ready";
   const canPick = consent && ready && !busy;
   return (
-    <div className="fx min-h-[100dvh]">
-      <FxHeader />
-      <main className="mx-auto max-w-[1360px] px-[clamp(16px,4vw,56px)] pb-20 pt-9">
-        <h1 className="text-[clamp(1.8rem,3.6vw,3rem)] font-extrabold uppercase">Cô giáo 3D</h1>
-        <div className="mt-7 grid gap-10 lg:grid-cols-2">
+    <FxaShell>
+        <FxaTop>Cô giáo 3D</FxaTop>
+        <div className="mt-2 grid gap-10 lg:grid-cols-2">
           <div className="relative h-[min(680px,74vh)] overflow-hidden rounded-[10px] lg:sticky lg:top-5" style={{ background: "linear-gradient(var(--wall) 0 82%, var(--wain) 82%)" }} data-testid="studio-teacher" data-state={state} data-gesture={gesture}>
             <div ref={host} className="absolute inset-0 cursor-grab touch-pan-y active:cursor-grabbing" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => (drag.current = null)} aria-label="Cô giáo 3D, kéo ngang để xoay" role="img" />
             {!ready && <p className="absolute inset-0 grid place-items-center p-6 text-center font-semibold">{state === "error" ? "Không tải được cô giáo 3D. Hãy tải lại trang." : "Đang tải cô giáo 3D…"}</p>}
@@ -336,8 +334,7 @@ export function StudioApp() {
             </div>
           </div>
         </div>
-      </main>
-    </div>
+    </FxaShell>
   );
 }
 
