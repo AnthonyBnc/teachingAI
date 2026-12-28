@@ -7,6 +7,7 @@
 // measures the loudness of the audio so the teacher's and the cat's lips follow the real voice.
 
 import type { SpeakCallbacks, SpeakOptions, SpeechBackend, UtteranceHandle } from "./narrator";
+import { LoudnessMeter } from "./meter";
 
 /** GET /api/tts */
 export interface TtsStatus {
@@ -47,9 +48,7 @@ export class ServerSpeechBackend implements SpeechBackend {
   readonly kind = "server" as const;
   readonly buffered = true;
   private cache = new Map<string, Promise<Blob>>();
-  private ctx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private samples: Float32Array<ArrayBuffer> | null = null;
+  private meter = new LoudnessMeter();
   private playing = false;
   private failed = false;
 
@@ -69,13 +68,7 @@ export class ServerSpeechBackend implements SpeechBackend {
   }
 
   level(): number {
-    if (!this.playing || !this.analyser || !this.samples) return 0;
-    this.analyser.getFloatTimeDomainData(this.samples);
-    let sum = 0;
-    for (let i = 0; i < this.samples.length; i++) sum += this.samples[i] * this.samples[i];
-    const rms = Math.sqrt(sum / this.samples.length);
-    // Speech RMS is roughly 0.02 (quiet) to 0.25 (loud).
-    return Math.min(1, Math.max(0, (rms - 0.01) * 5));
+    return this.playing ? this.meter.level() : 0;
   }
 
   speak(text: string, opts: SpeakOptions, cb: SpeakCallbacks): UtteranceHandle {
@@ -136,7 +129,7 @@ export class ServerSpeechBackend implements SpeechBackend {
         audio.src = url;
         audio.playbackRate = rate;
         audio.volume = opts.volume;
-        await this.connect(audio);
+        await this.meter.connect(audio);
         if (!live) return;
         audio.onended = () => {
           if (!live) return;
@@ -221,30 +214,6 @@ export class ServerSpeechBackend implements SpeechBackend {
       throw new TtsError(err instanceof Error ? err.message : String(err));
     } finally {
       clearTimeout(timer);
-    }
-  }
-
-  /** Routes the audio through an analyser for lip sync, when Web Audio is allowed to run. */
-  private async connect(audio: HTMLAudioElement) {
-    try {
-      if (!this.ctx) {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Ctx) return;
-        this.ctx = new Ctx();
-        this.analyser = this.ctx.createAnalyser();
-        this.analyser.fftSize = 1024;
-        this.samples = new Float32Array(this.analyser.fftSize);
-        this.analyser.connect(this.ctx.destination);
-      }
-      if (this.ctx.state !== "running") {
-        // A suspended context would silence the audio routed through it: only connect once it runs.
-        const ctx: AudioContext = this.ctx;
-        await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
-        if ((ctx.state as AudioContextState) !== "running") return;
-      }
-      this.ctx.createMediaElementSource(audio).connect(this.analyser!);
-    } catch {
-      /* play the element directly; lips then follow the text */
     }
   }
 }

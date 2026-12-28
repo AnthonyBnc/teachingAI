@@ -59,6 +59,8 @@ const en = {
   switchedGemini: (label: string) => `Coordinator switched the instructor to ${label}. Applies from the next response.`,
   switchedSimulated: "Coordinator switched to the simulated instructor (no LLM). Applies from the next response.",
   piperVoiceName: (name: string): string => `NghiTTS · ${name}`,
+  recordedVoice: "Recorded for this lesson",
+  recordingFailed: (reason: string): string => `The voice recorded for this slide can't be played (${reason}). Another voice reads it.`,
   cloudFailed: (reason: string): string => `The AI voice can't be used right now (${reason}), so the browser's voice reads instead.`,
   ttsFailed: (reason: string) => `The VieNeu voice server is not answering (${reason}). Continuing with the browser voice.`,
   geminiUnusable: (reason: string) =>
@@ -175,6 +177,8 @@ const vi: Messages = {
   switchedGemini: (label) => `Điều phối viên đã chuyển giáo viên sang ${label}. Áp dụng từ câu trả lời tiếp theo.`,
   switchedSimulated: "Điều phối viên đã chuyển sang giáo viên mô phỏng (không dùng LLM). Áp dụng từ câu trả lời tiếp theo.",
   piperVoiceName: (name) => `NghiTTS · ${name}`,
+  recordedVoice: "Giọng đã tạo cho bài này",
+  recordingFailed: (reason) => `Không phát được giọng đã tạo cho slide này (${reason}). Giọng khác sẽ đọc thay.`,
   cloudFailed: (reason) => `Giọng AI tạm không dùng được (${reason}), giọng trình duyệt sẽ đọc thay.`,
   ttsFailed: (reason: string) => `Máy chủ giọng VieNeu không phản hồi (${reason}). Tiếp tục bằng giọng trình duyệt.`,
   geminiUnusable: (reason) => `Không dùng được Gemini (${reason}). Giáo viên mô phỏng đã trả lời thay và sẽ tiếp tục bài học. Sửa cấu hình máy chủ rồi tải lại trang, hoặc chọn lại Gemini để thử lại.`,

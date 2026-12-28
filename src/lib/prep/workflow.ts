@@ -103,6 +103,7 @@ export function toClassLesson(l: PrepLesson): GeneratedLesson | null {
     // Hints after a wrong answer are part of the Pro plan.
     slides: v.activities.flatMap((a) => a.parts.map((p) => (p.question && !pro ? { ...p, question: { prompt: p.question.prompt, options: p.question.options, answer: p.question.answer } } : p))),
     createdAt: v.at,
+    prepId: l.id,
     by: v.by === "draft" ? "draft" : "ai",
   };
 }

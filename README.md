@@ -72,7 +72,13 @@ For a production server, build first (`npm run build`, then `npm start`). Restar
 
 **Natural Vietnamese voice (optional).** By default the teacher speaks with the browser's voices. For the [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) voice, run the small Python service in `tts-server/` and set `VIENEU_TTS_URL` in `.env.local`. Its voices then appear in **Setup → Giọng đọc**, and the lips follow the real audio. If the service stops answering, the browser voice takes over. See [tts-server/README.md](tts-server/README.md).
 
-**Keep the key secret.** It is read only by the server route `src/app/api/ai/route.ts` and never reaches the browser. `.env.local` is git-ignored; don't commit it, and don't deploy this demo publicly without adding authentication, since anyone who can open the page can spend your Gemini quota.
+**A voice for the whole lesson, made beforehand (optional).** Set `TTSFORFREE_API_KEY` in `.env.local` (from your [TTSForFree](https://ttsforfree.com) account) and restart. In **Soạn bài**, an approved script then has a **Giọng đọc cho bài** panel: pick a language and a voice (your favourites and own voices first), listen to its sample, see the cost in credits, and have the slides read. In class, choose nothing: the teacher uses these recordings, and the usual voice reads answers to students and any slide without one.
+
+- Each slide is one `CreateBy` job: lessons are new text without a timeline, so SRT or multi-voice jobs aren't used. A slide whose words don't change keeps its audio.
+- Job ids are kept in the browser with the lesson. Refreshing the page continues the wait and never pays twice; a job whose creation got no answer is shown as such, and only made again when the teacher says so.
+- To try it: approve the sample lesson, choose a voice, press **Tạo giọng đọc**, then **Lên lớp với cô giáo**. The automated tests use a stand-in for TTSForFree and spend nothing.
+
+**Keep the key secret.** The Gemini and TTSForFree keys are read only by the server routes in `src/app/api/` and never reach the browser. `.env.local` is git-ignored; don't commit it, and don't deploy this demo publicly without adding authentication, since anyone who can open the page can spend your Gemini quota and TTSForFree credits.
 
 ## Tests
 

@@ -38,6 +38,8 @@ export interface GeneratedLesson {
   plan: string;
   slides: LessonSlide[];
   createdAt: number;
+  /** The prepared lesson it comes from; its recorded voice is kept under this id. */
+  prepId?: string;
   /** Who wrote it: Gemini, or the built-in draft when the AI is off. */
   by: "ai" | "draft";
 }

@@ -4,7 +4,7 @@
 // Used as a chip in the class header and as a field in the setup screen's voice settings.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Play, Square, Volume2, VolumeX } from "lucide-react";
-import { CLOUD_VOICE, SIMULATED_VOICE } from "@/lib/orchestrator/state";
+import { CLOUD_VOICE, RECORDED_VOICE, SIMULATED_VOICE } from "@/lib/orchestrator/state";
 import { SERVER_VOICE_PREFIX } from "@/lib/speech/server-tts";
 import { voiceQuality } from "@/lib/orchestrator/core";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
@@ -21,13 +21,14 @@ export function VoicePicker({ variant = "chip", className }: { variant?: "chip" 
   const root = useRef<HTMLDivElement>(null);
 
   const current = s.settings.voiceURI ?? SIMULATED_VOICE;
-  const isCloud = (uri: string) => uri.startsWith(`${CLOUD_VOICE}:`) || uri.startsWith(SERVER_VOICE_PREFIX);
+  const isCloud = (uri: string) => uri === RECORDED_VOICE || uri.startsWith(`${CLOUD_VOICE}:`) || uri.startsWith(SERVER_VOICE_PREFIX);
   const prefix = LANGUAGE_LABELS[s.settings.language].bcp47;
   // Only the NghiTTS voices are offered (the browser's voice is still used if one fails).
   // AI voices only: the VieNeu server's and NghiTTS (the browser's voice still covers failures).
   const allCloud = s.voices.filter((v) => v.server || (isCloud(v.uri) && v.uri.includes(":piper.")));
   // A basic-plan lesson from "Soạn bài" has the default voice only; the upgraded plan has them all.
-  const cloud = s.lessonTier === "standard" ? allCloud.slice(0, 1) : allCloud;
+  // The voice the teacher had made for this lesson is there in either plan.
+  const cloud = [...s.voices.filter((v) => v.uri === RECORDED_VOICE), ...(s.lessonTier === "standard" ? allCloud.slice(0, 1) : allCloud)];
   const quality = (name: string) => voiceQuality({ name, default: false });
   const list = useRef<HTMLDivElement>(null);
   const currentName = current === SIMULATED_VOICE ? t.silentVoice : (s.voices.find((v) => v.uri === current)?.name ?? t.browserTts);

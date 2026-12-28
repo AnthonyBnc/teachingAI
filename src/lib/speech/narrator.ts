@@ -6,6 +6,7 @@
 //  - BrowserSpeechBackend: the Web Speech API (speechSynthesis), when the browser has voices.
 //  - SimulatedSpeechBackend: a silent, timed word-by-word playback for browsers without voices.
 //  - ServerSpeechBackend (server-tts.ts): audio from a TTS server such as VieNeu-TTS, through /api/tts.
+//  - RecordedSpeechBackend (recorded.ts): audio made beforehand for a lesson's slides.
 
 export interface SpeakOptions {
   rate: number;
@@ -29,7 +30,7 @@ export interface SpeakCallbacks {
 }
 
 export interface SpeechBackend {
-  readonly kind: "browser" | "simulated" | "server" | "cloud";
+  readonly kind: "browser" | "simulated" | "server" | "cloud" | "recorded";
   /**
    * A buffered backend has to fetch audio before it can speak. Until it calls onStart the
    * narrator treats the sentence as loading: the position does not advance and lips stay still.
@@ -38,8 +39,8 @@ export interface SpeechBackend {
   speak(text: string, opts: SpeakOptions, cb: SpeakCallbacks): UtteranceHandle;
   /** Fetches audio for a sentence that is about to be spoken, so it starts without a gap. */
   prefetch?(text: string, opts: SpeakOptions): void;
-  /** The current loudness of the playing audio, 0..1, for backends that play real audio. */
-  level?(): number;
+  /** The current loudness of the playing audio, 0..1, for backends that play real audio (null: not measurable now). */
+  level?(): number | null;
 }
 
 export class BrowserSpeechBackend implements SpeechBackend {

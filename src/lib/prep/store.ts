@@ -1,6 +1,7 @@
 // Where prepared lessons are kept. For now that is this browser; the calls are asynchronous so a
 // server database can take over behind the same interface.
 import { lastLessonName, loadLesson, removeLesson, saveLesson } from "./lesson";
+import { removeAudio } from "./voiceover";
 import { className, fromOldLesson, toClassLesson, type PrepLesson } from "./workflow";
 
 export interface PrepStore {
@@ -56,6 +57,7 @@ export const browserStore: PrepStore = {
   async remove(lesson) {
     localStorage.removeItem(PREFIX + lesson.id);
     removeLesson(className(lesson));
+    removeAudio(lesson.id);
   },
 };
 

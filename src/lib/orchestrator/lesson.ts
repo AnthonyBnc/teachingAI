@@ -21,6 +21,9 @@ import { parsePptx } from "@/lib/materials/pptx";
 import { loadLesson, toPages, toSlides } from "@/lib/prep/lesson";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
 import { CloudSpeechBackend } from "@/lib/speech/cloud";
+import { RecordedSpeechBackend, type Recording } from "@/lib/speech/recorded";
+import { slideJobs } from "@/lib/prep/voiceover";
+import { audioUrl } from "@/lib/ttsforfree/client";
 import { listPiperVoices, PIPER_PREFIX } from "@/lib/speech/synth";
 import { previewVoice } from "@/lib/speech/preview";
 import { SERVER_VOICE_PREFIX, ServerSpeechBackend, type TtsError, type TtsStatus } from "@/lib/speech/server-tts";
@@ -28,7 +31,7 @@ import { LessonCore } from "./core";
 import { MESSAGES } from "./messages";
 import { ExplanationPrefetcher } from "./prefetch";
 import { QuestionHandler } from "./questions";
-import { CLOUD_VOICE, SIMULATED_VOICE, sleep, type AiEngine, type LessonState, type VoiceOption } from "./state";
+import { CLOUD_VOICE, RECORDED_VOICE, SIMULATED_VOICE, sleep, type AiEngine, type LessonState, type VoiceOption } from "./state";
 import { TeachingLoop } from "./teaching";
 import { VoiceInput } from "./voice-input";
 
@@ -149,10 +152,17 @@ export class LessonOrchestrator {
       ...(st?.configured ? { tts: { configured: true, online: st.online, model: st.model ?? "", error: st.error ?? null } } : {}),
       voices: [...server, ...nghi, ...this.state.voices.filter((v) => !v.server && !v.uri.startsWith(`${CLOUD_VOICE}:`))],
     });
+    const recorded: VoiceOption[] = this.recordings.some(Boolean) ? [{ uri: RECORDED_VOICE, name: this.t.recordedVoice, lang: "" }] : [];
+    if (recorded.length) this.set({ voices: [...recorded, ...this.state.voices.filter((v) => v.uri !== RECORDED_VOICE)] });
     if (this.voiceChosen) return;
-    if (server.length && this.state.settings.language === "vi") this.applyVoice(server[0].uri);
+    if (recorded.length) this.applyVoice(RECORDED_VOICE);
+    else if (server.length && this.state.settings.language === "vi") this.applyVoice(server[0].uri);
     else if (nghi.length) this.applyVoice(nghi[0].uri);
   }
+
+  /** The voice made beforehand for each slide of the lesson opened from "Soạn bài". */
+  private recordings: (Recording | undefined)[] = [];
+  private recordingsOf = "";
 
   /** The NghiTTS voice in use ("piper.<model>"), read by the cloud backend for each sentence. */
   private cloudVoiceId = "";
@@ -299,6 +309,8 @@ export class LessonOrchestrator {
       textbookPage: 1,
       lessonTier: lesson.tier,
     });
+    this.recordings = lesson.prepId ? slideJobs(lesson.prepId, lesson.slides).map((c) => c ? { text: c.text, url: audioUrl(c.jobId) } : undefined) : [];
+    this.recordingsOf = lesson.name;
     this.afterMaterialsChanged();
     return true;
   }
@@ -547,7 +559,7 @@ export class LessonOrchestrator {
     this.stopVoicePreview();
     if (this.state.narration.state === "playing") this.pause();
     const { language, rate, volume } = this.state.settings;
-    this.stopPreview = previewVoice(uri, { browserVoices: this.core.browserVoices, language, rate, volume, cloudPrefix: CLOUD_VOICE, serverPrefix: SERVER_VOICE_PREFIX, silentUri: SIMULATED_VOICE }, (error) => {
+    this.stopPreview = previewVoice(uri, { recordingUrl: uri === RECORDED_VOICE ? this.recordings.find(Boolean)?.url : undefined, browserVoices: this.core.browserVoices, language, rate, volume, cloudPrefix: CLOUD_VOICE, serverPrefix: SERVER_VOICE_PREFIX, silentUri: SIMULATED_VOICE }, (error) => {
       this.stopPreview = null;
       done(error);
     });
@@ -563,25 +575,43 @@ export class LessonOrchestrator {
     this.applyVoice(uri);
   }
 
+  private cloudVoice(uri: string): CloudSpeechBackend {
+    // A NghiTTS voice, run in the browser. One backend for the session, so audio already made
+    // isn't made twice.
+    this.cloudVoiceId = uri.slice(CLOUD_VOICE.length + 1);
+    this.cloudBackend ??= new CloudSpeechBackend(
+      () => (this.core.browserVoices.length ? new BrowserSpeechBackend() : new SimulatedSpeechBackend()),
+      (reason) => {
+        this.set({ engine: this.localEngine() });
+        this.core.decision(this.t.cloudFailed(reason));
+      },
+      () => this.cloudVoiceId,
+    );
+    this.cloudBackend.reset();
+    return this.cloudBackend;
+  }
+
   private applyVoice(uri: string) {
     let engine: LessonState["engine"];
     if (uri === SIMULATED_VOICE) {
       this.narrator.setBackend(new SimulatedSpeechBackend());
       engine = "simulated";
-    } else if (uri.startsWith(`${CLOUD_VOICE}:`)) {
-      // A NghiTTS voice, run in the browser. One backend for the session, so audio already made
-      // isn't made twice.
-      this.cloudVoiceId = uri.slice(CLOUD_VOICE.length + 1);
-      this.cloudBackend ??= new CloudSpeechBackend(
-        () => (this.core.browserVoices.length ? new BrowserSpeechBackend() : new SimulatedSpeechBackend()),
-        (reason) => {
-          this.set({ engine: this.localEngine() });
-          this.core.decision(this.t.cloudFailed(reason));
-        },
-        () => this.cloudVoiceId,
+    } else if (uri === RECORDED_VOICE) {
+      // What wasn't recorded (answers, recaps) is read by a NghiTTS voice, which falls back to the browser's.
+      const nghi = this.state.voices.find((v) => v.uri.startsWith(`${CLOUD_VOICE}:`));
+      this.narrator.setBackend(
+        new RecordedSpeechBackend(
+          () => {
+            if (this.state.deck.fileName !== this.recordingsOf) return {};
+            return { now: this.recordings[this.state.slideIndex], next: this.recordings[this.state.slideIndex + 1] };
+          },
+          nghi ? this.cloudVoice(nghi.uri) : this.core.browserVoices.length ? new BrowserSpeechBackend() : new SimulatedSpeechBackend(),
+          (reason) => this.core.decision(this.t.recordingFailed(reason)),
+        ),
       );
-      this.cloudBackend.reset();
-      this.narrator.setBackend(this.cloudBackend);
+      engine = "cloud";
+    } else if (uri.startsWith(`${CLOUD_VOICE}:`)) {
+      this.narrator.setBackend(this.cloudVoice(uri));
       engine = "cloud";
     } else if (uri.startsWith(SERVER_VOICE_PREFIX)) {
       this.narrator.setBackend(new ServerSpeechBackend(uri.slice(SERVER_VOICE_PREFIX.length), (err) => this.onTtsFailure(uri, err)));
@@ -619,7 +649,8 @@ export class LessonOrchestrator {
     const v = this.core.pickVoice(language);
     let voiceURI = this.state.settings.voiceURI;
     const onServer = !!voiceURI?.startsWith(SERVER_VOICE_PREFIX);
-    const onCloud = !!voiceURI?.startsWith(`${CLOUD_VOICE}:`);
+    const recorded = voiceURI === RECORDED_VOICE;
+    const onCloud = recorded || !!voiceURI?.startsWith(`${CLOUD_VOICE}:`);
     if (v && voiceURI !== SIMULATED_VOICE && !onServer) {
       // A NghiTTS voice stays chosen; the browser voice is only its fallback.
       if (!onCloud) voiceURI = v.voiceURI;
@@ -630,7 +661,7 @@ export class LessonOrchestrator {
     // back to Vietnamese returns to the server voice unless the user chose another one.
     const serverVoice = this.state.voices.find((x) => x.server);
     if (onServer && language !== "vi") this.applyVoice(v?.voiceURI ?? SIMULATED_VOICE);
-    else if (!onServer && language === "vi" && serverVoice && !this.voiceChosen) this.applyVoice(serverVoice.uri);
+    else if (!onServer && !recorded && language === "vi" && serverVoice && !this.voiceChosen) this.applyVoice(serverVoice.uri);
     this.prefetch.refresh();
 
     // The demo files come in Vietnamese and English: switch to the set that matches.

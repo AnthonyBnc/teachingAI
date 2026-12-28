@@ -6,6 +6,8 @@ import type { JobState } from "@/lib/speech/narrator";
 export const SIMULATED_VOICE = "__simulated__";
 /** Prefix of the NghiTTS voices run in the browser ("__cloud__:piper.<model>"). */
 export const CLOUD_VOICE = "__cloud__";
+/** The audio made for this lesson in "Soạn bài" (TTSForFree), one recording per slide. */
+export const RECORDED_VOICE = "__recorded__";
 
 export interface VoiceOption {
   uri: string;

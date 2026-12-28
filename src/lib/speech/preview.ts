@@ -19,6 +19,8 @@ interface PreviewOptions {
   /** VieNeu server voices ("vieneu:<id>"). */
   serverPrefix: string;
   silentUri: string;
+  /** The voice is a recording already made: play the start of it. */
+  recordingUrl?: string;
 }
 
 /** Starts the sample; `done` is called once with an error message if it couldn't play. Returns stop(). */
@@ -36,6 +38,20 @@ export function previewVoice(uri: string, o: PreviewOptions, done: (error?: stri
     return () => {
       clearTimeout(t);
       live = false;
+    };
+  }
+
+  if (o.recordingUrl) {
+    const audio = new Audio(o.recordingUrl);
+    audio.playbackRate = o.rate;
+    audio.volume = o.volume;
+    const t = setTimeout(() => (audio.pause(), finish()), 8000);
+    audio.onended = () => finish();
+    audio.play().catch((e: Error) => finish(e.message));
+    return () => {
+      live = false;
+      clearTimeout(t);
+      audio.pause();
     };
   }
 

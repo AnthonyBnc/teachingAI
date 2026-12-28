@@ -10,10 +10,11 @@ import { compareWithSource, draftImport, SAMPLE_SCRIPT, type ImportedScript } fr
 import { questionText, readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type LessonTier } from "@/lib/prep/lesson";
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
-import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, type PrepLesson } from "@/lib/prep/workflow";
+import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, toClassLesson, type PrepLesson } from "@/lib/prep/workflow";
 import { SMART_MATH_META, SMART_MATH_PLAN, SMART_MATH_SCRIPT } from "@/lib/prep/samples";
 import { speak, stopSpeaking } from "../practice/speech";
 import { ConfirmStep } from "./ConfirmStep";
+import { VoiceOver } from "./VoiceOver";
 
 type Step = "plan" | "importing" | "analyzing" | "confirm" | "writing" | "script";
 
@@ -652,6 +653,8 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
         )}
         <p className="fx-muted mt-2">{version?.review ? "AI đã kiểm tra kiến thức và đáp án của phiên bản này; thầy cô vẫn là người quyết định cuối cùng." : "Kiến thức và đáp án của phiên bản này chưa được AI kiểm tra."}</p>
       </div>
+
+      {approved && <VoiceOver key={lesson.id} lessonId={lesson.id} title={lesson.data.title} slides={toClassLesson(lesson)!.slides} />}
 
       <div ref={editor} className="grid gap-7 border-t-2 border-[var(--navy)] pt-7 lg:grid-cols-[230px_minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-2">
