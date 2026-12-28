@@ -103,7 +103,9 @@ test("errors keep the server's message and Retry-After, never the key", async ()
   const c = await post("jobs", { text: "Chào", voice: VOICE });
   expect([c.status, (await c.json()).error]).toEqual([422, "Không đủ credit"]);
   fake(() => new Response("Invalid signature or timestamp.", { status: 400 }));
-  expect((await (await get("languages")).json()).error).toBe("Invalid signature or timestamp.");
+  const wrongKey = await get("languages");
+  expect(wrongKey.status).toBe(401);
+  expect((await wrongKey.json()).error).toContain("kiểm tra TTSFORFREE_API_KEY");
 });
 
 test("statuses: only SUCCESS/200 is complete, ERROR/-100 is final, the rest waits", () => {

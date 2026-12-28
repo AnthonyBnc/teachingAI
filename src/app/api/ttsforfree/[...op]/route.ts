@@ -61,7 +61,9 @@ async function upstream(path: string, body?: object): Promise<unknown> {
     // The key is never in a reply as far as we know; this makes sure an echo doesn't show it.
     const said = messageOf(raw)?.replaceAll(key, "***");
     const own: Record<number, string> = { 401: "TTSForFree không nhận khóa API (kiểm tra TTSFORFREE_API_KEY)", 403: "Hết hạn mức hoặc tài khoản không được dùng giọng này", 429: "TTSForFree đang nhận quá nhiều yêu cầu" };
-    throw new Failure(res.status, [own[res.status], said].filter(Boolean).join(": ") || `TTSForFree báo lỗi ${res.status}`, retryAfter(res.headers.get("retry-after")));
+    // A wrong key is answered with 400 "Invalid signature or timestamp.", not with the documented 401.
+    const status = res.status === 400 && /invalid signature/i.test(said ?? "") ? 401 : res.status;
+    throw new Failure(status, [own[status], said].filter(Boolean).join(": ") || `TTSForFree báo lỗi ${res.status}`, retryAfter(res.headers.get("retry-after")));
   }
   if (raw === undefined) throw new Failure(502, "TTSForFree trả lời không đúng định dạng");
   return raw;
