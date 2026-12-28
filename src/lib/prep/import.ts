@@ -21,6 +21,10 @@ export function cleanImport(raw: unknown): ImportedScript {
   return { data, activities };
 }
 
+/** Everything an imported script has the teacher or students say, to compare with the original. */
+export const importedText = (activities: Activity[]) =>
+  activities.flatMap((a) => [a.name, a.students, a.expected, ...a.parts.flatMap((p) => [p.title, ...p.bullets, ...p.teach, p.question?.prompt ?? "", ...(p.question?.options ?? []), p.question?.answer ?? ""])]).filter(Boolean).join("\n");
+
 const empty = (a: PlanData["activities"][number]): Activity => ({ id: a.id, name: a.name, type: a.type, minutes: a.minutes, objectiveIds: [], students: "", expected: "", resources: [], parts: [{ title: a.name.slice(0, 90), bullets: [], teach: [] }] });
 
 const TEACHER = /^(giáo viên|gv|cô giáo|cô|thầy)\s*(?:\([^)]*\)\s*)?[:：]\s*/i;
