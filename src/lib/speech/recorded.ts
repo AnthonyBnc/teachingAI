@@ -9,7 +9,8 @@ import type { SpeakCallbacks, SpeakOptions, SpeechBackend, UtteranceHandle } fro
 
 export interface Recording {
   text: string;
-  url: string;
+  id: string;
+  open(): Promise<Blob>;
 }
 
 /** The narrator steps back to the start of a word when it pauses: this near still means "continue". */
@@ -28,7 +29,7 @@ export class RecordedSpeechBackend implements SpeechBackend {
   private files = new Map<string, Promise<HTMLAudioElement>>();
   private broken = new Set<string>();
   private el: HTMLAudioElement | null = null;
-  private url = "";
+  private playing = "";
   /** How far the open recording has been played, in characters. */
   private cursor = 0;
   /** The sentence being played from a recording. */
@@ -45,12 +46,10 @@ export class RecordedSpeechBackend implements SpeechBackend {
   }
 
   private load(r: Recording): Promise<HTMLAudioElement> {
-    let p = this.files.get(r.url);
+    let p = this.files.get(r.id);
     if (!p) {
       p = (async () => {
-        const res = await fetch(r.url);
-        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
-        const el = new Audio(URL.createObjectURL(await res.blob()));
+        const el = new Audio(URL.createObjectURL(await r.open()));
         el.preload = "auto";
         el.preservesPitch = true;
         await new Promise<void>((ok, fail) => {
@@ -60,21 +59,21 @@ export class RecordedSpeechBackend implements SpeechBackend {
         await this.meter.connect(el);
         return el;
       })();
-      this.files.set(r.url, p);
-      p.catch(() => this.files.delete(r.url));
+      this.files.set(r.id, p);
+      p.catch(() => this.files.delete(r.id));
     }
     return p;
   }
 
   prefetch(text: string, opts: SpeakOptions) {
     const { now, next } = this.slide();
-    if (next && !this.broken.has(next.url)) this.load(next).catch(() => undefined);
-    if (!now || this.broken.has(now.url) || !now.text.includes(text)) this.other.prefetch?.(text, opts);
+    if (next && !this.broken.has(next.id)) this.load(next).catch(() => undefined);
+    if (!now || this.broken.has(now.id) || !now.text.includes(text)) this.other.prefetch?.(text, opts);
   }
 
   speak(text: string, opts: SpeakOptions, cb: SpeakCallbacks): UtteranceHandle {
     const { now } = this.slide();
-    const start = now && !this.broken.has(now.url) ? locate(now.text, text, now.url === this.url ? this.cursor : 0) : -1;
+    const start = now && !this.broken.has(now.id) ? locate(now.text, text, now.id === this.playing ? this.cursor : 0) : -1;
     if (!now || start < 0) return this.speakOther(text, opts, cb);
 
     const me = (this.active = {});
@@ -103,7 +102,7 @@ export class RecordedSpeechBackend implements SpeechBackend {
     };
     const fail = (e: unknown) => {
       if (!live()) return;
-      this.broken.add(now.url);
+      this.broken.add(now.id);
       this.active = null;
       this.onFailure((e as Error).message);
       fallback = this.speakOther(text, { ...opts, rate, volume }, cb);
@@ -113,9 +112,9 @@ export class RecordedSpeechBackend implements SpeechBackend {
       .then(async (audio) => {
         if (!live()) return;
         if (this.el !== audio) this.el?.pause();
-        const goesOn = this.url === now.url && start <= this.cursor + 3 && start >= this.cursor - NEAR;
+        const goesOn = this.playing === now.id && start <= this.cursor + 3 && start >= this.cursor - NEAR;
         el = this.el = audio;
-        this.url = now.url;
+        this.playing = now.id;
         if (!goesOn) audio.currentTime = (start / now.text.length) * audio.duration;
         audio.playbackRate = rate;
         audio.volume = volume;

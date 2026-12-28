@@ -49,11 +49,13 @@ export const dayKey = (at = new Date()) => new Intl.DateTimeFormat("en-CA", { ti
  * priced like standard Flash so the cap errs on the safe side.
  */
 function price(model: string, at = new Date()): { input: number; output: number } {
+  const m = model.toLowerCase();
+  const intro = at < new Date("2027-01-01T00:00:00Z");
+  // Speech has its own prices: AI_PRICE_* are for the text model.
+  if (/tts/.test(m)) return intro && /gemini-3\.8-flash-tts/.test(m) ? { input: 0.5, output: 9 } : { input: 1, output: 20 };
   const inEnv = num("AI_PRICE_INPUT_PER_M");
   const outEnv = num("AI_PRICE_OUTPUT_PER_M");
   if (inEnv && outEnv) return { input: inEnv, output: outEnv };
-  const m = model.toLowerCase();
-  const intro = at < new Date("2027-01-01T00:00:00Z");
   if (/gemini-3\.[678]-flash/.test(m)) return intro ? { input: 0.75, output: 3.75 } : { input: 1.5, output: 7.5 };
   if (/gemini-3(\.0)?-flash/.test(m)) return { input: 0.5, output: 3 };
   if (/flash-lite/.test(m)) return { input: 0.1, output: 0.4 };

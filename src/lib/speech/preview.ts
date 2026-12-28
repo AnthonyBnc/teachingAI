@@ -16,7 +16,7 @@ interface PreviewOptions {
   volume: number;
   silentUri: string;
   /** The voice is a recording already made: play the start of it. */
-  recordingUrl?: string;
+  recording?: () => Promise<Blob>;
 }
 
 /** Starts the sample; `done` is called once with an error message if it couldn't play. Returns stop(). */
@@ -37,13 +37,19 @@ export function previewVoice(uri: string, o: PreviewOptions, done: (error?: stri
     };
   }
 
-  if (o.recordingUrl) {
-    const audio = new Audio(o.recordingUrl);
-    audio.playbackRate = o.rate;
+  if (o.recording) {
+    const audio = new Audio();
     audio.volume = o.volume;
     const t = setTimeout(() => (audio.pause(), finish()), 8000);
     audio.onended = () => finish();
-    audio.play().catch((e: Error) => finish(e.message));
+    o.recording()
+      .then((blob) => {
+        if (!live) return;
+        audio.src = URL.createObjectURL(blob);
+        audio.playbackRate = o.rate;
+        return audio.play();
+      })
+      .catch((e: Error) => finish(e.message));
     return () => {
       live = false;
       clearTimeout(t);

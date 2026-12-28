@@ -4,11 +4,11 @@ import { addVersion, approve, newLesson } from "@/lib/prep/workflow";
 import { lesson, state, until } from "./helpers";
 
 // "Giọng đọc cho bài": an approved lesson read beforehand with TTSForFree. This app's /api/ttsforfree
-// is faked in the browser (its route is covered by the unit tests), so nothing is spent.
+// and /api/voice (Gemini) are faked in the browser (the routes have unit tests), so nothing is spent.
 
 const slides = [
-  { title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Chào các em.", "Hôm nay chúng ta học bài quang hợp ở thực vật."] },
-  { title: "Củng cố", bullets: ["Tóm tắt"], teach: ["Chúng ta đã học xong bài hôm nay."] },
+  { title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Hello everyone.", "Today we learn how plants make their own food."] },
+  { title: "Củng cố", bullets: ["Tóm tắt"], teach: ["That is all for our lesson today."] },
 ];
 const part = (id: string, s: (typeof slides)[0]) => ({ id, name: s.title, type: "knowledge" as const, minutes: 5, objectiveIds: [], students: "", expected: "", resources: [], parts: [s] });
 const base = newLesson("Kế hoạch", "pro", draftPlanData("Bài: Quang hợp", { title: "Quang hợp", subject: "Sinh học", grade: "Lớp 11" }), "draft");
@@ -52,12 +52,12 @@ async function fakeTts(page: Page) {
       return r.fulfill({ contentType: "audio/wav", body: wav((s.jobs[Number(id.slice(4)) - 1]?.text.length ?? 40) / 20) });
     }
     if (op === "voices" && s.failVoices-- > 0) return r.fulfill({ status: 502, json: { error: "tạm hỏng" } });
-    const en = url.searchParams.get("lang") === "en-US";
+    const uk = url.searchParams.get("lang") === "en-GB";
     const replies: Record<string, object> = {
-      languages: { languages: [{ code: "en-US", name: "English" }, { code: "vi-VN", name: "Tiếng Việt" }] },
+      languages: { languages: [{ code: "vi-VN", name: "Tiếng Việt" }, { code: "en-GB", name: "English (UK)" }, { code: "en-US", name: "English (US)" }] },
       limits: { maxChars: s.limit },
-      voices: { voices: en ? [{ voice: "v1:jenny", name: "Jenny", credits: 1 }] : [{ voice: "v1:mai", name: "Mai", credits: 2 }, { voice: "v1:fav", name: "Lan" }] },
-      favorites: { voices: [{ voice: "v1:fav", name: "Lan", lang: "vi-VN", credits: 3 }] },
+      voices: { voices: uk ? [{ voice: "v1:jenny", name: "Jenny", credits: 1 }] : [{ voice: "v1:mai", name: "Mai", credits: 2 }, { voice: "v1:fav", name: "Lan" }] },
+      favorites: { voices: [{ voice: "v1:fav", name: "Lan", lang: "en-US", credits: 3 }] },
       custom: { voices: [{ voice: "v1:own", name: "Giọng cô Hoa" }] },
       voice: { voice: url.searchParams.get("name"), name: "x", about: "Ấm áp", preview: "https://cdn.test/p.mp3" },
     };
@@ -68,6 +68,16 @@ async function fakeTts(page: Page) {
     localStorage.setItem("prep-lesson:les1", JSON.stringify(l));
     localStorage.setItem("prep-session:ses1", JSON.stringify({ id: "ses1", title: "Phiên", grade: "Lớp 11", subject: "Sinh học", lessonId: "les1", practice: [], createdAt: 1, updatedAt: 1 }));
   }, prepared);
+  return s;
+}
+async function fakeGemini(page: Page) {
+  const s = { asked: [] as { text: string; voice: string }[] };
+  await page.route("**/api/voice", async (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { configured: true } });
+    const body = r.request().postDataJSON();
+    s.asked.push(body);
+    return r.fulfill({ contentType: "audio/wav", body: wav(body.text.length / 20) });
+  });
   return s;
 }
 async function open(page: Page) {
@@ -88,7 +98,8 @@ test("voices load by language in groups, with retry, cost and limits; a voice of
   await panel.getByRole("button", { name: "Thử lại" }).click();
   const lang = panel.getByLabel("Ngôn ngữ");
   const voice = panel.getByRole("combobox", { name: "Giọng", exact: true });
-  await expect(lang).toHaveValue("vi-VN");
+  await expect(lang).toHaveValue("en-US");
+  await expect(lang.locator("option")).toHaveText(["English (UK)", "English (US)"]);
   await expect(voice).toBeEnabled();
   expect(await voice.locator("optgroup").evaluateAll((g) => g.map((x) => [(x as HTMLOptGroupElement).label, x.children.length]))).toEqual([["Giọng yêu thích", 1], ["Giọng của tôi", 1], ["Tất cả giọng", 1]]);
 
@@ -98,7 +109,7 @@ test("voices load by language in groups, with retry, cost and limits; a voice of
   await expect(panel).toContainText("Ấm áp");
   await expect(panel.getByLabel("Nghe thử giọng")).toHaveAttribute("src", "https://cdn.test/p.mp3");
 
-  await lang.selectOption("en-US");
+  await lang.selectOption("en-GB");
   await expect(voice).toBeEnabled();
   await expect(voice).toHaveValue("");
   await expect(panel.getByRole("button", { name: /Tạo giọng đọc/ })).toBeDisabled();
@@ -121,7 +132,7 @@ test("one job per slide, a refresh goes on waiting, and the class plays the reco
   s.ready = true;
   await page.reload();
   await open(page);
-  await expect(panel.getByText("(2/2 slide)")).toBeVisible();
+  await expect(panel.getByText("2/2 slide xong")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Đã tạo đủ" })).toBeDisabled();
   await expect(panel.getByRole("link", { name: "Tải MP3" }).first()).toHaveAttribute("href", "/api/ttsforfree/audio/job-1?download=quang-hop-1.mp3");
   expect(s.jobs).toHaveLength(2);
@@ -145,4 +156,62 @@ test("one job per slide, a refresh goes on waiting, and the class plays the reco
   await until(page, `s.phase === "complete" || s.slideIndex === 1 && s.narration.state === "playing" && !s.narration.loading`);
   expect(new Set(s.played)).toEqual(new Set(["job-1", "job-2"]));
   expect(s.jobs).toHaveLength(2);
+});
+
+test("Gemini is the default: ready to press, kept in the browser, and played in class", async ({ page }, info) => {
+  const tts = await fakeTts(page);
+  const s = await fakeGemini(page);
+  const panel = await open(page);
+  await expect(panel.getByRole("button", { name: "Gemini" })).toHaveAttribute("aria-pressed", "true");
+  const voice = panel.getByRole("combobox", { name: "Giọng", exact: true });
+  await expect(voice).toHaveValue("gemini:Sulafat");
+
+  // A sample is asked for once and then kept.
+  const sample = panel.getByRole("button", { name: "Nghe thử giọng" });
+  for (let i = 0; i < 2; i++) {
+    await sample.click();
+    await expect(sample).toHaveText("Dừng");
+    await sample.click();
+    await expect(sample).toHaveText("Nghe thử");
+  }
+  expect(s.asked.splice(0)).toHaveLength(1);
+
+  await panel.getByRole("button", { name: "Tạo giọng đọc cho 2 slide" }).dblclick();
+  await expect(panel.getByText("2/2 slide xong")).toBeVisible();
+  expect(s.asked).toEqual(slides.map((x) => ({ text: x.teach.join(" "), voice: "Sulafat" })));
+  await panel.screenshot({ path: info.outputPath("panel.png") });
+  const file = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Tải WAV" }).first().click();
+  expect((await file).suggestedFilename()).toBe("quang-hop-1.wav");
+
+  await page.reload();
+  await open(page);
+  await expect(panel.getByRole("button", { name: "Đã tạo đủ" })).toBeDisabled();
+  await panel.getByRole("button", { name: "TTSForFree" }).click();
+  await expect(panel.getByLabel("Ngôn ngữ")).toHaveValue("en-US");
+  await expect(panel).toContainText("Lớp đang dùng giọng Sulafat");
+
+  await page.getByRole("button", { name: "Lên lớp với cô giáo" }).click();
+  await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
+  await until(page, `s.settings.voiceURI === "__recorded__"`);
+  await lesson(page, "setCenterTab", "slides");
+  await page.mouse.click(5, 300);
+  await lesson(page, "startLesson");
+  await until(page, `s.narration.state === "playing" && !s.narration.loading && s.narration.seg === 1 && s.narration.char > 5`);
+  await expect.poll(() => page.evaluate(() => (window as any).__lesson.audioLevel())).toBeGreaterThan(0);
+  expect((await state(page)).settings.language).toBe("en");
+  expect(s.asked).toHaveLength(2);
+  expect(tts.jobs).toHaveLength(0);
+});
+
+test("a Vietnamese script is pointed out before an English voice reads it", async ({ page }) => {
+  await fakeTts(page);
+  const s = await fakeGemini(page);
+  await page.addInitScript(() => {
+    const key = "prep-lesson:les1";
+    localStorage.setItem(key, localStorage.getItem(key)!.replaceAll("Hello everyone.", "Chào các em, hôm nay chúng ta học bài quang hợp ở thực vật và những điều thú vị."));
+  });
+  const panel = await open(page);
+  await expect(panel.getByRole("alert")).toContainText("Slide 1 viết bằng tiếng Việt");
+  expect(s.asked).toHaveLength(0);
 });

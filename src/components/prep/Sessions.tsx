@@ -283,9 +283,9 @@ export function SessionView({ id }: { id: string }) {
 
   const teach = () => {
     if (!lesson) return show("plan");
-    const name = publishToClass(lesson);
-    if (!name) return setStatus("Hãy duyệt kịch bản trước khi cho cô giáo lên lớp.");
-    window.location.href = `/?plan=pro&lang=vi&lesson=${encodeURIComponent(name)}&screen=class`;
+    const url = publishToClass(lesson);
+    if (!url) return setStatus("Hãy duyệt kịch bản trước khi cho cô giáo lên lớp.");
+    window.location.href = url;
   };
 
   const makePractice = async () => {

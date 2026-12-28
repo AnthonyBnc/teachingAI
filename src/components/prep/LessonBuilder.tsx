@@ -374,8 +374,8 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
   };
   const teachInClass = () => {
     try {
-      const name = publishToClass(open.current!);
-      if (name) window.location.href = `/?plan=pro&lang=vi&lesson=${encodeURIComponent(name)}&screen=class`;
+      const url = publishToClass(open.current!);
+      if (url) window.location.href = url;
     } catch {
       setStatus("Trình duyệt không lưu được bài để mở lớp (bộ nhớ đầy). Hãy xóa bớt bài cũ rồi thử lại.");
     }

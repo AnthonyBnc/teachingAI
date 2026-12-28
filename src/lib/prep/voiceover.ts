@@ -1,14 +1,15 @@
-// The teacher's voice for a prepared lesson, made beforehand with TTSForFree: one CreateBy job per
-// slide. Each job costs credits, so what was asked for is written down BEFORE asking and the job's
+// The teacher's voice for a prepared lesson, made beforehand: one recording per slide, from Gemini
+// (ready in one call) or from a TTSForFree job. Each one costs money, so what was asked for is written down BEFORE asking and the job's
 // id as soon as it is known. That record is what makes a page refresh continue the wait, a second
 // click or tab do nothing, and a slide whose words didn't change keep its audio.
 import { backoff, pollJob, sleep, type ApiError, type PollOptions } from "@/lib/ttsforfree/poll";
+import { isStoredId, removeStored } from "@/lib/gemini-voice/client";
 import type { LessonSlide } from "./lesson";
 import { questionText } from "./lesson";
 
 export interface Clip {
   text: string;
-  /** Voice token, exactly as TTSForFree gave it. */
+  /** "gemini:<name>", or a voice token exactly as TTSForFree gave it. */
   voice: string;
   /**
    * asking:  the job is being created (no id yet)
@@ -17,6 +18,7 @@ export interface Clip {
    * stalled: created, but nobody is checking it now; checking again is free
    */
   state: "asking" | "unknown" | "waiting" | "stalled" | "done" | "error";
+  /** The TTSForFree job, or the id a Gemini recording is stored under. */
   jobId?: string;
   message?: string;
 }
@@ -58,7 +60,10 @@ export function slideJobs(lessonId: string, slides: LessonSlide[]): ({ text: str
     return c?.state === "done" && c.jobId ? { text, jobId: c.jobId } : null;
   });
 }
-export const removeAudio = (lessonId: string) => localStorage.removeItem(KEY(lessonId));
+export function removeAudio(lessonId: string) {
+  for (const { jobId } of loadAudio(lessonId).clips) if (jobId && isStoredId(jobId)) void removeStored(jobId).catch(() => undefined);
+  localStorage.removeItem(KEY(lessonId));
+}
 
 /** Slides worked on at the same time: enough to be quick without running into rate limits. */
 const AT_ONCE = 2;
@@ -67,6 +72,8 @@ const CREATE_TRIES = 4;
 export interface VoiceoverApi {
   createJob(text: string, voice: string): Promise<string>;
   getStatus: PollOptions["fetchStatus"];
+  /** createJob answers with the finished recording's id: nothing to wait for, and no answer means nothing was made. */
+  isDirect?(voice: string): boolean;
 }
 
 export class Voiceover {
@@ -159,6 +166,7 @@ export class Voiceover {
 
   private async create(text: string, voice: string) {
     const { signal } = this.stop;
+    const direct = this.api.isDirect?.(voice) ?? false;
     // Another tab may have made it since: the stored record decides, read right before writing to it.
     if (findClip(this.reload(), text, voice)) {
       if (findClip(this.audio, text, voice)!.state !== "error") return;
@@ -167,12 +175,13 @@ export class Voiceover {
     const mine = (c: Clip) => c.text === text && c.voice === voice;
     if (!this.save({ clips: [...this.audio.clips, { text, voice, state: "asking" }] })) {
       // Without a record, a refresh would pay twice.
-      this.audio = { ...this.audio, clips: this.audio.clips.map((c) => (mine(c) ? { ...c, state: "error", message: "Trình duyệt không lưu được (bộ nhớ đầy hoặc bị chặn), nên chưa tạo job" } : c)) };
+      this.audio = { ...this.audio, clips: this.audio.clips.map((c) => (mine(c) ? { ...c, state: "error", message: "Trình duyệt không lưu được (bộ nhớ đầy hoặc bị chặn), nên chưa tạo giọng đọc" } : c)) };
       return this.onChange(this.audio);
     }
     for (let attempt = 0; ; attempt++) {
       try {
         const jobId = await this.api.createJob(text, voice);
+        if (direct) return this.patch(mine, { state: "done", jobId, message: undefined });
         this.patch(mine, { state: "waiting", jobId });
         if (signal.aborted) return;
         return void this.check(jobId, false);
@@ -187,7 +196,7 @@ export class Voiceover {
             return this.patch(mine, { state: "error", message: "Đã dừng trước khi tạo" });
           }
         }
-        const refused = (status >= 400 && status < 500) || message === "not configured";
+        const refused = direct || (status >= 400 && status < 500) || message === "not configured";
         return this.patch(mine, refused ? { state: "error", message } : { state: "unknown", message });
       }
     }

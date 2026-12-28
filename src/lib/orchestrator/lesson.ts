@@ -22,7 +22,7 @@ import { loadLesson, toPages, toSlides } from "@/lib/prep/lesson";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
 import { RecordedSpeechBackend, type Recording } from "@/lib/speech/recorded";
 import { slideJobs } from "@/lib/prep/voiceover";
-import { audioUrl } from "@/lib/ttsforfree/client";
+import { openRecording } from "@/lib/prep/recordings";
 import { previewVoice } from "@/lib/speech/preview";
 import { LessonCore } from "./core";
 import { MESSAGES } from "./messages";
@@ -276,7 +276,7 @@ export class LessonOrchestrator {
       textbookPage: 1,
       lessonTier: lesson.tier,
     });
-    this.recordings = lesson.prepId ? slideJobs(lesson.prepId, lesson.slides).map((c) => c ? { text: c.text, url: audioUrl(c.jobId) } : undefined) : [];
+    this.recordings = lesson.prepId ? slideJobs(lesson.prepId, lesson.slides).map((c) => (c ? { text: c.text, id: c.jobId, open: () => openRecording(c.jobId) } : undefined)) : [];
     this.recordingsOf = lesson.name;
     this.afterMaterialsChanged();
     return true;
@@ -526,7 +526,7 @@ export class LessonOrchestrator {
     this.stopVoicePreview();
     if (this.state.narration.state === "playing") this.pause();
     const { language, rate, volume } = this.state.settings;
-    this.stopPreview = previewVoice(uri, { recordingUrl: uri === RECORDED_VOICE ? this.recordings.find(Boolean)?.url : undefined, browserVoices: this.core.browserVoices, language, rate, volume, silentUri: SIMULATED_VOICE }, (error) => {
+    this.stopPreview = previewVoice(uri, { recording: uri === RECORDED_VOICE ? this.recordings.find(Boolean)?.open : undefined, browserVoices: this.core.browserVoices, language, rate, volume, silentUri: SIMULATED_VOICE }, (error) => {
       this.stopPreview = null;
       done(error);
     });
