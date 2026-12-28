@@ -17,3 +17,6 @@ Claude outputs/
 
 # VieNeu voice service virtualenv
 .venv-tts/
+
+# AI usage record (tokens, cost per day)
+.data/

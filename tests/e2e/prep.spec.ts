@@ -156,7 +156,7 @@ test("the confirmed content is what the script is written from; edits, AI change
   // The lesson is still in its session after a reload ("Đã tạo"), and goes with the session.
   await page.reload();
   await page.getByRole("tab", { name: "Đã tạo" }).click();
-  await page.getByRole("button", { name: "Mở" }).click();
+  await page.getByRole("button", { name: "Mở", exact: true }).click();
   await expect(page.getByText("Các phiên bản (4)")).toBeVisible();
   await page.getByRole("button", { name: "Soạn bài với FelixAI" }).click();
   page.on("dialog", (d) => void d.accept());
@@ -175,7 +175,7 @@ test("without AI, the plan's own headings give a draft that can be approved; an 
   await page.goto("/prep");
   await page.getByRole("button", { name: /^Bài cũ/ }).click();
   await page.getByRole("tab", { name: "Đã tạo" }).click();
-  await page.getByRole("button", { name: "Mở" }).click();
+  await page.getByRole("button", { name: "Mở", exact: true }).click();
   await expect(page.getByRole("button", { name: "Slide cũ" })).toBeVisible();
   await newSession(page);
   await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();

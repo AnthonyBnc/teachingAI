@@ -3,6 +3,7 @@
 //
 //   GET  /api/ai  -> { configured, provider, model }
 //   POST /api/ai  -> streamed text in the segment format described in src/lib/ai/protocol.ts
+import { BudgetExceeded, checkBudget, record } from "@/lib/ai/usage";
 import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
 import { buildPrompt, SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import type { AiRequest, AiStatus } from "@/lib/ai/protocol";
@@ -155,7 +156,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
   });
 
-type Chunk = { text?: string; candidates?: { finishReason?: string }[] };
+type Chunk = { text?: string; candidates?: { finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } };
 
 /**
  * Without a thinking level the model thinks as much as it likes, and thinking tokens count
@@ -226,6 +227,14 @@ export async function POST(request: Request) {
   }
   if (!isValid(req)) return Response.json({ error: "Invalid request." }, { status: 400 });
 
+  // Over the daily cap: refused before anything is spent.
+  try {
+    await checkBudget(req.task);
+  } catch (e) {
+    if (e instanceof BudgetExceeded) return Response.json({ error: e.message }, { status: 429 });
+    throw e;
+  }
+
   const base: GenerateContentConfig = {
     systemInstruction: SYSTEM_PROMPT,
     temperature: 0.6,
@@ -283,6 +292,8 @@ export async function POST(request: Request) {
         reason = "Gemini took too long to finish this reply.";
         abort.abort();
       }, TOTAL_MS[req.task]);
+      // The last chunk carries the reply's token counts.
+      let usage = first.done ? undefined : first.value.usageMetadata;
       try {
         if (!first.done && first.value.text) controller.enqueue(encoder.encode(first.value.text));
         if (!first.done && first.value.candidates?.[0]?.finishReason === "MAX_TOKENS") console.warn(`[api/ai] ${opened.model} hit the output token limit; the reply was cut short.`);
@@ -290,6 +301,7 @@ export async function POST(request: Request) {
           arm();
           for (let r = await iterator.next(); !r.done; r = await iterator.next()) {
             arm();
+            usage = r.value.usageMetadata ?? usage;
             if (r.value.text) controller.enqueue(encoder.encode(r.value.text));
             if (r.value.candidates?.[0]?.finishReason === "MAX_TOKENS") console.warn(`[api/ai] ${opened.model} hit the output token limit; the reply was cut short.`);
           }
@@ -303,6 +315,7 @@ export async function POST(request: Request) {
       } finally {
         clearTimeout(stall);
         clearTimeout(total);
+        void record(opened.model, req.task, usage);
         controller.close();
       }
     },
