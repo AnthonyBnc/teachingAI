@@ -326,11 +326,21 @@ export function SessionView({ id }: { id: string }) {
   const TYPES: { id: string; label: string; body: string; Icon: typeof FileText; color: string; onClick?(): void; soon?: boolean; note?: string }[] = [
     {
       id: "plan",
-      label: "Kế hoạch bài dạy & kịch bản giảng",
-      body: "Tải kế hoạch bài dạy (hoặc kịch bản có sẵn); AI đọc, thầy cô xác nhận, AI viết kịch bản theo từng hoạt động.",
+      label: "Kế hoạch bài dạy",
+      body: "Tải hoặc dán kế hoạch bài dạy (hay kịch bản có sẵn); AI đọc mục tiêu, hoạt động để thầy cô xác nhận.",
       Icon: FileText,
       color: "text-[#3b82f6]",
       onClick: () => show("plan"),
+      note: !lesson ? undefined : lesson.state === "analysis_review" ? "Chờ xác nhận" : "Đã xác nhận",
+    },
+    {
+      id: "script",
+      label: "Kịch bản giảng cho cô giáo AI",
+      body: "AI viết lời giảng, slide và câu hỏi theo từng hoạt động; thầy cô sửa rồi duyệt.",
+      Icon: ListChecks,
+      color: "text-[#16a34a]",
+      onClick: () => show("plan"),
+      note: !lesson ? "Cần kế hoạch bài dạy trước" : approved ? "Đã duyệt" : lesson.versions.length ? "Chờ duyệt" : "Chưa viết",
     },
     { id: "pptx", label: "Slide bài giảng có sẵn", body: "Mở file PowerPoint và soạn lời cô giảng cho từng slide.", Icon: Presentation, color: "text-[#f59e0b]", onClick: () => show("pptx") },
     {
@@ -427,6 +437,7 @@ export function SessionView({ id }: { id: string }) {
       {tab === "result" &&
         (kind === "plan" ? (
           <>
+            <Progress lesson={lesson} onTeach={teach} />
             {approved && (
               <div className="fxa-panel mb-5 flex flex-wrap items-center gap-3 border-[var(--tl)] bg-[#f5faf8] px-4 py-3">
                 <span className="min-w-0 flex-1 font-semibold">Kịch bản đã duyệt. Bước tiếp theo:</span>
@@ -475,6 +486,46 @@ export function SessionView({ id }: { id: string }) {
           <div className="fxa-panel px-4 py-3 text-[var(--mut)]">Phiên này chưa có học liệu nào.</div>
         ))}
     </section>
+  );
+}
+
+/** Where the session's lesson is up to: plan, confirmed content, approved script, class. */
+function Progress({ lesson, onTeach }: { lesson: PrepLesson | null; onTeach(): void }) {
+  const done = [!!lesson, !!lesson && lesson.state !== "analysis_review", lesson?.approved != null];
+  const at = done.indexOf(false) === -1 ? 3 : done.indexOf(false);
+  const STEPS = ["Kế hoạch bài dạy", "Xác nhận nội dung", "Kịch bản giảng", "Lên lớp & luyện tập"];
+  return (
+    <ol className="mb-5 grid gap-2 sm:grid-cols-4" aria-label="Tiến độ bài soạn">
+      {STEPS.map((label, i) => {
+        const ok = i < 3 && done[i];
+        const now = i === at;
+        const inner = (
+          <>
+            <span
+              className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-semibold ${ok ? "bg-[var(--tl)] text-white" : now ? "border-2 border-[var(--tl)] text-[var(--tl)]" : "bg-[#eef1f0] text-[var(--mut)]"}`}
+            >
+              {ok ? "✓" : i + 1}
+            </span>
+            <span className={`text-[15px] ${now ? "font-semibold text-[var(--ink)]" : ok ? "text-[var(--ink)]" : "text-[var(--mut)]"}`}>{label}</span>
+          </>
+        );
+        return (
+          <li
+            key={label}
+            aria-current={now ? "step" : undefined}
+            className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 ${now ? "border-[var(--tl)] bg-[#f5faf8]" : "border-[var(--line)] bg-white"}`}
+          >
+            {i === 3 && at === 3 ? (
+              <button className="flex items-center gap-2.5 text-left" onClick={onTeach}>
+                {inner}
+              </button>
+            ) : (
+              inner
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

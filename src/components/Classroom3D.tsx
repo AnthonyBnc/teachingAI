@@ -84,7 +84,7 @@ export function Classroom3D() {
     chalkLabel: t.chalkboardMode,
   };
   // The board content (without the highlight, which animates on its own).
-  const slideKey = JSON.stringify([board.slide?.title, board.slide?.bullets, board.derived, board.index, board.total, t.noPresentation]);
+  const slideKey = JSON.stringify([board.slide?.title, board.slide?.bullets, board.slide?.visual, board.derived, board.index, board.total, t.noPresentation]);
 
   // Live values read by the render loop.
   const live = useRef({ speaking, highlight, board, slideKey, beat: "", answering: false, listening: false, tag: n.tag as string | null });
@@ -176,8 +176,8 @@ export function Classroom3D() {
       const hi = time - hiAt;
       const count = L.board.slide?.bullets.length ?? 0;
       const animating = reveal < revealDuration(count, L.board.derived) + 0.1 || hi < HIGHLIGHT_S + 0.1;
-      if (!animating && boardCanvas.dataset.drawn === `${drawnSlide}|${lastHi}`) return;
-      boardCanvas.dataset.drawn = `${drawnSlide}|${lastHi}`;
+      if (!animating && boardCanvas.dataset.drawn === `${drawnSlide}|${lastHi}|${picsLoaded}`) return;
+      boardCanvas.dataset.drawn = `${drawnSlide}|${lastHi}|${picsLoaded}`;
       layout = drawBoard(boardCanvas, { ...L.board, highlight: lastHi }, { reveal, hi });
       boardTex.needsUpdate = true;
     };
@@ -959,6 +959,47 @@ function writeText(c: CanvasRenderingContext2D, text: string, x: number, y: numb
 }
 
 const SANS = `"Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+const EMOJI_FONT = `"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+
+/** Slide pictures, loaded once; the board redraws when one arrives (picsLoaded changes). */
+const pics = new Map<string, HTMLImageElement | null>();
+let picsLoaded = 0;
+function pic(url: string | undefined): HTMLImageElement | null {
+  if (!url) return null;
+  const have = pics.get(url);
+  if (have !== undefined) return have && have.complete && have.naturalWidth ? have : null;
+  const img = new Image();
+  // Commons sends CORS headers, so the board texture stays usable.
+  img.crossOrigin = "anonymous";
+  img.onload = () => (picsLoaded += 1);
+  img.onerror = () => pics.set(url, null);
+  img.src = url;
+  pics.set(url, img);
+  return null;
+}
+
+/** Draws a picture filling the box (cropped to fit), with rounded corners and its credit. */
+function drawPic(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, credit?: string, alpha = 1) {
+  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / s;
+  const sh = h / s;
+  c.save();
+  c.globalAlpha = alpha;
+  c.beginPath();
+  c.roundRect(x, y, w, h, 28);
+  c.clip();
+  c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  if (credit) {
+    c.fillStyle = "rgba(0,0,0,0.45)";
+    c.fillRect(x, y + h - 40, w, 40);
+    c.fillStyle = "rgba(255,255,255,0.9)";
+    c.font = `22px ${SANS}`;
+    c.textBaseline = "middle";
+    c.fillText(credit.length > 70 ? `${credit.slice(0, 68)}…` : credit, x + 16, y + h - 20);
+    c.textBaseline = "top";
+  }
+  c.restore();
+}
 const CHALK = `"Chalkboard SE", "Segoe Print", "Comic Sans MS", "Bradley Hand", cursive, ${SANS}`;
 
 function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): BoardLayout {
@@ -1053,11 +1094,21 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
     g.addColorStop(1, "#2f7a5b");
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
+    const v = b.slide.visual;
+    const img = pic(v?.image);
+    const side = img || v?.emoji ? W * 0.4 : 0;
+    if (img) drawPic(c, img, W - side - 60, 140, side, H - 280, v?.credit, tP);
+    else if (v?.emoji) {
+      c.globalAlpha = tP;
+      c.font = `260px ${EMOJI_FONT}`;
+      const ew = c.measureText(v.emoji).width;
+      c.fillText(v.emoji, W - side / 2 - 60 - ew / 2, H / 2 - 150);
+    }
     c.globalAlpha = tP;
     c.fillStyle = "#ffffff";
     c.font = `bold 120px ${SANS}`;
     let y = 240;
-    const lines = wrap(c, b.slide.title, W - 200).slice(0, 3);
+    const lines = wrap(c, b.slide.title, W - 200 - side).slice(0, 3);
     layout.title = { x: 100, y, w: Math.min(W - 200, c.measureText(lines[0] ?? "").width), h: lines.length * 140 };
     for (const l of lines) {
       c.fillText(l, 100 - (1 - tP) * 60, y);
@@ -1086,10 +1137,21 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
   const num = `${b.index + 1} / ${b.total}`;
   c.fillText(num, W - 70 - c.measureText(num).width, 68);
   c.globalAlpha = 1;
+  const v = b.slide.visual;
+  const img = pic(v?.image);
+  const side = img ? W * 0.36 : 0;
+  if (img) drawPic(c, img, W - side - 60, 215, side, H - 275, v?.credit, tP);
+  else if (v?.emoji) {
+    c.globalAlpha = 0.95 * tP;
+    c.font = `150px ${EMOJI_FONT}`;
+    const ew = c.measureText(v.emoji).width;
+    c.fillText(v.emoji, W - 70 - ew, H - 210);
+    c.globalAlpha = 1;
+  }
   let y = 215;
   c.font = `56px ${SANS}`;
   b.slide.bullets.forEach((bullet, i) => {
-    const lines = wrap(c, bullet, W - 220).slice(0, 3);
+    const lines = wrap(c, bullet, W - 220 - (side ? side + 40 : 0)).slice(0, 3);
     const hi = b.highlight === i;
     const h = lines.length * 68;
     layout.bullets.push({ x: 135, y, w: Math.max(...lines.map((l) => c.measureText(l).width)), h });
@@ -1097,7 +1159,7 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
     if (hi) {
       // A marker sweeps across the bullet being discussed.
       c.fillStyle = "#fff3c4";
-      c.fillRect(60, y - 14, (W - 120) * hiP, h + 28);
+      c.fillRect(60, y - 14, (W - 120 - (side ? side + 20 : 0)) * hiP, h + 28);
       c.fillStyle = "#f2b705";
       c.fillRect(60, y - 14, 8, h + 28);
     }

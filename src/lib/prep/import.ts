@@ -1,6 +1,7 @@
 // A teaching script the teacher already has, turned into activities and slides. The words are the
 // teacher's: the AI only divides them up, and compareWithSource reports anything it changed or
 // left out.
+import { guessEmoji } from "./images";
 import { splitSentences } from "@/lib/utils";
 import { MAX_SLIDES, type LessonSlide, type LessonTier } from "./lesson";
 import { cleanActivity, cleanPlanData, readSections, type Activity, type Issue, type PlanData } from "./script";
@@ -52,7 +53,10 @@ export function draftImport(text: string, given: { title: string; subject: strin
   const activities = data.activities.map((a, i): Activity => {
     const { teach, students, notes } = sorted[i];
     const parts: LessonSlide[] = [];
-    for (let k = 0; k < Math.max(1, teach.length); k += per) parts.push({ title: a.name.slice(0, 90), bullets: (k === 0 && notes.length ? notes : teach.slice(k, k + per)).slice(0, 6).map(short), teach: teach.slice(k, k + per) });
+    for (let k = 0; k < Math.max(1, teach.length); k += per) {
+      const emoji = guessEmoji(`${a.name} ${teach.slice(k, k + per).join(" ")}`);
+      parts.push({ title: a.name.slice(0, 90), bullets: (k === 0 && notes.length ? notes : teach.slice(k, k + per)).slice(0, 6).map(short), teach: teach.slice(k, k + per), ...(emoji ? { visual: { emoji } } : {}) });
+    }
     return { ...empty(a), students: students.join("\n"), parts };
   });
   return { data, activities };

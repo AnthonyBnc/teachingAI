@@ -24,6 +24,7 @@ export interface LessonSlide {
   /** What the teacher says, one sentence per item. */
   teach: string[];
   question?: LessonQuestion;
+  visual?: import("@/lib/types").SlideVisual;
 }
 
 export interface GeneratedLesson {
@@ -96,7 +97,7 @@ export function questionText(q?: LessonQuestion) {
 
 /** The slides the class shows. */
 export function toSlides(lesson: GeneratedLesson): Slide[] {
-  return lesson.slides.map((s, i) => ({ index: i, title: s.title, bullets: s.bullets, notes: s.teach.join(" "), isTitleSlide: i === 0 }));
+  return lesson.slides.map((s, i) => ({ index: i, title: s.title, bullets: s.bullets, notes: s.teach.join(" "), isTitleSlide: i === 0, ...(s.visual ? { visual: s.visual } : {}) }));
 }
 
 /** The lesson plan (and the script) as "pages" the class searches when a student asks something. */

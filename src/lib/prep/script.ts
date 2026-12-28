@@ -3,6 +3,7 @@
 //   Activity  one activity of the teaching script (kịch bản dạy học), written from that data
 // The script the teacher approves is the only source for the slides and the 3D teacher's class.
 // Everything the AI returns goes through the clean* functions here, on the server.
+import { guessEmoji } from "./images";
 import type { LessonQuestion, LessonSlide } from "./lesson";
 
 export const SCHEMA = 1;
@@ -168,7 +169,12 @@ export function cleanActivity(raw: unknown, of: Pick<PlanActivity, "id" | "name"
     .map((p): LessonSlide => {
       const x = obj(p);
       const question = cleanQuestion(x.question, own);
-      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 40, 800), ...(question ? { question } : {}) };
+      const v = obj(x.visual);
+      const emoji = str(v.emoji, 12);
+      const query = str(v.query, 80);
+      const image = /^https:\/\/upload\.wikimedia\.org\//.test(str(v.image, 600)) ? str(v.image, 600) : "";
+      const visual = emoji || query || image ? { ...(emoji ? { emoji } : {}), ...(query ? { query } : {}), ...(image ? { image, credit: str(v.credit, 200) } : {}) } : undefined;
+      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 40, 800), ...(question ? { question } : {}), ...(visual ? { visual } : {}) };
     })
     .filter((p) => p.title && (own || p.teach.length))
     .slice(0, 16);
@@ -346,10 +352,12 @@ export function draftScript(data: PlanData, count: number): Activity[] {
     const parts: LessonSlide[] = [];
     for (let k = 0; k < Math.max(1, said.length); k += per) {
       const body = said.slice(k, k + per);
+      const emoji = guessEmoji(`${a.name} ${body.join(" ")}`);
       parts.push({
         title: a.name.slice(0, 90),
         bullets: body.slice(0, 6).map((b) => (b.length > 110 ? `${b.slice(0, 107)}…` : b)),
         teach: [...(k ? [] : [`Bây giờ chúng ta chuyển sang phần: ${a.name}.`]), ...body],
+        ...(emoji ? { visual: { emoji } } : {}),
       });
     }
     if (i === 0)

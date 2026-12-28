@@ -24,7 +24,7 @@ async function newSession(page: Page) {
   await page.getByRole("button", { name: "Tạo phiên soạn bài mới" }).click();
   await page.getByLabel("Lớp học *").selectOption("Lớp 11");
   await page.getByRole("button", { name: "Bắt đầu soạn" }).click();
-  await page.getByRole("button", { name: /Kế hoạch bài dạy & kịch bản giảng/ }).click();
+  await page.getByRole("button", { name: /^Kế hoạch bài dạy/ }).click();
 }
 
 /** Stubs the AI and walks to the written script. */
@@ -42,9 +42,12 @@ async function toScript(page: Page, pro: boolean) {
     return r.fulfill({ json: replies[body.task] });
   });
   await newSession(page);
-  if (pro) await page.getByRole("button", { name: "Gói nâng cấp" }).click();
+  if (pro) {
+    await page.getByText("Tùy chỉnh nâng cao").click();
+    await page.getByRole("button", { name: "Gói nâng cấp" }).click();
+  }
   await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
-  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await page.getByRole("button", { name: "Soạn bài dạy với AI" }).click();
   await expect(page.getByText("Kế hoạch chưa ghi học liệu.")).toBeVisible();
   await expect(page.getByText("5 phút là AI đề xuất")).toBeVisible();
   return asked;
@@ -179,7 +182,7 @@ test("without AI, the plan's own headings give a draft that can be approved; an 
   await expect(page.getByRole("button", { name: "Slide cũ" })).toBeVisible();
   await newSession(page);
   await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
-  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await page.getByRole("button", { name: "Soạn bài dạy với AI" }).click();
   await expect(page.getByText(/thiếu GEMINI_API_KEY/)).toBeVisible();
   await confirmContent(page);
   await expect(page.getByText(/bản nháp dựng từ các hoạt động/)).toBeVisible();
@@ -197,7 +200,7 @@ test("a teacher who already has a script starts from it: no rewriting, straight 
     return r.fulfill({ json: { data: { ...data, title: "Nước", warnings: [], activities: [data.activities[0]] }, activities: [{ ...activity("a1", "Khởi động", 5, [{ title: "Khởi động", bullets: ["Sương"], teach: said }]) }] } });
   });
   await newSession(page);
-  await page.getByRole("button", { name: "Kịch bản dạy học", exact: true }).click();
+  await page.getByRole("button", { name: /^Kịch bản dạy học/ }).click();
   await page.getByRole("button", { name: /Dùng kịch bản mẫu: Vòng/ }).click();
   await page.getByRole("button", { name: "Dựng bài từ kịch bản" }).click();
 
@@ -232,9 +235,10 @@ test("an issue leads to its box, which blinks for a moment", async ({ page }) =>
     return r.fulfill({ json: replies[task] });
   });
   await newSession(page);
+  await page.getByText("Tùy chỉnh nâng cao").click();
   await page.getByRole("button", { name: "Gói nâng cấp" }).click();
   await page.getByRole("button", { name: /Dùng kế hoạch mẫu: Quang hợp/ }).click();
-  await page.getByRole("button", { name: "AI phân tích kế hoạch" }).click();
+  await page.getByRole("button", { name: "Soạn bài dạy với AI" }).click();
   await confirmContent(page);
 
   const blinking = (el: Element) => el.getAnimations().length;
