@@ -135,7 +135,7 @@ function ProClassroom() {
 /** Standard: the cat and the conversation, without the typing box (the teacher's device types). */
 function StandardChat() {
   return (
-    <main className={cn("grid h-full gap-3 p-3")} style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(360px, 34%)" }}>
+    <main className="fx fxa fxa-light grid h-full gap-3 p-3" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(360px, 34%)" }}>
       <CatStage projector />
       <ChatConversation readOnly />
     </main>

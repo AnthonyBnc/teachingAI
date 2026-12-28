@@ -4,7 +4,7 @@
 // teacher's device becomes the presenter console: lesson controls, questions and settings. With one
 // screen, the slide show fills this screen and Esc ends it. F5 presents from setup.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Clock, GraduationCap, PlayCircle, Settings2, Square } from "lucide-react";
+import { ChevronLeft, Clock, PlayCircle, Settings2, Square } from "lucide-react";
 import { cn, formatClock } from "@/lib/utils";
 import { LessonProvider, useLesson, useOrchestrator, useT } from "./lesson-context";
 import { ChatConversation, ChatStage } from "./ChatStage";
@@ -18,6 +18,7 @@ import { prefetchCatModel } from "@/lib/cat-model";
 import { AiEngineBadge } from "./AppControls";
 import { VoicePicker } from "./VoicePicker";
 import { Button } from "./ui/button";
+import { Surface } from "./ui/surface";
 import { Tip, TooltipProvider } from "./ui/tooltip";
 
 /** setup; class: the slide show on this screen; presenter: the console while the projector shows the slide show. */
@@ -202,7 +203,7 @@ function Shell() {
   if (screen === "setup") return <SetupScreen onPresent={(f) => void present(f)} monitor={monitor} onMonitor={setMonitor} notice={notice} />;
   if (screen === "presenter") return <PresenterView placed={placed} onEnd={endShow} />;
   return (
-    <div className="flex min-h-[100dvh] flex-col gap-2 p-2 sm:gap-3 sm:p-3 max-lg:overflow-x-clip lg:h-screen lg:min-h-[640px]" data-plan={s.plan} data-screen="class">
+    <TeachingPage className="flex min-h-[100dvh] flex-col gap-2 p-2 sm:gap-3 sm:p-3 max-lg:overflow-x-clip lg:h-screen lg:min-h-[640px]" screen="class">
       <ClassHeader onBack={endShow} />
       {s.plan === "standard" ? (
         <ChatStage />
@@ -216,8 +217,26 @@ function Shell() {
           <ControlBar />
         </>
       )}
-    </div>
+    </TeachingPage>
   );
+}
+
+/** The light FelixAI look for the teaching screens. No sidebar here: a stray click would leave the lesson. */
+function TeachingPage({ screen, className, children }: { screen: Screen; className: string; children: React.ReactNode }) {
+  const s = useLesson();
+  return (
+    <Surface value="fxa-light">
+      <div className={cn("fx fxa fxa-light", className)} data-plan={s.plan} data-screen={screen}>
+        {children}
+      </div>
+    </Surface>
+  );
+}
+
+/** FelixAI's cat, as at the top of the sidebar on the other pages. */
+function Mark() {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/mascot/talk.webp" alt="FelixAI" className="h-10 w-10 shrink-0 object-contain" />;
 }
 
 /**
@@ -231,34 +250,35 @@ function PresenterView({ placed, onEnd }: { placed: boolean; onEnd: () => void }
   const [settings, setSettings] = useState(!pro);
   const meta = STATUS_META[s.status];
   return (
-    <div className="flex h-screen min-h-[640px] flex-col gap-3 p-3" data-plan={s.plan} data-screen="presenter">
-      <header className="flex h-12 shrink-0 items-center gap-4 px-1">
-        <div className="flex items-center gap-2.5">
-          <span className="relative flex h-3 w-3">
+    <TeachingPage className="flex h-screen min-h-[640px] flex-col gap-3 p-3" screen="presenter">
+      <header className="flex min-h-12 shrink-0 items-center gap-4 px-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Mark />
+          <span className="relative flex h-3 w-3 shrink-0">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
             <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
           </span>
-          <div className="leading-tight">
-            <div className="text-[14px] font-semibold text-white">
+          <div className="min-w-0 leading-snug">
+            <h1 className="text-[15px] font-semibold">
               {t.present.presenting} · {pro ? t.planPro : t.planStandard}
-            </div>
-            <div className="text-[11px] text-slate-400" data-testid="presenting-on">
+            </h1>
+            <div className="line-clamp-2 text-[13px] leading-[1.25] text-[var(--mut)]" data-testid="presenting-on">
               {t.present.presentingOn(placed)} {t.present.projectorShows(pro)}
             </div>
           </div>
         </div>
-        <div className="ml-auto flex items-center gap-2">
-          <div className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1", meta.pill)} data-testid="status-pill">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className={cn("flex items-center gap-1.5 rounded-full ui-pill px-3 text-[11px] font-medium ring-1", meta.pill)} data-testid="status-pill">
             <span className={cn("h-1.5 w-1.5 rounded-full", meta.dot)} />
             {pro ? t.status[s.status] : s.narration.state === "playing" ? t.chatStatus.teaching : t.chatStatus[s.status]}
           </div>
           <AiEngineBadge />
           {pro && (
-            <Button size="sm" variant={settings ? "primary" : "secondary"} className="h-8" onClick={() => setSettings(!settings)} aria-pressed={settings}>
+            <Button size="sm" variant={settings ? "primary" : "secondary"} className="h-9" onClick={() => setSettings(!settings)} aria-pressed={settings}>
               <Settings2 className="!h-3.5 !w-3.5" /> {t.settings}
             </Button>
           )}
-          <Button size="sm" variant="danger" className="h-8" onClick={onEnd}>
+          <Button size="sm" variant="danger" className="h-9" onClick={onEnd}>
             <Square className="!h-3 !w-3" /> {t.present.end}
           </Button>
         </div>
@@ -281,7 +301,7 @@ function PresenterView({ placed, onEnd }: { placed: boolean; onEnd: () => void }
           <SettingsPane />
         </main>
       )}
-    </div>
+    </TeachingPage>
   );
 }
 
@@ -302,32 +322,30 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 px-1 sm:gap-4">
       <Tip side="bottom" content={t.setup.backTip}>
-        <Button size="sm" variant="secondary" onClick={onBack} className="h-8 shrink-0" data-testid="back-to-setup" aria-label={t.setup.back}>
+        <Button size="sm" variant="secondary" onClick={onBack} className="h-9 shrink-0" data-testid="back-to-setup" aria-label={t.setup.back}>
           <ChevronLeft className="!h-3.5 !w-3.5" /> <span className="hidden sm:inline">{t.setup.back}</span>
         </Button>
       </Tip>
       <div className="hidden items-center gap-2.5 md:flex">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_6px_20px_-6px_rgba(99,102,241,0.8)]">
-          <GraduationCap className="h-4.5 w-4.5 text-white" />
-        </div>
-        <div className="leading-tight">
-          <div className="text-[14px] font-semibold tracking-tight text-white">{t.appName}</div>
-          <div className="text-[10.5px] text-slate-500">{pro ? t.planPro : t.planStandard}</div>
+        <Mark />
+        <div className="leading-snug">
+          <div className="text-[15px] font-bold text-[var(--tl)]">FelixAI</div>
+          <div className="text-[13px] text-[var(--mut)]">{pro ? t.planPro : t.planStandard}</div>
         </div>
       </div>
-      <div className="hidden h-7 w-px bg-white/[0.08] md:block" />
-      <div className="min-w-0 flex-1 leading-tight md:flex-none">
-        <div className="truncate text-[13px] font-medium text-slate-200">{title ? title.title : t.loadingLesson}</div>
-        <div className="truncate text-[10.5px] text-slate-500">{s.textbook.pages[0]?.heading ?? s.textbook.fileName}</div>
+      <div className="hidden h-7 w-px bg-[var(--line)] md:block" />
+      <div className="min-w-0 flex-1 leading-snug md:flex-none">
+        <div className="truncate text-[15px] font-semibold">{title ? title.title : t.loadingLesson}</div>
+        <div className="truncate text-[13px] text-[var(--mut)]">{s.textbook.pages[0]?.heading ?? s.textbook.fileName}</div>
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <div className={cn("hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 sm:flex", meta.pill)} data-testid="status-pill">
+        <div className={cn("hidden items-center gap-1.5 rounded-full ui-pill px-3 text-[11px] font-medium ring-1 sm:flex", meta.pill)} data-testid="status-pill">
           <span className={cn("h-1.5 w-1.5 rounded-full", meta.dot)} />
           {pro ? t.status[s.status] : s.narration.state === "playing" ? t.chatStatus.teaching : t.chatStatus[s.status]}
         </div>
         {pro && (
-          <div className="hidden items-center gap-1.5 rounded-full md:flex bg-white/[0.04] px-2.5 py-1 text-[11px] tabular-nums text-slate-400 ring-1 ring-white/[0.06]">
+          <div className="hidden items-center gap-1.5 rounded-full md:flex ui-pill bg-[#fff] px-3 text-[11px] tabular-nums text-slate-400 ring-1 ring-white/[0.06]">
             <Clock className="h-3 w-3" />
             {s.startedAt ? formatClock(now - s.startedAt) : "00:00"}
           </div>
@@ -336,7 +354,7 @@ function ClassHeader({ onBack }: { onBack: () => void }) {
         <VoicePicker />
         {pro && (
           <Tip side="bottom" content={t.guidedDemoHint}>
-            <Button size="sm" variant="secondary" onClick={() => orch.runGuidedDemo()} disabled={!ready || s.demo.active} className="hidden h-8 lg:inline-flex">
+            <Button size="sm" variant="secondary" onClick={() => orch.runGuidedDemo()} disabled={!ready || s.demo.active} className="hidden h-9 xl:inline-flex">
               <PlayCircle className="!h-3.5 !w-3.5 text-indigo-300" />
               {s.demo.active ? s.demo.step || t.demoRunning : t.guidedDemo}
             </Button>

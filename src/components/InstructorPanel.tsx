@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, CornerDownLeft, GraduationCap, HelpCircle, Info, Mic, Pause, Play, Radio, SendHorizontal, Sparkles, Square, User, Waypoints, X } from "lucide-react";
+import { CornerDownLeft, HelpCircle, Info, Mic, Pause, Play, Radio, SendHorizontal, Sparkles, Square, User, Waypoints, X } from "lucide-react";
 import type { FeedItem, LessonStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLesson, useOrchestrator, useT } from "./lesson-context";
@@ -41,17 +41,16 @@ function InstructorHeader() {
       <div className="relative h-12 w-12 shrink-0">
         {speaking && <span className="ring-pulse absolute inset-0 rounded-full bg-indigo-400/40" />}
         {s.status === "answering" && <span className="ring-pulse absolute inset-0 rounded-full bg-violet-400/40" />}
-        <div className="relative flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 via-violet-500 to-fuchsia-500 shadow-[0_8px_24px_-8px_rgba(139,92,246,0.7)] ring-2 ring-white/10">
-          <GraduationCap className="h-6 w-6 text-white" />
-        </div>
-        <span className={cn("absolute bottom-0 right-0 h-3 w-3 rounded-full ring-2 ring-[#10151f]", meta.dot)} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/teacher/pose-rest.webp" alt="" className="relative h-12 w-12 rounded-full border border-[var(--line)] bg-[#f3f0ea] object-cover object-top" />
+        <span className={cn("absolute bottom-0 right-0 h-3 w-3 rounded-full ring-2 ring-[#fff]", meta.dot)} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-semibold text-white">{t.aiInstructor}</span>
-          <span className={cn("rounded-full px-2 py-px text-[10.5px] font-medium ring-1", meta.pill)}>{t.status[s.status]}</span>
+          <span className="shrink-0 text-[14.5px] font-semibold text-white">{t.aiInstructor}</span>
+          <span className={cn("truncate rounded-full px-2 py-px text-[12.5px] font-medium ring-1", meta.pill)}>{t.status[s.status]}</span>
         </div>
-        <div className="mt-0.5 truncate text-[11.5px] text-slate-400" title={s.activity}>
+        <div className="mt-0.5 truncate text-[13px] text-slate-400" title={s.activity}>
           {s.activity}
         </div>
       </div>
@@ -89,7 +88,7 @@ function LiveCaption() {
         icon={<Radio className="h-3 w-3" />}
         right={
           n.tag ? (
-            <span className={cn("text-[10.5px] font-medium", isAnswer ? "text-violet-300" : "text-indigo-300")}>
+            <span className={cn("truncate text-[12.5px] font-medium", isAnswer ? "text-violet-300" : "text-indigo-300")}>
               {t.tag[n.tag] ?? n.tag}
               {n.state === "paused" && t.pausedSuffix}
               {n.state === "suspended" && t.onHold}
@@ -102,7 +101,7 @@ function LiveCaption() {
       </SectionLabel>
       <div
         className={cn(
-          "mt-2 min-h-[74px] rounded-xl border px-3 py-2.5 text-[13.5px] leading-relaxed transition-colors",
+          "mt-2 min-h-[74px] rounded-xl border px-3 py-2.5 text-[14.5px] leading-relaxed transition-colors",
           !n.tag ? "border-white/[0.06] bg-white/[0.02]" : isAnswer ? "border-violet-400/25 bg-violet-400/[0.06]" : "border-indigo-400/25 bg-indigo-400/[0.06]",
         )}
       >
@@ -127,12 +126,12 @@ function WaitIndicator() {
   return (
     <div className="flex items-center gap-3">
       <svg width="36" height="36" className="-rotate-90 shrink-0">
-        <circle cx="18" cy="18" r={r} stroke="rgba(255,255,255,0.08)" strokeWidth="3" fill="none" />
-        <circle cx="18" cy="18" r={r} stroke="#a78bfa" strokeWidth="3" fill="none" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} strokeLinecap="round" className="transition-[stroke-dashoffset] duration-200" />
+        <circle cx="18" cy="18" r={r} stroke="#e6e9ec" strokeWidth="3" fill="none" />
+        <circle cx="18" cy="18" r={r} stroke="#456d65" strokeWidth="3" fill="none" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} strokeLinecap="round" className="transition-[stroke-dashoffset] duration-200" />
       </svg>
       <div>
-        <div className="text-[13px] text-slate-200">{t.waitingResponses}</div>
-        <div className="text-[11px] text-slate-500">{t.secondsLeft(Math.ceil(s.waitCountdown ?? 0))}</div>
+        <div className="text-[14px] text-slate-200">{t.waitingResponses}</div>
+        <div className="text-[13px] text-slate-500">{t.secondsLeft(Math.ceil(s.waitCountdown ?? 0))}</div>
       </div>
     </div>
   );
@@ -145,8 +144,8 @@ function ResumeOffer() {
   return (
     <div className="feed-enter mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-2">
       <div className="min-w-0 flex-1">
-        <div className="text-[12px] font-medium text-emerald-100">{t.resumeTitle}</div>
-        <div className="text-[10.5px] text-emerald-200/60">{t.resumeHint(Math.ceil(s.resumeCountdown ?? 0))}</div>
+        <div className="text-[13.5px] font-medium text-emerald-100">{t.resumeTitle}</div>
+        <div className="text-[12.5px] text-emerald-200/60">{t.resumeHint(Math.ceil(s.resumeCountdown ?? 0))}</div>
       </div>
       <Button size="sm" variant="success" onClick={() => orch.resume()}>
         <Play className="!h-3 !w-3" /> {t.resume}
@@ -174,13 +173,13 @@ function Feed() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-3 pt-3">
-        <SectionLabel icon={<Waypoints className="h-3 w-3" />} right={<span className="text-[10.5px] tabular-nums text-slate-500">{t.questionsResponses(questions, answers)}</span>}>
+        <SectionLabel icon={<Waypoints className="h-3 w-3" />} right={<span className="text-[12.5px] tabular-nums text-slate-500">{t.questionsResponses(questions, answers)}</span>}>
           {t.classInteraction}
         </SectionLabel>
       </div>
       <div ref={ref} className="scroll-thin min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
         {s.feed.length === 0 && (
-          <div className="rounded-lg border border-dashed border-white/[0.08] p-4 text-center text-[11.5px] leading-relaxed text-slate-500">
+          <div className="rounded-lg border border-dashed border-white/[0.08] p-4 text-center text-[13px] leading-relaxed text-slate-500">
             {t.feedEmpty}
           </div>
         )}
@@ -198,7 +197,7 @@ function FeedRow({ item }: { item: FeedItem }) {
   if (item.kind === "system") {
     const decision = item.author === "decision";
     return (
-      <div className={cn("feed-enter flex items-start gap-1.5 px-1 text-[11px] leading-snug", decision ? "text-amber-200/80" : "text-slate-500")}>
+      <div className={cn("feed-enter flex items-start gap-1.5 px-1 text-[13px] leading-snug", decision ? "text-amber-200/80" : "text-slate-500")}>
         {decision ? <Sparkles className="mt-px h-3 w-3 shrink-0 text-amber-300" /> : <Info className="mt-px h-3 w-3 shrink-0" />}
         <span>
           {decision && <span className="font-semibold text-amber-200">{t.aiDecision}</span>}
@@ -211,10 +210,10 @@ function FeedRow({ item }: { item: FeedItem }) {
     return (
       <div className="feed-enter flex justify-end">
         <div className="max-w-[88%]">
-          <div className="mb-0.5 flex items-center justify-end gap-1 text-[10px] text-teal-300/80">
+          <div className="mb-0.5 flex items-center justify-end gap-1 text-[12px] text-teal-300/80">
             {item.author?.includes("spoken") ? <Mic className="h-3 w-3" /> : <User className="h-3 w-3" />} {t.author[item.author ?? "Student"] ?? item.author} · {t.slideN(item.slide + 1)} · {time}
           </div>
-          <div className="rounded-2xl rounded-tr-sm border border-teal-400/20 bg-teal-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-teal-50">{item.text}</div>
+          <div className="rounded-2xl rounded-tr-sm border border-teal-400/20 bg-teal-400/10 px-3 py-2 text-[14px] leading-relaxed text-teal-50">{item.text}</div>
         </div>
       </div>
     );
@@ -222,27 +221,26 @@ function FeedRow({ item }: { item: FeedItem }) {
   if (item.kind === "check") {
     return (
       <div className="feed-enter rounded-xl border border-violet-400/25 bg-gradient-to-b from-violet-400/[0.09] to-violet-400/[0.03] px-3 py-2">
-        <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+        <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-violet-300">
           <HelpCircle className="h-3 w-3" /> {t.checkTitle(item.slide + 1)}
         </div>
-        <div className="text-[12.5px] leading-relaxed text-slate-100">{item.text}</div>
+        <div className="text-[14px] leading-relaxed text-slate-100">{item.text}</div>
         {item.sources && <SourceChips sources={item.sources} className="mt-1.5" />}
       </div>
     );
   }
   return (
     <div className="feed-enter flex gap-2">
-      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 to-violet-500">
-        <Bot className="h-3.5 w-3.5 text-white" />
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/teacher/pose-rest.webp" alt="" className="mt-0.5 h-7 w-7 shrink-0 rounded-full border border-[var(--line)] bg-[#f3f0ea] object-cover object-top" />
       <div className="min-w-0 flex-1">
-        <div className="mb-0.5 text-[10px] text-indigo-300/80">
+        <div className="mb-0.5 text-[12px] text-indigo-300/80">
           {t.aiInstructor} · {item.streaming ? t.composing : time}
         </div>
-        <div className="rounded-2xl rounded-tl-sm border border-indigo-400/20 bg-indigo-400/[0.08] px-3 py-2 text-[12.5px] leading-relaxed text-slate-100">
+        <div className="rounded-2xl rounded-tl-sm border border-indigo-400/20 bg-indigo-400/[0.08] px-3 py-2 text-[14px] leading-relaxed text-slate-100">
           <span className={cn(item.streaming && "caret")}>{item.text || " "}</span>
           {!item.streaming && item.sources && item.sources.length > 0 && <SourceChips sources={item.sources} className="mt-2" />}
-          {!item.streaming && item.sources?.length === 0 && <div className="mt-1.5 text-[10px] text-slate-500">{t.noSource}</div>}
+          {!item.streaming && item.sources?.length === 0 && <div className="mt-1.5 text-[12px] text-slate-500">{t.noSource}</div>}
         </div>
       </div>
     </div>
@@ -266,7 +264,7 @@ function QuestionInput() {
     <div className="shrink-0 border-t border-white/[0.06] p-3">
       {listening && <ListeningPanel />}
       {s.listening.error && !listening && (
-        <div className="mb-2 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] px-2.5 py-1.5 text-[11px] text-rose-200">
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] px-2.5 py-1.5 text-[13px] text-rose-200">
           <span className="flex-1">{s.listening.error}</span>
           <button onClick={() => orch.clearListeningError()} className="cursor-pointer text-rose-300/70 hover:text-rose-100" aria-label={t.dismiss}>
             <X className="h-3 w-3" />
@@ -280,7 +278,7 @@ function QuestionInput() {
               key={q}
               disabled={!ready}
               onClick={() => orch.askQuestion(q)}
-              className="cursor-pointer rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10.5px] text-slate-400 hover:border-teal-400/30 hover:text-teal-200 disabled:opacity-40"
+              className="cursor-pointer rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[12.5px] text-slate-400 hover:border-teal-400/30 hover:text-teal-200 disabled:opacity-40"
             >
               {q}
             </button>
@@ -289,7 +287,7 @@ function QuestionInput() {
       )}
       <div className={cn("flex items-end gap-2 rounded-xl border bg-black/25 p-1.5 pl-3 transition-colors focus-within:border-teal-400/40", demoTyping ? "border-teal-400/40" : "border-white/[0.08]")}>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[9.5px] font-semibold uppercase tracking-wider text-teal-400/70">{demoTyping ? t.demoTyping : t.studentLabel}</span>
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-teal-400/70">{demoTyping ? t.demoTyping : t.studentLabel}</span>
           <textarea
             rows={1}
             value={demoTyping ? s.demo.draft : value}
@@ -307,7 +305,7 @@ function QuestionInput() {
               }
             }}
             placeholder={s.openCheck ? t.answerCheckPlaceholder : t.askPlaceholder}
-            className="max-h-24 resize-none bg-transparent py-0.5 text-[13px] text-slate-100 placeholder:text-slate-600 focus:outline-none"
+            className="max-h-24 resize-none bg-transparent py-0.5 text-[14px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
             aria-label={t.questionAria}
           />
         </div>
@@ -325,12 +323,12 @@ function QuestionInput() {
             <Mic className="!h-3.5 !w-3.5" />
           </Button>
         </Tip>
-        <Button size="icon" variant="primary" onClick={submit} disabled={!value.trim() || !ready} aria-label={t.sendQuestion} className="h-8 w-8 bg-gradient-to-b from-teal-400 to-teal-600 shadow-none hover:from-teal-300 hover:to-teal-500">
+        <Button size="icon" variant="primary" onClick={submit} disabled={!value.trim() || !ready} aria-label={t.sendQuestion} className="h-8 w-8">
           <SendHorizontal className="!h-3.5 !w-3.5" />
         </Button>
       </div>
-      <div className="mt-1.5 flex items-center gap-1 text-[10px] text-slate-600">
-        <CornerDownLeft className="h-2.5 w-2.5" /> {t.inputHint}
+      <div className="mt-1.5 flex items-center gap-1 text-[12px] text-slate-500">
+        <CornerDownLeft className="h-3 w-3 shrink-0" /> {t.inputHint}
       </div>
     </div>
   );
@@ -345,13 +343,13 @@ export function ListeningPanel({ className }: { className?: string }) {
       <div className="flex items-center gap-2.5">
         <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
           <span className="ring-pulse absolute inset-0 rounded-full bg-teal-400/40" />
-          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-teal-500 text-white">
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-teal-500 text-[#fff]">
             <Mic className="h-4 w-4" />
           </span>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-[12px] font-medium text-teal-100">{t.listeningTitle}</div>
-          <div className="text-[10.5px] text-teal-200/60">{t.listeningHint}</div>
+          <div className="text-[13.5px] font-medium text-teal-100">{t.listeningTitle}</div>
+          <div className="text-[12.5px] text-teal-200/60">{t.listeningHint}</div>
         </div>
         <Button size="sm" variant="success" onClick={() => orch.stopListening()}>
           <Square className="!h-3 !w-3" /> {t.done}
@@ -360,7 +358,7 @@ export function ListeningPanel({ className }: { className?: string }) {
           <X className="!h-3.5 !w-3.5" />
         </Button>
       </div>
-      <p className={cn("mt-2 min-h-[20px] rounded-lg bg-black/20 px-2.5 py-1.5 text-[12.5px]", s.listening.interim ? "text-slate-100" : "text-slate-500")}>
+      <p className={cn("mt-2 min-h-[20px] rounded-lg bg-black/20 px-2.5 py-1.5 text-[14px]", s.listening.interim ? "text-slate-100" : "text-slate-500")}>
         {s.listening.interim || t.waitingSpeech}
       </p>
     </div>

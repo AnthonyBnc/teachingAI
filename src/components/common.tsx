@@ -24,7 +24,7 @@ export function SourceChips({ sources, className }: { sources: SourceRef[]; clas
           <button
             key={i}
             onClick={() => orch.setCenterTab(orch.getState().plan === "pro" ? "classroom" : "slides")}
-            className="inline-flex items-center gap-1 rounded-md border border-orange-400/20 bg-orange-400/[0.08] px-1.5 py-0.5 text-[10.5px] font-medium text-orange-200/90 hover:bg-orange-400/15 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-orange-400/20 bg-orange-400/[0.08] px-1.5 py-0.5 text-[12.5px] font-medium text-orange-200/90 hover:bg-orange-400/15 cursor-pointer"
           >
             {s.part === "notes" ? <StickyNote className="h-3 w-3" /> : <Presentation className="h-3 w-3" />}
             Slide {s.slide + 1}
@@ -45,7 +45,7 @@ export function SourceChips({ sources, className }: { sources: SourceRef[]; clas
           >
             <button
               onClick={() => orch.openTextbookPage(s.page, s.snippet)}
-              className="inline-flex items-center gap-1 rounded-md border border-sky-400/20 bg-sky-400/[0.08] px-1.5 py-0.5 text-[10.5px] font-medium text-sky-200/90 hover:bg-sky-400/15 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-sky-400/20 bg-sky-400/[0.08] px-1.5 py-0.5 text-[12.5px] font-medium text-sky-200/90 hover:bg-sky-400/15 cursor-pointer"
             >
               <BookOpen className="h-3 w-3" />
               {vi ? "Sách tr." : "Textbook p."} {s.page}
@@ -69,7 +69,7 @@ export function NarratedText({ text, char, mode, className, light }: { text: str
   return (
     <span className={className}>
       <span className={light ? "text-slate-900" : "text-slate-100"}>{text.slice(0, start)}</span>
-      <span className={light ? "rounded bg-amber-200 px-0.5 text-slate-900" : "rounded bg-indigo-400/25 px-0.5 text-white shadow-[0_0_0_1px_rgba(129,140,248,0.35)]"}>{text.slice(start, end)}</span>
+      <span className={light ? "rounded bg-[#fde68a] px-0.5 text-slate-900" : "rounded bg-indigo-400/25 px-0.5 text-white shadow-[0_0_0_1px_rgba(129,140,248,0.35)]"}>{text.slice(start, end)}</span>
       <span className="text-slate-400">{text.slice(end)}</span>
     </span>
   );
@@ -78,7 +78,7 @@ export function NarratedText({ text, char, mode, className, light }: { text: str
 export function SectionLabel({ children, icon, right }: { children: React.ReactNode; icon?: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2 px-0.5">
-      <div className="section-label flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+      <div className="section-label flex shrink-0 whitespace-nowrap items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
         {icon}
         {children}
       </div>

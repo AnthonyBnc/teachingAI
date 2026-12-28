@@ -143,7 +143,7 @@ export function Mascot({ speaking, thinking, listening, typing, poke, activity, 
         </div>
       )}
       {/* Soft floor shadow */}
-      <div className="pointer-events-none absolute -bottom-2 left-1/2 -z-10 h-6 w-[62%] -translate-x-1/2 rounded-[50%] bg-black/30 blur-md" />
+      <div className="pointer-events-none absolute bottom-[10%] left-1/2 -z-10 h-6 w-[62%] -translate-x-1/2 rounded-[50%] bg-[#0000004d] blur-md" />
     </button>
   );
 }

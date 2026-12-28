@@ -525,17 +525,17 @@ export function Classroom3D() {
   }
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0b0f17]">
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-[#dfe9e6]">
       <div ref={host} className="absolute inset-0" data-testid="classroom" />
       {loaded < 1 && (
-        <div className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-56 rounded-full bg-black/50 p-1 backdrop-blur">
-          <div className="h-1.5 rounded-full bg-indigo-400 transition-[width]" style={{ width: `${Math.max(6, loaded * 100)}%` }} />
-          <div className="mt-1 text-center text-[10.5px] text-slate-300">{t.loadingClassroom}</div>
+        <div className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-56 rounded-full bg-[#ffffffe6] p-1.5 shadow">
+          <div className="h-1.5 rounded-full bg-[#456d65] transition-[width]" style={{ width: `${Math.max(6, loaded * 100)}%` }} />
+          <div className="mt-1 text-center text-[12.5px] text-[#37415a]">{t.loadingClassroom}</div>
         </div>
       )}
       {speaking && sentence && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-6">
-          <div className="max-w-3xl rounded-xl bg-black/70 px-4 py-2 text-center text-[15px] leading-relaxed backdrop-blur" data-testid="classroom-caption">
+          <div className="max-w-3xl stage-dark rounded-xl bg-[#000000b3] px-4 py-2 text-center text-[15px] leading-relaxed backdrop-blur" data-testid="classroom-caption">
             <NarratedText text={sentence} char={n.char - offset} mode="active" />
           </div>
         </div>

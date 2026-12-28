@@ -63,7 +63,7 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
   return (
     <section className="panel flex min-h-0 flex-col overflow-hidden">
       {/* Toolbar */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-3">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] px-3">
         <div className="flex items-center gap-1 rounded-lg bg-white/[0.04] p-0.5">
           {!presenter && (
             <TabButton active={tab === "classroom"} onClick={() => orch.setCenterTab("classroom")} icon={<School />}>
@@ -77,7 +77,7 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
             {t.tabTextbook}
           </TabButton>
         </div>
-        <div className="truncate text-xs text-slate-500">
+        <div className="truncate text-[13px] text-slate-500">
           {tab !== "textbook" ? (
             slide ? (
               <span className="text-slate-300">
@@ -96,7 +96,7 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
             <Button size="iconSm" variant="ghost" onClick={() => orch.prev()} disabled={!slide || s.slideIndex === 0} aria-label={t.previousSlide}>
               <ChevronLeft />
             </Button>
-            <span className="min-w-[52px] text-center text-xs tabular-nums text-slate-400">
+            <span className="min-w-[52px] text-center text-[13px] tabular-nums text-slate-400">
               {slides.length ? `${s.slideIndex + 1} / ${slides.length}` : "–"}
             </span>
             <Button size="iconSm" variant="ghost" onClick={() => orch.next()} disabled={!slide || s.slideIndex >= slides.length - 1} aria-label={t.nextSlide}>
@@ -114,7 +114,7 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
         <div className="relative flex min-h-0 flex-1 flex-col">
           <Classroom3D />
           {s.phase === "prepare" && s.running && (
-            <div className="pointer-events-none absolute inset-x-3 top-3">
+            <div className="pointer-events-none absolute inset-x-3 top-3 rounded-xl bg-[#fffffff0] p-2 shadow-md [&>div]:mb-0">
               <PrepSteps />
             </div>
           )}
@@ -122,13 +122,13 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Stage + thumbnails */}
-          <div className="shrink-0 border-b border-white/[0.06] bg-[#0b0f17]/60 px-5 pb-3 pt-4">
+          <div className="shrink-0 border-b border-white/[0.06] bg-[#f5faf8] px-5 pb-3 pt-4">
             <div className="mx-auto w-full" style={{ maxWidth: "min(100%, calc((100vh - 560px) * 16 / 9))", minWidth: 360 }}>
               {slide ? (
-                <div className="relative overflow-hidden rounded-md shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] ring-1 ring-white/10">
+                <div className="relative overflow-hidden rounded-xl shadow-[0_4px_18px_#1f2a441f] ring-1 ring-[var(--line)]">
                   <SlideCanvas slide={slide} total={slides.length} footer={footer} highlight={highlight} />
                   {s.narration.state === "playing" && (s.narration.tag === "lesson" || s.narration.tag === "repeat") && (
-                    <div className="absolute right-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+                    <div className="absolute right-2 top-2 flex items-center gap-1.5 rounded-full bg-[#000000a6] px-2 py-0.5 text-[12px] font-medium text-[#fff] backdrop-blur">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" /> {t.aiPresenting}
                     </div>
                   )}
@@ -140,7 +140,7 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
               )}
             </div>
             {slides.length > 0 && (
-              <div className="scroll-thin mt-3 flex gap-2 overflow-x-auto pb-1">
+              <div className="scroll-thin mt-3 flex gap-2 overflow-x-auto p-1">
                 {slides.map((sl) => {
                   const active = sl.index === s.slideIndex;
                   const done = s.completedSlides.includes(sl.index);
@@ -150,14 +150,14 @@ export function PresentationViewer({ presenter = false }: { presenter?: boolean 
                       onClick={() => orch.goToSlide(sl.index)}
                       className={cn(
                         "group relative w-[104px] shrink-0 cursor-pointer overflow-hidden rounded-[5px] ring-1 transition-all",
-                        active ? "ring-2 ring-indigo-400 shadow-[0_0_0_4px_rgba(99,102,241,0.15)]" : "opacity-60 ring-white/10 hover:opacity-100",
+                        active ? "ring-2 ring-[var(--tl)]" : "ring-[var(--line)] hover:ring-[#9fbdb4]",
                       )}
                       aria-label={t.goToSlide(sl.index + 1)}
                     >
                       <SlideCanvas slide={sl} total={slides.length} footer="" thumbnail />
-                      <span className="absolute bottom-0.5 left-1 rounded bg-black/60 px-1 text-[9px] font-semibold text-white">{sl.index + 1}</span>
+                      <span className="absolute bottom-0.5 left-1 rounded bg-[#000000a6] px-1 text-[9px] font-semibold text-[#fff]">{sl.index + 1}</span>
                       {done && (
-                        <span className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-white">
+                        <span className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--tl)] text-[#fff]">
                           <Check className="h-2.5 w-2.5" strokeWidth={3} />
                         </span>
                       )}
@@ -180,8 +180,8 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
     <button
       onClick={onClick}
       className={cn(
-        "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors [&_svg]:h-3.5 [&_svg]:w-3.5",
-        active ? "bg-white/10 text-white shadow-sm" : "text-slate-400 hover:text-slate-200",
+        "flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors [&_svg]:h-3.5 [&_svg]:w-3.5",
+        active ? "bg-[var(--tl)] text-[#fff]" : "text-slate-400 hover:text-slate-200",
       )}
     >
       {icon}
@@ -227,12 +227,12 @@ function ExplanationPanel() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500/30 to-violet-500/20 text-indigo-200">
+          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[#eef3f1] text-[var(--tl)]">
             <Sparkles className="h-3.5 w-3.5" />
           </div>
           <div>
-            <div className="text-[13px] font-semibold text-slate-100">{t.explanationTitle(s.slideIndex + 1)}</div>
-            <div className="text-[10.5px] text-slate-500">
+            <div className="text-[14px] font-semibold text-slate-100">{t.explanationTitle(s.slideIndex + 1)}</div>
+            <div className="text-[12.5px] text-slate-500">
               {ex?.complete
                 ? t.composedFrom(s.slideIndex + 1, pages, (ex.by ?? s.model).simulated ? t.simulatedInstructor : (ex.by ?? s.model).label)
                 : preparing
@@ -242,7 +242,7 @@ function ExplanationPanel() {
           </div>
         </div>
         {ex?.complete && (
-          <div className="text-[10.5px] tabular-nums text-slate-500">
+          <div className="text-[12.5px] tabular-nums text-slate-500">
             {t.segmentsWords(ex.segments.length, Math.round(ex.segments.reduce((a, b) => a + b.text.split(/\s+/).length, 0)))}
           </div>
         )}
@@ -251,10 +251,10 @@ function ExplanationPanel() {
       <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {preparing && <PrepSteps />}
         {!ex && !preparing && (
-          <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 text-center text-xs text-slate-500">
-            <CircleDashed className="h-6 w-6 text-slate-600" />
+          <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 text-center text-[13px] text-slate-500">
+            <CircleDashed className="h-6 w-6 text-slate-500" />
             {t.notTaughtTitle}
-            <span className="text-slate-600">{t.notTaughtHint}</span>
+            <span className="text-slate-500">{t.notTaughtHint}</span>
           </div>
         )}
         {ex && (
@@ -287,7 +287,7 @@ function SegmentRow({ seg, mode, char, streaming }: { seg: Segment; mode: "activ
         mode === "active" ? "bg-indigo-400/[0.07]" : "bg-white/[0.02]",
       )}
     >
-      <div className={cn("mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider [&_svg]:h-3 [&_svg]:w-3", meta.color.split(" ")[1])}>
+      <div className={cn("mb-1 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider [&_svg]:h-3 [&_svg]:w-3", meta.color.split(" ")[1])}>
         {meta.icon}
         {t.kind[seg.kind]}
         {mode === "active" && (
@@ -298,7 +298,7 @@ function SegmentRow({ seg, mode, char, streaming }: { seg: Segment; mode: "activ
           </span>
         )}
       </div>
-      <p className={cn("text-[13px] leading-relaxed", streaming && "caret")}>
+      <p className={cn("text-[14px] leading-relaxed", streaming && "caret")}>
         <NarratedText text={seg.text} char={char} mode={mode} />
       </p>
       {!streaming && seg.sources.length > 0 && <SourceChips sources={seg.sources} className="mt-1.5" />}
@@ -321,11 +321,11 @@ function PrepSteps() {
           )}
         >
           {st.state === "active" && <div className="shimmer absolute inset-0" />}
-          <div className="relative flex items-center gap-1.5 text-[11.5px] font-medium text-slate-200 [&_svg]:h-3.5 [&_svg]:w-3.5">
-            {st.state === "done" ? <Check className="text-emerald-400" /> : st.state === "active" ? <Loader2 className="animate-spin text-indigo-300" /> : <span className="text-slate-600">{icons[st.id]}</span>}
+          <div className="relative flex items-center gap-1.5 text-[13px] font-medium text-slate-200 [&_svg]:h-3.5 [&_svg]:w-3.5">
+            {st.state === "done" ? <Check className="text-emerald-400" /> : st.state === "active" ? <Loader2 className="animate-spin text-indigo-300" /> : <span className="text-slate-500">{icons[st.id]}</span>}
             {st.label}
           </div>
-          <div className="relative mt-0.5 truncate text-[10.5px] text-slate-500">{st.detail ?? t.pending}</div>
+          <div className="relative mt-0.5 truncate text-[12.5px] text-slate-500">{st.detail ?? t.pending}</div>
         </div>
       ))}
     </div>

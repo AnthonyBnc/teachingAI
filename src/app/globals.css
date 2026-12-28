@@ -200,24 +200,6 @@ body {
     transform: none;
   }
 }
-/* Standard plan: the study cat's room */
-.chat-stage {
-  background:
-    radial-gradient(ellipse 60% 40% at 50% 100%, rgba(251, 191, 36, 0.16), transparent 70%),
-    radial-gradient(circle at 20% 15%, rgba(45, 212, 191, 0.12), transparent 40%),
-    radial-gradient(circle at 85% 25%, rgba(129, 140, 248, 0.16), transparent 45%),
-    linear-gradient(180deg, #172036 0%, #111827 62%, #1d1a2b 100%);
-}
-.chat-stage::after {
-  display: none;
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 22%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.06));
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  pointer-events: none;
-}
 .typing-dots span {
   display: inline-block;
   margin: 0 1px;
@@ -254,35 +236,6 @@ body {
 }
 
 /* Standard plan polish */
-.cat-glow {
-  background: radial-gradient(ellipse at center, rgba(251, 191, 36, 0.22), rgba(45, 212, 191, 0.08) 45%, transparent 70%);
-  filter: blur(8px);
-  transition: opacity 400ms ease, transform 400ms ease;
-  opacity: 0.7;
-}
-.cat-glow-active {
-  opacity: 1;
-  animation: cat-glow-pulse 2.4s ease-in-out infinite;
-}
-@keyframes cat-glow-pulse {
-  0%, 100% { transform: translateX(-50%) scale(1); }
-  50% { transform: translateX(-50%) scale(1.06); }
-}
-.stage-sparkles span {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 9999px;
-  background: rgba(253, 230, 138, 0.8);
-  box-shadow: 0 0 8px 2px rgba(253, 230, 138, 0.35);
-  animation: sparkle-float 5s ease-in-out infinite;
-  opacity: 0;
-}
-@keyframes sparkle-float {
-  0% { opacity: 0; transform: translateY(6px) scale(0.6); }
-  30% { opacity: 0.9; }
-  100% { opacity: 0; transform: translateY(-22px) scale(1); }
-}
 .status-dot[data-active="true"] {
   animation: status-pulse 1.4s ease-in-out infinite;
 }
@@ -291,19 +244,7 @@ body {
   50% { box-shadow: 0 0 0 4px rgba(45, 212, 191, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cat-glow-active,
-  .stage-sparkles span,
   .status-dot[data-active="true"] {
     animation: none;
   }
-}
-.bd-star {
-  animation: bd-twinkle 3.2s ease-in-out infinite;
-}
-@keyframes bd-twinkle {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bd-star { animation: none; }
 }

@@ -20,10 +20,10 @@ export function ControlBar() {
     <footer className="panel flex shrink-0 items-stretch gap-0 overflow-x-auto px-2 py-2 scroll-thin max-lg:sticky max-lg:bottom-2 max-lg:z-20 max-lg:bg-slate-950/95 max-lg:backdrop-blur">
       <Tip content={t.coordinatorTip}>
         <div className="flex shrink-0 flex-col justify-center gap-0.5 border-r border-white/[0.06] pl-2 pr-3 2xl:pr-4">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-amber-300/90">
+          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-amber-300/90">
             <ShieldCheck className="h-4 w-4 2xl:h-3.5 2xl:w-3.5" /> <span className="hidden 2xl:inline">{t.coordinator}</span>
           </div>
-          <div className="hidden text-[10.5px] text-slate-500 2xl:block">{t.overrideAi}</div>
+          <div className="hidden text-[12.5px] text-slate-500 2xl:block">{t.overrideAi}</div>
         </div>
       </Tip>
 
@@ -57,7 +57,7 @@ export function ControlBar() {
           </Button>
         </Tip>
         <div className="flex h-9 min-w-[56px] flex-col items-center justify-center rounded-lg bg-black/20 px-2">
-          <span className="text-[13px] font-semibold tabular-nums text-slate-100">
+          <span className="text-[14px] font-semibold tabular-nums text-slate-100">
             {s.deck.slides.length ? s.slideIndex + 1 : "–"}
             <span className="text-slate-500">/{s.deck.slides.length || "–"}</span>
           </span>
@@ -97,7 +97,7 @@ export function ControlBar() {
 function Group({ label, children, last }: { label: string; children: React.ReactNode; last?: boolean }) {
   return (
     <div className={cn("flex shrink-0 flex-col justify-center gap-1 px-2.5", !last && "border-r border-white/[0.06]")}>
-      <div className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-500">{label}</div>
       <div className="flex items-center gap-1.5">{children}</div>
     </div>
   );

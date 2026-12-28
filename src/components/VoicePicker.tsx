@@ -121,7 +121,7 @@ export function VoicePicker({ variant = "chip", className }: { variant?: "chip" 
         data-testid={variant === "chip" ? "voice-engine" : "voice-picker"}
         className={cn(
           "flex items-center gap-1.5 text-slate-300 ring-1 ring-white/[0.08] hover:text-white",
-          variant === "chip" ? "h-[26px] rounded-full bg-white/[0.04] px-2.5 text-[11px] hover:bg-white/[0.08]" : "ui-field h-9 w-full rounded-lg bg-white/[0.04] px-3 text-[13px] hover:bg-white/[0.08]",
+          variant === "chip" ? "ui-pill h-[26px] rounded-full bg-white/[0.04] px-2.5 text-[11px] hover:bg-white/[0.08]" : "ui-field h-9 w-full rounded-lg bg-white/[0.04] px-3 text-[13px] hover:bg-white/[0.08]",
         )}
       >
         {s.engine === "simulated" ? <VolumeX className="h-3 w-3 shrink-0" /> : <Volume2 className={cn("h-3 w-3 shrink-0", s.engine === "recorded" && "text-teal-300")} />}
