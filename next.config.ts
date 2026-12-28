@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The lesson-prep plugin's SKILL.md files are read by the lesson API at run time.
+  outputFileTracingIncludes: { "/api/lesson": ["./plugins/lesson-prep/skills/**/*"] },
   async headers() {
     return [
       {

@@ -263,6 +263,7 @@ export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
     const at = { activityId: a.id };
     if (!a.minutes) issues.push({ level: "warn", ...at, field: "minutes", text: `${a.name}: chưa có thời lượng.` });
     else if (speechMinutes(a) > a.minutes) issues.push({ level: "warn", ...at, field: "minutes", text: `${a.name}: riêng lời giảng đã khoảng ${Math.ceil(speechMinutes(a))} phút, dài hơn ${a.minutes} phút dự kiến.` });
+    if (data.objectives.length && !a.objectiveIds.length) issues.push({ level: "warn", ...at, field: "objectives", text: `${a.name}: chưa gắn với mục tiêu nào.` });
     if (!a.parts.length) issues.push({ level: "error", ...at, text: `${a.name}: chưa có slide nào.` });
     a.parts.forEach((p, i) => {
       const where = `${a.name}, slide ${i + 1}`;

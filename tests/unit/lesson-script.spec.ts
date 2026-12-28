@@ -72,9 +72,10 @@ const act = (id: string, patch: Partial<Activity> = {}): Activity => ({ id, name
 
 test("the rule checks find uncovered objectives, timing and broken slides", () => {
   const q = { prompt: "Khí gì?", options: ["Nitơ", "Oxi"], answer: "Oxi" };
-  expect(checkScript(data, [act("a1", { objectiveIds: ["m1", "m2"], parts: [part("x", { question: q })] }), act("a2")])).toEqual([]);
+  expect(checkScript(data, [act("a1", { objectiveIds: ["m1", "m2"], parts: [part("x", { question: q })] }), act("a2", { objectiveIds: ["m2"] })])).toEqual([]);
   const text = (list: Activity[]) => checkScript(data, list).map((i) => `${i.level} ${i.text}`).join("\n");
   expect(text([act("a1", { objectiveIds: ["m1"] }), act("a2", { minutes: 20 })])).toMatch(/Vai trò[\s\S]*25 phút, tiết học là 15 phút[\s\S]*chưa có câu hỏi/);
+  expect(text([act("a1", { objectiveIds: ["m1"] }), act("a2")])).toContain("chưa gắn với mục tiêu nào"); // as the plugin's check_script.py
   expect(text([act("a1", { minutes: 1, parts: [part("x", { teach: [Array(400).fill("từ").join(" ")] })] })])).toContain("dài hơn 1 phút");
   expect(text([act("a1", { parts: [part("x", { teach: [], question: { ...q, answer: "Heli" } })] })])).toMatch(/error .*chưa có lời giảng\.\nerror .*không trùng/);
 });
@@ -182,6 +183,7 @@ test("analyze: a reply that can't be used is asked for once more; the plan can't
   expect(r.body.data.title).toBe("Tên của cô");
   expect(prompts).toHaveLength(2);
   expect(prompts[0].match(/^>>>/gm)).toHaveLength(1);
+  expect(prompts[0]).toContain("[SKILL analyze-lesson]"); // the lesson-prep plugin's rules go to Gemini
 });
 
 test("script: the plan's slide limit holds on the server", async () => {
