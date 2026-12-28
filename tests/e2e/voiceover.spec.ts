@@ -73,7 +73,7 @@ async function fakeTts(page: Page) {
 async function open(page: Page) {
   await page.goto("/prep?session=ses1");
   const panel = page.getByRole("region", { name: "Giọng đọc cho bài" });
-  const tab = page.getByRole("button", { name: /Kế hoạch bài dạy & kịch bản giảng/ });
+  const tab = page.getByRole("button", { name: /^Kịch bản giảng cho cô giáo AI/ });
   await expect(panel.or(tab).first()).toBeVisible();
   if (!(await panel.isVisible())) await tab.click();
   await expect(panel).toBeVisible();

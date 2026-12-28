@@ -48,7 +48,17 @@ function TitleLayout({ slide, footer }: { slide: Slide; footer: string }) {
       <div className="absolute -right-24 -top-24 h-[420px] w-[420px] rounded-full" style={{ background: "radial-gradient(circle, rgba(163,230,53,0.22), transparent 65%)" }} />
       <div className="absolute -bottom-40 -left-20 h-[380px] w-[380px] rounded-full" style={{ background: "radial-gradient(circle, rgba(52,211,153,0.18), transparent 65%)" }} />
       <div className="absolute left-[72px] top-[150px] h-[6px] w-[90px] rounded-full bg-lime-300" />
-      <div className="absolute left-[72px] right-[72px] top-[178px]">
+      {(slide.visual?.image || slide.visual?.emoji) && (
+        <div className="absolute bottom-[90px] right-[60px] top-[90px] grid w-[400px] place-items-center">
+          {slide.visual.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="h-full w-full rounded-3xl object-cover shadow-2xl" />
+          ) : (
+            <span className="text-[200px] leading-none">{slide.visual.emoji}</span>
+          )}
+        </div>
+      )}
+      <div className={cn("absolute left-[72px] top-[178px]", slide.visual?.image || slide.visual?.emoji ? "right-[500px]" : "right-[72px]")}>
         <h1 className="text-[68px] font-bold leading-[1.05] tracking-tight text-white">{slide.title}</h1>
         <div className="mt-6 space-y-2">
           {slide.bullets.map((b, i) => (
@@ -73,7 +83,16 @@ function ContentLayout({ slide, total, footer, highlight }: { slide: Slide; tota
         <h2 className="text-[42px] font-bold leading-tight tracking-tight text-[#0f2f24]">{slide.title}</h2>
         <div className="mt-4 h-[4px] w-[72px] rounded-full bg-[#5fae3a]" />
       </div>
-      <ul className={cn("absolute left-[68px] right-[80px] top-[170px]", many ? "space-y-3" : "space-y-[22px]")}>
+      {slide.visual?.image ? (
+        <figure className="absolute bottom-[80px] right-[56px] top-[160px] w-[360px] overflow-hidden rounded-2xl shadow-lg">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="h-full w-full object-cover" />
+          {slide.visual.credit && <figcaption className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-2 py-1 text-[11px] text-white">{slide.visual.credit}</figcaption>}
+        </figure>
+      ) : (
+        slide.visual?.emoji && <span className="absolute bottom-[70px] right-[70px] text-[110px] leading-none">{slide.visual.emoji}</span>
+      )}
+      <ul className={cn("absolute left-[68px] top-[170px]", slide.visual?.image ? "right-[450px]" : "right-[80px]", many ? "space-y-3" : "space-y-[22px]")}>
         {slide.bullets.map((b, i) => (
           <li key={i} className="flex items-start gap-5">
             <span className="mt-[13px] h-[10px] w-[10px] shrink-0 rotate-45 bg-[#5fae3a]" />

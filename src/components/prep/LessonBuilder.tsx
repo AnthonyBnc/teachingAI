@@ -11,6 +11,7 @@ import { questionText, readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type L
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
 import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, toClassLesson, type PrepLesson } from "@/lib/prep/workflow";
+import { findImage, illustrate } from "@/lib/prep/images";
 import { SMART_MATH_META, SMART_MATH_PLAN, SMART_MATH_SCRIPT } from "@/lib/prep/samples";
 import { speak, stopSpeaking } from "../practice/speech";
 import { ConfirmStep } from "./ConfirmStep";
@@ -196,7 +197,9 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
       note = `${why(e)}, nên kịch bản được chia theo các đề mục và nhãn GV/HS. Thầy cô kiểm tra lại cách chia slide giúp.`;
     }
     if (ctrl.signal.aborted) return;
-    const { data, activities } = made;
+    const { data } = made;
+    const activities = tier === "pro" ? (await illustrate(made.activities, ctrl.signal)).activities : made.activities;
+    if (ctrl.signal.aborted) return;
     if (!data.title) data.title = plan.split("\n").find((l) => l.trim())?.trim().slice(0, 80) || "Bài giảng";
     const notes: Issue[] = [...data.warnings.map((text): Issue => ({ level: "warn", text })), ...compareWithSource(plan, made)];
     const base = fromDocument(before ? reanalyzed(before, plan, tier, data, by) : newLesson(plan, tier, data, by), "script", notes);
@@ -231,7 +234,11 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     setStep("writing");
     setStatus("");
     try {
-      const { activities, drafted } = await askAi<{ activities: Activity[]; drafted: string[] }>({ task: "script", tier: l.tier, plan: l.plan, data, count }, ctrl.signal);
+      const written = await askAi<{ activities: Activity[]; drafted: string[] }>({ task: "script", tier: l.tier, plan: l.plan, data, count }, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const { drafted } = written;
+      // Upgraded plan: a picture on each slide, found from the AI's keywords.
+      const activities = l.tier === "pro" ? (await illustrate(written.activities, ctrl.signal)).activities : written.activities;
       if (ctrl.signal.aborted) return;
       const next = addVersion(l, activities, "ai", "AI viết kịch bản");
       keep(next);
@@ -273,6 +280,20 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
   };
   const editActivity = (patch: Partial<Activity>) => update(acts.map((a, i) => (i === cur.a ? { ...a, ...patch } : a)));
   const editSlide = (patch: Partial<LessonSlide>) => editActivity({ parts: activity.parts.map((p, i) => (i === cur.p ? { ...p, ...patch } : p)) });
+  const [finding, setFinding] = useState(false);
+  /** Upgraded plan: looks for a picture for this slide from its keywords (or its title). */
+  const findPicture = async () => {
+    if (!slide) return;
+    setFinding(true);
+    try {
+      const hit = await findImage(slide.visual?.query || slide.title);
+      if (hit) editSlide({ visual: { ...(slide.visual ?? {}), ...hit } });
+      else setStatus("Chưa tìm được hình phù hợp; thử đổi từ khóa tiếng Anh.");
+    } catch {
+      setStatus("Không tìm được hình lúc này (kiểm tra kết nối mạng).");
+    }
+    setFinding(false);
+  };
   const addSlide = () => {
     const parts = [...activity.parts];
     parts.splice(cur.p + 1, 0, { title: "Slide mới", bullets: [], teach: [] });
@@ -403,7 +424,8 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
   };
 
   const at = own ? (step === "plan" ? 0 : 1) : { plan: 0, importing: 1, analyzing: 1, confirm: 1, writing: 2, script: 2 }[step];
-  const steps = (
+  // Inside a session, the session shows where the lesson is up to.
+  const steps = embedded ? null : (
     <ol className="mb-7 flex flex-wrap gap-2 text-sm font-semibold">
       {(own ? ["1. Kịch bản có sẵn", "2. Kiểm tra, duyệt", "3. Cô giáo đứng lớp"] : ["1. Kế hoạch bài dạy", "2. Xác nhận nội dung", "3. Kịch bản dạy học", "4. Cô giáo đứng lớp"]).map((label, i) => (
         <li key={label} aria-current={i === at ? "step" : undefined} className={`rounded-full border-2 border-[var(--navy)] px-3.5 py-1.5 ${i === at ? "bg-[var(--navy)] text-white" : "bg-white"}`}>
@@ -417,6 +439,141 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
       {status}
     </p>
   );
+
+  // ---------------------------------------------------------------- 1. the lesson plan (in a session)
+  if (step === "plan" && embedded) {
+    const samples = own
+      ? [
+          { label: "Vòng tuần hoàn của nước", text: SAMPLE_SCRIPT, meta: { title: "Vòng tuần hoàn của nước", subject: "Khoa học", grade: "Lớp 5" } },
+          { label: "Smart Math 1 – Numbers 0 to 5", text: SMART_MATH_SCRIPT, meta: SMART_MATH_META },
+        ]
+      : [
+          { label: "Quang hợp", text: SAMPLE_PLAN, meta: { title: "Quang hợp ở thực vật", subject: "Sinh học", grade: "Lớp 11" } },
+          { label: "Smart Math 1 – Numbers 0 to 5", text: SMART_MATH_PLAN, meta: SMART_MATH_META },
+        ];
+    const choice = (on: boolean) => `grid gap-1 rounded-2xl border-2 p-4 text-left ${on ? "border-[var(--tl)] bg-[#f5faf8]" : "border-[var(--line)] bg-white hover:border-[#cfe0da]"}`;
+    return (
+      <section className="fxa-panel grid gap-5 p-6">
+        <div>
+          <h2 className="text-[22px] font-semibold">{own ? "Kịch bản dạy học có sẵn" : "Kế hoạch bài dạy"}</h2>
+          <p className="text-[var(--mut)]">{meta.title ? `${meta.title} · ${[meta.subject, meta.grade].filter(Boolean).join(" · ")}` : "Thầy cô đưa nội dung bài dạy vào, AI làm phần còn lại."}</p>
+        </div>
+
+        <div>
+          <p className="mb-2 font-semibold">Thầy cô đang có gì?</p>
+          <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Bắt đầu từ">
+            <button aria-pressed={!own} onClick={() => setSource("plan")} className={choice(!own)}>
+              <span className="font-semibold">Kế hoạch bài dạy</span>
+              <span className="text-sm text-[var(--mut)]">AI đọc mục tiêu, hoạt động để thầy cô xác nhận, rồi viết kịch bản giảng.</span>
+            </button>
+            <button aria-pressed={own} onClick={() => setSource("script")} className={choice(own)}>
+              <span className="font-semibold">Kịch bản dạy học</span>
+              <span className="text-sm text-[var(--mut)]">Giữ nguyên lời của thầy cô, AI chỉ chia thành hoạt động và slide.</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3">
+          <label
+            className={`flex cursor-pointer flex-wrap items-center gap-4 rounded-2xl border-2 border-dashed px-5 py-4 ${over ? "border-[var(--tl)] bg-[#f5faf8]" : "border-[#c9d8d3] bg-white"}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setOver(false);
+              void onFile(e.dataTransfer.files[0]);
+            }}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Thả file {own ? "kịch bản" : "kế hoạch bài dạy"} vào đây</span>
+              <span className="text-sm text-[var(--mut)]">Word (.docx), PDF hoặc .txt — hoặc dán nội dung vào ô dưới.</span>
+            </span>
+            <span className="fx-btn ghost !min-h-10">Chọn file</span>
+            <input type="file" accept=".docx,.pdf,.txt,.md" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
+          </label>
+          <textarea
+            id="plan"
+            aria-label={own ? "Nội dung kịch bản dạy học" : "Nội dung kế hoạch bài dạy"}
+            rows={10}
+            className="fx-field w-full resize-y leading-normal"
+            value={plan}
+            onChange={(e) => setPlan(e.target.value)}
+            placeholder={own ? "Các hoạt động, lời giáo viên (GV: …), việc của học sinh (HS: …), câu hỏi và đáp án…" : "Mục tiêu, tiến trình dạy học, các hoạt động, câu hỏi…"}
+          />
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-[var(--mut)]">Chưa có sẵn? Dùng mẫu:</span>
+            {samples.map((x) => (
+              <button
+                key={x.label}
+                className="rounded-full border border-[var(--line)] bg-white px-3 py-1 font-medium text-[var(--tl)] hover:bg-[var(--soft)]"
+                onClick={() => (setPlan(x.text), setMeta(x.meta), setStatus(""))}
+              >
+                {own ? `Dùng kịch bản mẫu: ${x.label}` : `Dùng kế hoạch mẫu: ${x.label}`}
+              </button>
+            ))}
+          </p>
+          {plan.length > MAX_PLAN && (
+            <p className="text-sm text-[var(--orgd)]">
+              Nội dung quá dài: AI chỉ đọc {MAX_PLAN.toLocaleString("vi-VN")} ký tự đầu (đang có {plan.length.toLocaleString("vi-VN")}).
+            </p>
+          )}
+        </div>
+
+        <details className="rounded-2xl border border-[var(--line)] bg-white px-4 py-3" open={pro}>
+          <summary className="cursor-pointer font-semibold">
+            Tùy chỉnh nâng cao <span className="font-normal text-[var(--mut)]">— gói, tên bài, môn, lớp</span>
+          </summary>
+          <div className="mt-3 grid gap-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Gói">
+              <button
+                aria-pressed={!pro}
+                onClick={() => setTier("standard")}
+                className={`rounded-xl border px-3.5 py-2 text-sm font-semibold ${!pro ? "border-[var(--tl)] bg-[var(--tl)] text-white" : "border-[var(--line)]"}`}
+              >
+                Gói cơ bản
+              </button>
+              <button
+                aria-pressed={pro}
+                onClick={() => setTier("pro")}
+                className={`rounded-xl border px-3.5 py-2 text-sm font-semibold ${pro ? "border-[var(--tl)] bg-[var(--tl)] text-white" : "border-[var(--line)]"}`}
+              >
+                Gói nâng cấp
+              </button>
+              <span className="self-center text-sm text-[var(--mut)]">
+                {pro ? "Tới 12 slide, sửa chuyên sâu, AI sửa theo yêu cầu, gợi ý khi học sinh sai, nhiều giọng." : "Tới 8 slide, sửa lời giảng và câu hỏi, giọng mặc định."}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold">Tên bài</span>
+                <input className="fx-field w-full" value={meta.title} onChange={(e) => setMeta({ ...meta, title: e.target.value })} placeholder="VD: Quang hợp" />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold">Môn</span>
+                <input className="fx-field w-full" value={meta.subject} onChange={(e) => setMeta({ ...meta, subject: e.target.value })} />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold">Lớp</span>
+                <input className="fx-field w-full" value={meta.grade} onChange={(e) => setMeta({ ...meta, grade: e.target.value })} />
+              </label>
+            </div>
+          </div>
+        </details>
+
+        {status && (
+          <p className="text-sm text-[var(--orgd)]" role="status">
+            {status}
+          </p>
+        )}
+        <button className="fx-btn h-12 w-full text-[17px]" disabled={plan.trim().length < 40} onClick={() => void (own ? importScript() : analyze())}>
+          {own ? "Dựng bài từ kịch bản" : "Soạn bài dạy với AI"}
+        </button>
+      </section>
+    );
+  }
 
   // ---------------------------------------------------------------- 1. the lesson plan
   if (step === "plan")
@@ -718,14 +875,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
         </div>
 
         <div className="grid content-start gap-3.5">
-          <div className="aspect-[16/10] overflow-hidden rounded border-8 border-[#9a6a3c] bg-[var(--boardc)] p-[5%] text-white">
-            <div className="fx-display text-[clamp(1.2rem,2.2vw,2rem)] font-bold">{slide.title}</div>
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-[clamp(.8rem,1.2vw,1.05rem)] text-white/90">
-              {slide.bullets.filter((b) => b.trim()).map((b, i) => (
-                <li key={i}>{b}</li>
-              ))}
-            </ul>
-          </div>
+          <SlidePreview slide={slide} first={cur.a === 0 && cur.p === 0} />
           <button className="fx-btn justify-self-start" onClick={() => void tryIt()}>
             {playing ? "Dừng" : "Nghe cô giảng thử slide này"}
           </button>
@@ -804,6 +954,27 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
               <textarea rows={4} data-field="bullets" className="fx-field w-full resize-y leading-normal" value={slide.bullets.join("\n")} onChange={(e) => editSlide({ bullets: e.target.value.split("\n") })} onBlur={() => editSlide({ bullets: lines(slide.bullets.join("\n")) })} />
             </>
           )}
+          <div className="mt-1 grid gap-2 rounded-xl border border-[var(--line)] bg-[#fafcfb] p-3">
+            <span className="fx-label text-sm">Hình minh họa</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <input aria-label="Emoji" className="fx-field w-28 text-center text-xl" value={slide.visual?.emoji ?? ""} placeholder="🦆" onChange={(e) => editSlide({ visual: { ...(slide.visual ?? {}), emoji: e.target.value.slice(0, 12) } })} />
+              {pro ? (
+                <>
+                  <input aria-label="Từ khóa tìm hình (tiếng Anh)" className="fx-field min-w-[12rem] flex-1" value={slide.visual?.query ?? ""} placeholder="Từ khóa tiếng Anh, vd. ducks on a pond" onChange={(e) => editSlide({ visual: { ...(slide.visual ?? {}), query: e.target.value.slice(0, 80) } })} />
+                  <button type="button" className="fx-btn ghost !min-h-10" disabled={finding} onClick={() => void findPicture()}>
+                    {finding ? "Đang tìm…" : slide.visual?.image ? "Đổi hình" : "Tìm hình"}
+                  </button>
+                  {slide.visual?.image && (
+                    <button type="button" className="fx-btn ghost !min-h-10" onClick={() => editSlide({ visual: { ...(slide.visual ?? {}), image: undefined, credit: undefined } })}>
+                      Bỏ hình
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="text-sm text-[var(--mut)]">Gói nâng cấp thêm ảnh minh họa thật cho từng slide.</span>
+              )}
+            </div>
+          </div>
           <label className="fx-label mt-2">Lời cô giảng, mỗi dòng một câu</label>
           <textarea rows={pro ? 7 : 9} data-field="teach" className="fx-field w-full resize-y leading-normal" value={slide.teach.join("\n")} onChange={(e) => editSlide({ teach: e.target.value.split("\n") })} onBlur={() => editSlide({ teach: lines(slide.teach.join("\n")) })} />
           <label className="fx-label mt-2">Câu hỏi kiểm tra</label>
@@ -835,4 +1006,52 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
       </div>
     </section>
   );
+}
+
+/** The slide as the class will see it: title, points, and its emoji or picture. */
+function SlidePreview({ slide, first }: { slide: LessonSlide; first: boolean }) {
+  const v = slide.visual;
+  const bullets = slide.bullets.filter((b) => b.trim());
+  if (first)
+    return (
+      <div className="relative grid aspect-[16/9] grid-cols-[1.3fr_1fr] items-center gap-4 overflow-hidden rounded-2xl bg-gradient-to-br from-[#1f4e3d] to-[#2f7a5b] p-[5%] text-white shadow">
+        <div>
+          <div className="text-[clamp(1.3rem,2.6vw,2.3rem)] font-bold leading-tight">{slide.title}</div>
+          <div className="mt-2 text-[clamp(.8rem,1.2vw,1rem)] text-white/80">{bullets.slice(0, 3).join(" · ")}</div>
+        </div>
+        <Picture v={v} big />
+      </div>
+    );
+  return (
+    <div className="relative aspect-[16/9] overflow-hidden rounded-2xl bg-[#fbfbf8] shadow ring-1 ring-[#e5e7eb]">
+      <div className="flex h-[19%] items-center justify-between bg-[#1f4e3d] px-[4%] text-white">
+        <span className="truncate text-[clamp(.9rem,1.7vw,1.5rem)] font-bold">{slide.title}</span>
+        {v?.emoji && !v.image && <span className="text-[clamp(1rem,2vw,1.8rem)]">{v.emoji}</span>}
+      </div>
+      <div className={`grid h-[81%] gap-[3%] p-[4%] ${v?.image ? "grid-cols-[1.25fr_1fr]" : "grid-cols-1"}`}>
+        <ul className="space-y-[0.4em] text-[clamp(.75rem,1.25vw,1.1rem)] text-[#1e293b]">
+          {bullets.map((b, i) => (
+            <li key={i} className="flex gap-2">
+              <span className="mt-[0.45em] h-2 w-2 shrink-0 rounded-full bg-[#2f7a5b]" />
+              {b}
+            </li>
+          ))}
+        </ul>
+        {v?.image && <Picture v={v} />}
+      </div>
+    </div>
+  );
+}
+
+function Picture({ v, big = false }: { v?: LessonSlide["visual"]; big?: boolean }) {
+  if (v?.image)
+    return (
+      <figure className="relative h-full min-h-0 overflow-hidden rounded-xl bg-white/10">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={v.image} alt={v.query ?? ""} className="h-full w-full object-cover" />
+        {v.credit && <figcaption className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-2 py-0.5 text-[10px] text-white">{v.credit}</figcaption>}
+      </figure>
+    );
+  if (v?.emoji && big) return <div className="text-center text-[clamp(3rem,8vw,6.5rem)] leading-none">{v.emoji}</div>;
+  return null;
 }

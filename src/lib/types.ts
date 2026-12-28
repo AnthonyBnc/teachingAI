@@ -2,12 +2,23 @@
 
 export type MaterialStatus = "empty" | "uploading" | "extracting" | "indexing" | "ready" | "error";
 
+/** What a slide shows besides its words: an emoji, and (upgraded plan) a picture. */
+export interface SlideVisual {
+  emoji?: string;
+  /** English keywords for a picture, written by the AI. */
+  query?: string;
+  /** A picture's address (Wikimedia Commons), with its author and licence. */
+  image?: string;
+  credit?: string;
+}
+
 export interface Slide {
   index: number; // 0-based
   title: string;
   bullets: string[];
   notes: string;
   isTitleSlide: boolean;
+  visual?: SlideVisual;
 }
 
 export interface TextbookPage {
