@@ -272,7 +272,7 @@ export class LessonOrchestrator {
     this.deckSample = null;
     const slides = toSlides(lesson);
     this.set({
-      textbook: { status: "ready", fileName: `Kế hoạch bài dạy · ${lesson.title}`, source: "upload", progress: 1, pages, pageCount: pages.length, chunkCount: retriever.passageCount, detail: this.t.passagesIndexed(retriever.passageCount) },
+      textbook: { status: "ready", fileName: `${this.state.settings.uiLanguage === "vi" ? "Kế hoạch bài dạy" : "Lesson plan"} · ${lesson.title}`, source: "upload", progress: 1, pages, pageCount: pages.length, chunkCount: retriever.passageCount, detail: this.t.passagesIndexed(retriever.passageCount) },
       deck: { status: "ready", fileName: lesson.name, source: "upload", progress: 1, slides, detail: this.t.deckSummary(slides.length, slides.length) },
       slideIndex: 0,
       textbookPage: 1,

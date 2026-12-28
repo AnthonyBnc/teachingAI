@@ -1,5 +1,6 @@
 // Where prepared lessons are kept. For now that is this browser; the calls are asynchronous so a
 // server database can take over behind the same interface.
+import type { Plan } from "@/lib/types";
 import { lastLessonName, loadLesson, removeLesson, saveLesson } from "./lesson";
 import { looksVietnamese } from "@/lib/gemini-voice/voices";
 import { narration, removeAudio } from "./voiceover";
@@ -62,11 +63,11 @@ export const browserStore: PrepStore = {
   },
 };
 
-/** Puts the approved script where the class reads it, and returns the address that opens it, in the script's language. */
-export function publishToClass(lesson: PrepLesson): string | null {
+/** Puts the approved script where the class reads it, and returns the address of the setup screen with it, in the script's language. */
+export function publishToClass(lesson: PrepLesson, plan: Plan = "pro"): string | null {
   const made = toClassLesson(lesson);
   if (!made) return null;
   saveLesson(made);
   const lang = looksVietnamese(made.slides.map(narration).join(" ")) ? "vi" : "en";
-  return `/?plan=pro&lang=${lang}&lesson=${encodeURIComponent(made.name)}&screen=class`;
+  return `/?plan=${plan}&lang=${lang}&lesson=${encodeURIComponent(made.name)}`;
 }

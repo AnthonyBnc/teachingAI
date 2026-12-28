@@ -6,5 +6,6 @@ import { Landing } from "@/components/Landing";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   if (Object.keys(params).length === 0) return <Landing />;
-  return <App />;
+  // Another lesson is another class: the key starts it afresh when only the address changes.
+  return <App key={String(params.lesson ?? "")} />;
 }

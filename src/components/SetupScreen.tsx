@@ -4,6 +4,7 @@
 // slide show: on the projector (second screen) while this device becomes the coordinator's console,
 // or on this screen when there is no second one.
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Check, ChevronRight, Crown, Languages, MessageCircle, Info, Mic2, MonitorPlay, Play, Signal, Sparkles, StickyNote } from "lucide-react";
 import type { Difficulty, Language, Plan } from "@/lib/types";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
@@ -15,6 +16,7 @@ import { MaterialsPanel } from "./MaterialsSidebar";
 import { AiEngineBadge } from "./AppControls";
 import { SectionLabel } from "./common";
 import { FxaShell } from "./fx/FxaShell";
+import { LessonPicker, usePrepared } from "./LessonPicker";
 import { Surface } from "./ui/surface";
 import { Slider } from "./ui/slider";
 import { Tip } from "./ui/tooltip";
@@ -40,6 +42,7 @@ export function SetupScreen({
   const pro = s.plan === "pro";
   const ready = s.textbook.status === "ready" && s.deck.status === "ready";
   const slides = s.deck.slides;
+  const prepared = usePrepared();
   const [second, setSecond] = useState(false);
   useEffect(() => setSecond(hasSecondScreen()), []);
 
@@ -61,10 +64,16 @@ export function SetupScreen({
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 max-w-full">
               <h1 className="flex min-w-0 items-center gap-1 text-[15px]">
-                <span className="shrink-0 font-medium text-[#3f5b55]">{t.setup.section}</span>
+                {prepared.current ? (
+                  <Link href={prepared.current.href} className="shrink-0 font-medium text-[#3f5b55] hover:underline">
+                    {t.setup.prep}
+                  </Link>
+                ) : (
+                  <span className="shrink-0 font-medium text-[#3f5b55]">{t.setup.section}</span>
+                )}
                 <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="shrink-0 font-semibold">{t.setup.title}</span>
-                <span className="truncate text-[var(--mut)]">· {slides[0]?.title ?? t.loadingLesson}</span>
+                <span className="truncate text-[var(--mut)]">· {prepared.current?.lesson.data.title ?? slides[0]?.title ?? t.loadingLesson}</span>
               </h1>
               <p className="hidden truncate text-[13px] text-[var(--mut)] sm:block">{t.setup.subtitle}</p>
             </div>
@@ -105,7 +114,14 @@ export function SetupScreen({
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(150px,208px)_minmax(0,1fr)_minmax(300px,372px)]">
             <SlideRail />
             <SlidePreview />
-            <SettingsPane withPlan />
+            <SettingsPane
+              top={
+                <>
+                  <LessonPicker {...prepared} />
+                  <PlanCards />
+                </>
+              }
+            />
           </div>
           {notice && (
             <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-6" role="alert">
@@ -118,12 +134,12 @@ export function SetupScreen({
   );
 }
 
-/** The settings: plan (setup only), materials, AI and voice. Also shown beside the presenter view. */
-export function SettingsPane({ withPlan = false, className }: { withPlan?: boolean; className?: string }) {
+/** The settings: the lesson and plan (`top`, setup only), materials, AI and voice. Also shown beside the presenter view. */
+export function SettingsPane({ top, className }: { top?: React.ReactNode; className?: string }) {
   const t = useT();
   return (
     <aside className={cn("panel scroll-thin flex min-h-0 flex-col gap-1 overflow-y-auto", className)} aria-label={t.settings}>
-      {withPlan && <PlanCards />}
+      {top}
       <MaterialsPanel />
       <AiSettings />
       <VoiceSettings />

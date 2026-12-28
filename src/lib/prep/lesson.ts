@@ -1,6 +1,6 @@
 // The lesson as the class teaches it, made from the approved teaching script (see workflow.ts): the
 // slides, what the 3D teacher says on each one and a check question. Kept in this browser; the
-// class opens it with /?plan=pro&lesson=<name>&screen=class.
+// class opens it with /?plan=pro&lesson=<name>.
 import JSZip from "jszip";
 import type { Slide, TextbookPage } from "@/lib/types";
 import { clearEdits, saveEdit } from "./edits";

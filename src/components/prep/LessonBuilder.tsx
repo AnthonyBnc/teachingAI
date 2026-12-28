@@ -369,8 +369,15 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
   const approved = !!lesson && saved && lesson.approved === version?.n;
 
   const approveScript = () => {
-    keep(approve(save()));
+    const done = approve(save());
+    keep(done);
     setStatus("");
+    // A class page left open on this lesson (setup → edit → Back) finds the new script.
+    try {
+      publishToClass(done);
+    } catch {
+      /* storage full: said when the class is opened */
+    }
   };
   const teachInClass = () => {
     try {

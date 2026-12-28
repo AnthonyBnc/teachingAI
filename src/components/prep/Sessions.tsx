@@ -249,6 +249,11 @@ export function SessionView({ id }: { id: string }) {
     const s = loadSession(id);
     if (!s) return setMissing(true);
     setSession({ ...s, practice: s.practice ?? [] });
+    // From the class setup screen ("Edit this lesson"): straight to the script.
+    if (s.lessonId && new URLSearchParams(window.location.search).get("open") === "script") {
+      setKind("plan");
+      setTab("result");
+    }
     if (s.lessonId) void store.list().then((all) => setLesson(all.find((l) => l.id === s.lessonId) ?? null));
   }, [id]);
 
@@ -283,9 +288,13 @@ export function SessionView({ id }: { id: string }) {
 
   const teach = () => {
     if (!lesson) return show("plan");
-    const url = publishToClass(lesson);
-    if (!url) return setStatus("Hãy duyệt kịch bản trước khi cho cô giáo lên lớp.");
-    window.location.href = url;
+    try {
+      const url = publishToClass(lesson);
+      if (!url) return setStatus("Hãy duyệt kịch bản trước khi cho cô giáo lên lớp.");
+      window.location.href = url;
+    } catch {
+      setStatus("Trình duyệt không lưu được bài để mở lớp (bộ nhớ đầy). Hãy xóa bớt bài cũ rồi thử lại.");
+    }
   };
 
   const makePractice = async () => {

@@ -70,6 +70,8 @@ Open http://localhost:3000. The header shows **Gemini (model) · keyword retriev
 
 For a production server, build first (`npm run build`, then `npm start`). Restart the server after changing `.env.local`. Requires Node 20+. `npm install` copies the pdf.js worker and fonts into `public/` (the `postinstall` script).
 
+**From Soạn bài to the class.** **Lên lớp với cô giáo** opens the setup screen with the approved lesson loaded; press **Present** (F5) to start. Setup's **Lesson** list switches between the lessons prepared in this browser and the demo, and **Edit this lesson** goes back to its script. Approve the change, and the class uses it the next time it opens.
+
 **A voice for the whole lesson, made beforehand.** In **Soạn bài**, an approved script has a **Giọng đọc cho bài** panel. It reads scripts written in English, with Gemini's voices and the same `GEMINI_API_KEY` (30 voices, *Sulafat* chosen at first): press ▶ to hear one, then **Tạo giọng đọc**. In class, choose nothing: the teacher uses these recordings, and the browser's voice reads answers to students and any slide without one. An English script opens the class in English, answers included; a Vietnamese one opens it in Vietnamese.
 
 - Each slide is one request to `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-tts`), counted in the daily AI cap. Keep the page open until it finishes. A slide whose words don't change keeps its audio.
