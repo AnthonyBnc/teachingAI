@@ -4,12 +4,13 @@
 // Without GEMINI_API_KEY, or if Gemini fails, it answers 503 and the page uses its built-in set
 // and keyword grading instead.
 import { askJson as ask } from "@/lib/ai/json";
+import { BudgetExceeded } from "@/lib/ai/usage";
 import type { PracticeQuestion } from "@/lib/practice/bank";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const askJson = <T,>(prompt: string, maxTokens: number) => ask<T>(prompt, maxTokens, { tag: "api/practice" });
+const askJson = <T,>(prompt: string, maxTokens: number) => ask<T>(prompt, maxTokens, { tag: "api/practice", task: "practice" });
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -87,6 +88,6 @@ Trả về JSON: {"reply": "..."}`,
     }
     return Response.json({ error: "unknown task" }, { status: 400 });
   } catch (e) {
-    return Response.json({ error: String((e as Error)?.message ?? e).slice(0, 200) }, { status: 503 });
+    return Response.json({ error: String((e as Error)?.message ?? e).slice(0, 200) }, { status: e instanceof BudgetExceeded ? 429 : 503 });
   }
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { DEMO_CONTEXT, DEMO_QUESTIONS } from "@/lib/practice/bank";
 import { loadPracticeSet } from "@/lib/prep/sessions";
+import { listLibrary, openItem } from "@/lib/practice/library";
 import { ChatPanel } from "./ChatPanel";
 import { FlashPanel } from "./FlashPanel";
 import { catPose } from "./pose";
@@ -25,7 +26,7 @@ const GREETING = "Chào bạn! Mình là mèo học tập. Hôm nay mình cùng 
 
 const DEMO_BANK: Bank = { title: "Bài mẫu: Quang hợp", meta: `${DEMO_QUESTIONS.length} câu · Sinh học 11`, questions: DEMO_QUESTIONS, context: DEMO_CONTEXT };
 
-export function PracticeApp({ initialPlan = "standard", setId }: { initialPlan?: Plan; setId?: string }) {
+export function PracticeApp({ initialPlan = "standard", setId, itemId }: { initialPlan?: Plan; setId?: string; itemId?: string }) {
   const [plan, setPlanState] = useState<Plan>(initialPlan);
   // A practice set the teacher made in "Soạn bài" (?set=<id>) takes the demo lesson's place.
   const [bank, setBank] = useState<Bank>(DEMO_BANK);
@@ -34,11 +35,25 @@ export function PracticeApp({ initialPlan = "standard", setId }: { initialPlan?:
     const set = setId ? loadPracticeSet(setId) : null;
     if (set?.questions.length) setBank({ title: set.title, meta: `${set.questions.length} câu · bài thầy cô giao`, questions: set.questions, context: set.context });
   }, [setId]);
+  // An exercise picked in Kho học liệu (?item=<id>).
+  useEffect(() => {
+    if (!itemId) return;
+    void listLibrary().then(async ({ items }) => {
+      const item = items.find((i) => i.id === itemId);
+      if (!item) return;
+      try {
+        const questions = await openItem(item);
+        setBank({ title: item.title, meta: [`${questions.length} câu`, item.subject, item.grade].filter(Boolean).join(" · "), questions, context: item.context });
+      } catch {
+        /* keeps the demo set */
+      }
+    });
+  }, [itemId]);
   const plus = plan === "plus";
   // Switching plan keeps the page (and the 3D cat) as it is: only the URL and the features change.
   const setPlan = (p: Plan) => {
     setPlanState(p);
-    window.history.replaceState(null, "", `/practice?plan=${p}${setId ? `&set=${setId}` : ""}`);
+    window.history.replaceState(null, "", `/practice?plan=${p}${setId ? `&set=${setId}` : ""}${itemId ? `&item=${encodeURIComponent(itemId)}` : ""}`);
   };
   const cat = useCatVoice(GREETING);
   const [activity, setActivity] = useState<Activity>("quiz");

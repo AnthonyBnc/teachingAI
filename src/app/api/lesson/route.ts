@@ -7,6 +7,7 @@
 // Without GEMINI_API_KEY, or if Gemini fails, it answers 503 and the page uses the built-in drafts
 // and rule-based checks (lib/prep/script.ts).
 import { ThinkingLevel } from "@google/genai";
+import { BudgetExceeded } from "@/lib/ai/usage";
 import { askJson } from "@/lib/ai/json";
 import { cleanImport } from "@/lib/prep/import";
 import { MAX_SLIDES, type LessonTier } from "@/lib/prep/lesson";
@@ -20,7 +21,7 @@ const bad = (error: string, status = 400) => Response.json({ error }, { status }
 
 /** Asks, and checks the reply; a reply that can't be used is asked for once more. */
 async function ask<T>(prompt: string, maxTokens: number, use: (raw: unknown) => T, timeoutMs = 90_000): Promise<T> {
-  const opts = { timeoutMs, tag: "api/lesson", thinking: [ThinkingLevel.LOW, ThinkingLevel.MINIMAL] };
+  const opts = { timeoutMs, tag: "api/lesson", task: "lesson", thinking: [ThinkingLevel.LOW, ThinkingLevel.MINIMAL] };
   try {
     return use(await askJson<unknown>(prompt, maxTokens, opts));
   } catch (e) {
@@ -198,6 +199,6 @@ export async function POST(req: Request) {
     }
     return bad("unknown task");
   } catch (e) {
-    return bad(String((e as Error)?.message ?? e).slice(0, 200), 503);
+    return bad(String((e as Error)?.message ?? e).slice(0, 200), e instanceof BudgetExceeded ? 429 : 503);
   }
 }

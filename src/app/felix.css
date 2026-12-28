@@ -54,7 +54,7 @@
 
 /* ---- felixai.vn app look (Soạn bài): left icon rail, teal primary, pastel cards ---- */
 .fxa { --tl: #456d65; --tl2: #3a5d56; --ink: #1f2a44; --mut: #6b7280; --line: #e6e9ec; --soft: #f1f4ed;
-  font-family: "Be Vietnam Pro", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+  font-family: Roboto, "Be Vietnam Pro", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
   background-color: #fdfdfd;
   background-image: radial-gradient(#b9c7e6 1.1px, transparent 1.6px), radial-gradient(#c9d3ea 1px, transparent 1.5px);
   background-size: 173px 131px, 251px 197px; background-position: 13px 29px, 97px 71px; }
@@ -79,3 +79,9 @@
 .fxa-tab { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-weight: 500; color: var(--ink); }
 .fxa-tab[aria-selected="true"] { background: var(--tl); border-color: var(--tl); color: #fff; }
 @media (max-width: 640px) { .fxa-rail { position: sticky; inset: auto; width: 100%; height: 60px; flex-direction: row; justify-content: center; border-right: 0; border-bottom: 1px solid #efefef; padding: 0 8px; } .fxa-rail hr { display: none; } .fxa-main { margin-left: 0 !important; } }
+.fxa-side { position: fixed; inset: 0 auto 0 0; background: #fff; border-right: 1px solid #efefef; display: flex; flex-direction: column; z-index: 30; transition: width .2s; }
+.fxa-hero { background: linear-gradient(100deg, #eaf1f6 0%, #e3eff0 55%, #dcebee 100%); border-radius: 18px; }
+.fxa-stat { background: #fff; border: 1px solid #eef0f1; border-radius: 18px; box-shadow: 0 1px 3px #0000000d; }
+.fxa-tool { background: #fff; border: 1px solid #e9eced; border-radius: 16px; box-shadow: 0 1px 2px #0000000a; }
+.fxa-tool:hover { border-color: #cfe0da; box-shadow: 0 4px 14px #0000000f; }
+@media (max-width: 640px) { .fxa-side { position: sticky; inset: auto; width: 100% !important; height: 64px; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #efefef; overflow-x: auto; } .fxa-side > div { display: flex; flex-direction: row; padding: 0 !important; } .fxa-main { margin-left: 0 !important; } }
