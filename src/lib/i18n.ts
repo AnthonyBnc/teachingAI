@@ -36,7 +36,7 @@ const en = {
     failed: (msg: string) => `Couldn't play this voice: ${msg}`,
     current: "In use",
     good: "Natural-sounding voice",
-    betterTip: "This browser only has basic voices for this language. For a natural voice: open the app in Microsoft Edge (HoaiMy / NamMinh Online), or on a Mac download a Premium/Enhanced voice in System Settings → Accessibility → Spoken Content → System voice → Manage voices, then reload.",
+    betterTip: "This browser only has basic voices for this language. For a natural voice: open the app in Microsoft Edge (Aria / Jenny Online), or on a Mac download a Premium/Enhanced voice in System Settings → Accessibility → Spoken Content → System voice → Manage voices, then reload.",
   },
   silentNarration: "Silent narration",
   browserTtsHint: "Narration uses your browser's speech synthesis voices.",
@@ -215,6 +215,7 @@ const en = {
   copied: "Copied",
   messages: (n: number) => `${n} message${n === 1 ? "" : "s"}`,
   setup: {
+    section: "Class",
     title: "Setup",
     subtitle: "Choose the plan, materials and AI settings, then start.",
     back: "Setup",
@@ -454,6 +455,7 @@ const vi: Strings = {
   copied: "Đã chép",
   messages: (n: number) => `${n} tin nhắn`,
   setup: {
+    section: "Lớp học",
     title: "Thiết lập",
     subtitle: "Chọn gói, học liệu và cài đặt AI rồi bắt đầu.",
     back: "Thiết lập",

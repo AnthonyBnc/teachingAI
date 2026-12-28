@@ -85,3 +85,31 @@
 .fxa-tool { background: #fff; border: 1px solid #e9eced; border-radius: 16px; box-shadow: 0 1px 2px #0000000a; }
 .fxa-tool:hover { border-color: #cfe0da; box-shadow: 0 4px 14px #0000000f; }
 @media (max-width: 640px) { .fxa-side { position: sticky; inset: auto; width: 100% !important; height: 64px; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #efefef; overflow-x: auto; } .fxa-side > div { display: flex; flex-direction: row; padding: 0 !important; } .fxa-main { margin-left: 0 !important; } }
+
+/* ---- the class app's shared controls on a light FelixAI page (setup screen) ----
+   They are written for the dark class app in Tailwind's colours; here those colours point at this
+   palette: "white" is the ink that tints borders and fills, light greys are text, indigo is teal. */
+.fxa-light { --tl: #456d65; --tl2: #3a5d56; --ink: #1f2a44; --mut: #6b7280; --line: #e6e9ec; --soft: #f1f4ed;
+  --popover: #fff;
+  --color-white: #1f2a44; --color-black: #dfe8e4;
+  --color-slate-100: #1f2a44; --color-slate-200: #1f2a44; --color-slate-300: #37415a; --color-slate-400: #535d70; --color-slate-500: #6b7280; --color-slate-950: #fff;
+  --color-indigo-100: #3a5d56; --color-indigo-200: #3a5d56; --color-indigo-300: #456d65; --color-indigo-400: #456d65; --color-indigo-500: #456d65; --color-indigo-600: #456d65; --color-violet-400: #456d65;
+  --color-teal-200: #3a5d56; --color-teal-300: #456d65; --color-teal-400: #456d65;
+  --color-amber-200: #8a5200; --color-amber-300: #a9680c; --color-amber-400: #d08a1e;
+  --color-emerald-300: #1e6149; --color-emerald-400: #2f8a63; --color-rose-200: #a3271f; --color-rose-300: #a3271f; --color-orange-300: #a9560c;
+  color-scheme: light; color: var(--ink); }
+/* Slides keep their own colours wherever they're shown. */
+.slide-colors { --color-white: #fff; --color-black: #000; }
+.fxa-light .panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+.fxa-light .scroll-thin { scrollbar-color: #cfd8d5 transparent; }
+.fxa-light .section-label { font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.fxa-light .section-label svg { width: 16px; height: 16px; color: var(--tl); }
+.fxa-light .ui-note { font-size: 13px; line-height: 1.45; }
+.fxa-light .ui-text { font-size: 14px; }
+.fxa-light .ui-field { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: 14px; box-shadow: none; }
+.fxa-light .ui-field:hover { border-color: #cfe0da; background: #fff; }
+.fxa-light .ui-card { border-color: var(--line); background: #fbfcfb; }
+.fxa-light.ui-pop { border-color: var(--line); box-shadow: 0 8px 28px #1f2a4422; }
+.fxa-light.ui-pop [role="option"] { min-height: 38px; font-size: 14px; }
+.fxa-light .ui-pill { height: 34px; min-height: 34px; border-radius: 999px; font-size: 13px; }
+.fxa-light .ui-field > svg:first-child + span { flex: 1; text-align: left; }

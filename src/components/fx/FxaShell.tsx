@@ -38,8 +38,11 @@ const NAV: { group?: string; items: NavItem[] }[] = [
 
 const KEY = "fxa-sidebar-open";
 
-/** bare: the page fills the space beside the sidebar itself (practice room). */
-export function FxaShell({ children, bare = false }: { children: React.ReactNode; bare?: boolean }) {
+/**
+ * bare: the page fills the space beside the sidebar itself (practice room).
+ * at: the section to mark, for a page whose address doesn't say (the class app is "/?…").
+ */
+export function FxaShell({ children, bare = false, at }: { children: React.ReactNode; bare?: boolean; at?: string }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -75,7 +78,7 @@ export function FxaShell({ children, bare = false }: { children: React.ReactNode
               {open && g.group && <p className="mb-2 mt-5 text-[21px] font-semibold text-[var(--ink)]">{g.group}</p>}
               {open && !g.group && <div className="mb-2 border-t border-[#ececec]" />}
               {g.items.map(({ href, label, Icon, soon }) => {
-                const current = href === "/" ? path === "/" : href !== "#" && !href.includes("?") && path.startsWith(href);
+                const current = at ? href === at : href === "/" ? path === "/" : href !== "#" && !href.includes("?") && path.startsWith(href);
                 const cls = open
                   ? `flex h-14 items-center gap-4 rounded-r-lg px-5 text-[17px] ${current ? "border-l-[3px] border-[var(--tl)] bg-[var(--soft)] font-medium" : "hover:bg-[#f6f8f7]"} ${soon ? "opacity-45" : ""}`
                   : `mx-auto my-1 grid h-[52px] w-[52px] place-items-center rounded-xl ${current ? "bg-[var(--soft)] text-[var(--tl)]" : "hover:bg-[var(--soft)]"} ${soon ? "opacity-40" : ""}`;

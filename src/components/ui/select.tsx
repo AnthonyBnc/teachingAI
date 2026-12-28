@@ -3,6 +3,7 @@ import * as React from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSurface } from "./surface";
 
 export const Select = SelectPrimitive.Root;
 export const SelectValue = SelectPrimitive.Value;
@@ -12,7 +13,7 @@ export const SelectTrigger = React.forwardRef<React.ElementRef<typeof SelectPrim
     <SelectPrimitive.Trigger
       ref={ref}
       className={cn(
-        "flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 text-xs text-slate-200 hover:bg-white/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 disabled:opacity-40 [&>span]:truncate cursor-pointer",
+        "ui-field flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 text-xs text-slate-200 hover:bg-white/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 disabled:opacity-40 [&>span]:truncate cursor-pointer",
         className,
       )}
       {...props}
@@ -34,8 +35,9 @@ export const SelectContent = React.forwardRef<React.ElementRef<typeof SelectPrim
         position={position}
         sideOffset={6}
         className={cn(
-          "z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl border border-white/10 bg-[#141a26] p-1 text-slate-200 shadow-2xl shadow-black/50 animate-in",
+          "ui-pop z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl border border-white/10 bg-[var(--popover)] p-1 text-slate-200 shadow-2xl shadow-black/50 animate-in",
           position === "popper" && "w-[var(--radix-select-trigger-width)] min-w-[220px]",
+          useSurface(),
           className,
         )}
         {...props}

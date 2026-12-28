@@ -24,7 +24,7 @@ export function AiEngineBadge() {
     </div>
   );
   const pill = cn(
-    "flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ring-1",
+    "ui-pill flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ring-1",
     gemini ? "bg-indigo-400/[0.1] text-indigo-100 ring-indigo-400/30" : "bg-amber-400/[0.08] text-amber-200/90 ring-amber-400/20",
   );
   const content = (

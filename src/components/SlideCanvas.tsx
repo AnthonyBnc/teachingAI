@@ -34,7 +34,7 @@ export function SlideCanvas({
   }, []);
 
   return (
-    <div ref={ref} className={cn("relative w-full overflow-hidden bg-white", className)} style={{ aspectRatio: `${W} / ${H}` }}>
+    <div ref={ref} className={cn("slide-colors relative w-full overflow-hidden bg-white", className)} style={{ aspectRatio: `${W} / ${H}` }}>
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: W, height: H, transform: `scale(${scale})` }}>
         {slide.isTitleSlide ? <TitleLayout slide={slide} footer={footer} /> : <ContentLayout slide={slide} total={total} footer={footer} highlight={highlight} />}
       </div>

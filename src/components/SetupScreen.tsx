@@ -4,7 +4,7 @@
 // slide show: on the projector (second screen) while this device becomes the coordinator's console,
 // or on this screen when there is no second one.
 import { useEffect, useState } from "react";
-import { Check, Crown, GraduationCap, Languages, MessageCircle, Info, Mic2, MonitorPlay, Play, Signal, SlidersHorizontal, Sparkles, StickyNote } from "lucide-react";
+import { Check, ChevronRight, Crown, Languages, MessageCircle, Info, Mic2, MonitorPlay, Play, Signal, Sparkles, StickyNote } from "lucide-react";
 import type { Difficulty, Language, Plan } from "@/lib/types";
 import { LANGUAGE_LABELS } from "@/lib/ai/phrases";
 import { VoicePicker } from "./VoicePicker";
@@ -14,7 +14,8 @@ import { SlideCanvas } from "./SlideCanvas";
 import { MaterialsPanel } from "./MaterialsSidebar";
 import { AiEngineBadge } from "./AppControls";
 import { SectionLabel } from "./common";
-import { Button } from "./ui/button";
+import { FxaShell } from "./fx/FxaShell";
+import { Surface } from "./ui/surface";
 import { Slider } from "./ui/slider";
 import { Tip } from "./ui/tooltip";
 import { hasSecondScreen } from "@/lib/projector";
@@ -54,70 +55,66 @@ export function SetupScreen({
   });
 
   return (
-    <div className="flex min-h-[100dvh] flex-col gap-2 p-2 sm:gap-3 sm:p-3 lg:h-screen lg:min-h-[640px]" data-plan={s.plan} data-screen="setup">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-1 sm:gap-4 lg:h-12 lg:flex-nowrap">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_6px_20px_-6px_rgba(99,102,241,0.8)]">
-            <GraduationCap className="h-4.5 w-4.5 text-white" />
-          </div>
-          <div className="leading-tight">
-            <div className="text-[14px] font-semibold tracking-tight text-white">{t.appName}</div>
-            <div className="hidden text-[10.5px] text-slate-500 sm:block">{t.tagline}</div>
-          </div>
-        </div>
-        <div className="hidden h-7 w-px bg-white/[0.08] lg:block" />
-        <div className="hidden min-w-0 leading-tight lg:block">
-          <div className="flex items-center gap-2 text-[13px] font-medium text-slate-200">
-            <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" /> {t.setup.title}
-            <span className="truncate text-slate-500">· {slides[0]?.title ?? t.loadingLesson}</span>
-          </div>
-          <div className="truncate text-[10.5px] text-slate-500">{t.setup.subtitle}</div>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div className="hidden items-center gap-1.5 md:flex">
-            <Tip side="bottom" className="max-w-xs" content={t.present.monitorHint(second)}>
-              <span className="flex cursor-help items-center gap-1 text-slate-500" data-testid="monitor-hint">
-                <MonitorPlay className="h-4 w-4" />
-                <Info className="h-3 w-3" />
-              </span>
-            </Tip>
-              <Select value={monitor} onValueChange={(v) => onMonitor(v as Monitor)}>
-                <SelectTrigger className="w-[190px]" aria-label={t.present.monitor}>
-                  <span className="text-slate-500">{t.present.monitor}:</span>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">{t.present.monitorAuto}</SelectItem>
-                  <SelectItem value="window">{t.present.monitorWindow}</SelectItem>
-                  <SelectItem value="this">{t.present.monitorThis}</SelectItem>
-                </SelectContent>
-              </Select>
-          </div>
-          {pro && (
-            <Button variant="secondary" onClick={() => onPresent(false)} disabled={!ready} title="Shift+F5" className="hidden sm:inline-flex">
-              {t.setup.presentFromCurrent(s.slideIndex + 1)}
-            </Button>
-          )}
-          <Button variant="primary" onClick={() => onPresent(true)} disabled={!ready} className="px-4" data-testid="start-class">
-            <Play /> {pro ? t.setup.presentFromStart : t.setup.startChat}
-            <kbd className="ml-1 hidden rounded bg-white/15 px-1 text-[10px] font-medium lg:inline">{t.setup.startHint}</kbd>
-          </Button>
-        </div>
-      </header>
+    <Surface value="fxa-light">
+      <FxaShell bare at="/?plan=pro">
+        <div className="fxa-light flex min-h-[100dvh] flex-col gap-3 p-3 sm:px-[clamp(16px,2vw,30px)] sm:py-4 lg:h-screen lg:min-h-[640px]" data-plan={s.plan} data-screen="setup">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0 max-w-full">
+              <h1 className="flex min-w-0 items-center gap-1 text-[15px]">
+                <span className="shrink-0 font-medium text-[#3f5b55]">{t.setup.section}</span>
+                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="shrink-0 font-semibold">{t.setup.title}</span>
+                <span className="truncate text-[var(--mut)]">· {slides[0]?.title ?? t.loadingLesson}</span>
+              </h1>
+              <p className="hidden truncate text-[13px] text-[var(--mut)] sm:block">{t.setup.subtitle}</p>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <div className="hidden items-center gap-1.5 md:flex">
+                <Tip side="bottom" className="max-w-xs" content={t.present.monitorHint(second)}>
+                  <span className="flex cursor-help items-center gap-1 text-[var(--mut)]" data-testid="monitor-hint">
+                    <MonitorPlay className="h-5 w-5" />
+                    <Info className="h-3.5 w-3.5" />
+                  </span>
+                </Tip>
+                <Select value={monitor} onValueChange={(v) => onMonitor(v as Monitor)}>
+                  <SelectTrigger className="w-[220px]" aria-label={t.present.monitor}>
+                    <span className="text-slate-500">{t.present.monitor}:</span>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">{t.present.monitorAuto}</SelectItem>
+                    <SelectItem value="window">{t.present.monitorWindow}</SelectItem>
+                    <SelectItem value="this">{t.present.monitorThis}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {pro && (
+                <button type="button" onClick={() => onPresent(false)} disabled={!ready} title="Shift+F5" className="fx-btn ghost !hidden whitespace-nowrap !px-4 sm:!inline-flex">
+                  {t.setup.presentFromCurrent(s.slideIndex + 1)}
+                </button>
+              )}
+              <button type="button" onClick={() => onPresent(true)} disabled={!ready} className="fx-btn whitespace-nowrap !px-4" data-testid="start-class">
+                <Play className="h-4 w-4" /> {pro ? t.setup.presentFromStart : t.setup.startChat}
+                <kbd className="hidden rounded bg-[#ffffff33] px-1.5 text-[11px] font-medium lg:inline">{t.setup.startHint}</kbd>
+              </button>
+            </div>
+          </header>
 
-      {/* Wide screens: slide rail, preview and settings side by side. Phones and tablets: the preview,
-          then the settings, then the slides. */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 sm:gap-3 lg:grid-cols-[minmax(168px,208px)_minmax(0,1fr)_minmax(320px,360px)]">
-        <SlideRail />
-        <SlidePreview />
-        <SettingsPane withPlan />
-      </main>
-      {notice && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-6" role="alert">
-          <div className="max-w-xl rounded-xl bg-rose-500/90 px-4 py-2 text-[13px] text-white shadow-xl">{notice}</div>
+          {/* Wide screens: slide rail, preview and settings side by side. Phones and tablets: the preview,
+              then the settings, then the slides. */}
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(150px,208px)_minmax(0,1fr)_minmax(300px,372px)]">
+            <SlideRail />
+            <SlidePreview />
+            <SettingsPane withPlan />
+          </div>
+          {notice && (
+            <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-6" role="alert">
+              <div className="max-w-xl rounded-xl bg-[#a3271f] px-4 py-2.5 text-[14px] text-[#fff] shadow-xl">{notice}</div>
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </FxaShell>
+    </Surface>
   );
 }
 
@@ -142,26 +139,26 @@ function SlideRail() {
   const slides = s.deck.slides;
   return (
     <nav className="panel flex min-h-0 flex-col p-3 max-lg:order-last max-lg:max-h-[50svh]" aria-label={t.setup.slides}>
-      <SectionLabel right={<span className="text-[11px] tabular-nums text-slate-400">{slides.length || "–"}</span>}>{t.setup.slides}</SectionLabel>
-      <ol className="scroll-thin mt-2 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+      <SectionLabel right={<span className="text-[13px] tabular-nums text-[var(--mut)]">{slides.length || "–"}</span>}>{t.setup.slides}</SectionLabel>
+      <ol className="scroll-thin mt-2 min-h-0 flex-1 space-y-2.5 overflow-y-auto p-1.5 pl-0">
         {slides.map((sl) => {
           const active = sl.index === s.slideIndex;
           const done = s.completedSlides.includes(sl.index);
           return (
             <li key={sl.index} className="flex items-start gap-2">
-              <span className={cn("w-4 shrink-0 pt-0.5 text-right text-[11px] tabular-nums", active ? "font-semibold text-indigo-200" : "text-slate-500")}>{sl.index + 1}</span>
+              <span className={cn("w-4 shrink-0 pt-0.5 text-right text-[13px] tabular-nums", active ? "font-semibold text-[var(--tl)]" : "text-[var(--mut)]")}>{sl.index + 1}</span>
               <button
                 onClick={() => orch.goToSlide(sl.index)}
                 aria-label={t.setup.selectSlide(sl.index + 1)}
                 aria-current={active ? "true" : undefined}
                 className={cn(
-                  "relative min-w-0 flex-1 cursor-pointer overflow-hidden rounded-[4px] ring-1 transition-all",
-                  active ? "ring-2 ring-indigo-400 shadow-[0_0_0_4px_rgba(99,102,241,0.15)]" : "opacity-75 ring-white/10 hover:opacity-100",
+                  "relative min-w-0 flex-1 cursor-pointer overflow-hidden rounded-lg ring-1 transition-all",
+                  active ? "ring-2 ring-[var(--tl)] shadow-[0_0_0_4px_#456d6526]" : "ring-[var(--line)] hover:ring-[#9fbdb4]",
                 )}
               >
                 <SlideCanvas slide={sl} total={slides.length} footer="" thumbnail />
                 {done && (
-                  <span className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-white">
+                  <span className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--tl)] text-[#fff]">
                     <Check className="h-2.5 w-2.5" strokeWidth={3} />
                   </span>
                 )}
@@ -183,23 +180,23 @@ function SlidePreview() {
   const footer = slides[0] ? `${slides[0].title}${slides[0].bullets[1] ? ` · ${slides[0].bullets[1]}` : ""}` : s.deck.fileName;
   return (
     <section className="panel flex min-h-0 flex-col overflow-hidden max-lg:order-first">
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-[#0b0f17]/60 p-3 sm:p-6">
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-[#f5faf8] p-3 sm:p-6">
         <div className="w-full" style={{ maxWidth: "min(100%, calc((100vh - 300px) * 16 / 9))" }}>
           {slide ? (
-            <div className="overflow-hidden rounded-md shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] ring-1 ring-white/10" data-testid="setup-slide">
+            <div className="overflow-hidden rounded-xl shadow-[0_4px_18px_#1f2a441f] ring-1 ring-[var(--line)]" data-testid="setup-slide">
               <SlideCanvas slide={slide} total={slides.length} footer={footer} />
             </div>
           ) : (
-            <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-white/10 text-sm text-slate-500">
+            <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-[var(--line)] text-sm text-[var(--mut)]">
               {s.deck.status === "error" ? s.deck.error : t.loadingPresentation}
             </div>
           )}
         </div>
       </div>
-      <div className="shrink-0 border-t border-white/[0.06] p-3">
+      <div className="shrink-0 border-t border-[var(--line)] p-4">
         <SectionLabel icon={<StickyNote className="h-3 w-3" />}>{t.setup.notes}</SectionLabel>
-        <p className="scroll-thin mt-1.5 max-h-24 overflow-y-auto text-[12.5px] leading-relaxed text-slate-300">
-          {s.deck.derived ? t.setup.chalkboardNote : slide?.notes || <span className="text-slate-500">{t.setup.noNotes}</span>}
+        <p className="scroll-thin mt-1.5 max-h-24 overflow-y-auto text-[14px] leading-relaxed">
+          {s.deck.derived ? t.setup.chalkboardNote : slide?.notes || <span className="text-[var(--mut)]">{t.setup.noNotes}</span>}
         </p>
       </div>
     </section>
@@ -228,19 +225,15 @@ function PlanCards() {
               aria-label={p.label}
               onClick={() => orch.setPlan(p.id, false)}
               className={cn(
-                "cursor-pointer rounded-xl border p-2.5 text-left transition-colors",
-                on
-                  ? p.id === "pro"
-                    ? "border-amber-400/50 bg-amber-400/[0.08]"
-                    : "border-teal-400/50 bg-teal-400/[0.08]"
-                  : "border-white/[0.06] bg-black/20 hover:border-white/15",
+                "flex cursor-pointer flex-col items-stretch justify-start rounded-xl border-2 p-3 text-left transition-colors",
+                on ? "border-[var(--tl)] bg-[#f5faf8]" : "border-[var(--line)] bg-[#fff] hover:border-[#cfe0da]",
               )}
             >
-              <div className={cn("flex items-center gap-1.5 text-[12.5px] font-semibold", on ? (p.id === "pro" ? "text-amber-200" : "text-teal-200") : "text-slate-300")}>
+              <div className={cn("flex items-center gap-1.5 text-[15px] font-semibold", on && "text-[var(--tl)]")}>
                 {p.icon} {p.label}
                 {on && <Check className="ml-auto h-3.5 w-3.5" />}
               </div>
-              <p className="mt-1 text-[10.5px] leading-snug text-slate-400">{p.body}</p>
+              <p className="mt-1 text-[13px] leading-snug text-[var(--mut)]">{p.body}</p>
             </button>
           );
         })}
@@ -262,8 +255,8 @@ function AiSettings() {
         <div className="flex">
           <AiEngineBadge />
         </div>
-        <p className="text-[10.5px] leading-relaxed text-slate-500">{gemini ? t.engine.geminiExplain : t.engine.simulatedExplain}</p>
-        {!model.gemini?.configured && <p className="text-[10.5px] leading-relaxed text-amber-200/80">{t.engine.geminiOff}</p>}
+        <p className="ui-note text-[10.5px] leading-relaxed text-slate-500">{gemini ? t.engine.geminiExplain : t.engine.simulatedExplain}</p>
+        {!model.gemini?.configured && <p className="ui-note text-[10.5px] leading-relaxed text-amber-200/80">{t.engine.geminiOff}</p>}
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t.teachingLanguage}>
@@ -324,7 +317,7 @@ function VoiceSettings() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <div className="text-[11px] text-slate-400">{label}</div>
+      <div className="ui-note text-[11px] text-slate-400">{label}</div>
       {children}
     </div>
   );

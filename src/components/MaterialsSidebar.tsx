@@ -56,14 +56,14 @@ export function MaterialsPanel({ className, compact }: { className?: string; com
             onChange={(e) => e.target.files?.[0] && orch.replaceDeck(e.target.files[0]).finally(() => (e.target.value = ""))}
           />
           {!derived && s.deck.status === "ready" && s.textbook.status === "ready" && (
-            <button onClick={() => orch.removeDeck()} className="flex cursor-pointer items-center gap-1.5 px-0.5 text-left text-[10.5px] text-slate-500 hover:text-slate-200">
+            <button onClick={() => orch.removeDeck()} className="flex cursor-pointer items-center gap-1.5 px-0.5 ui-note text-left text-[10.5px] text-slate-500 hover:text-slate-200">
               <PenLine className="h-3 w-3" /> {t.removeSlides}
             </button>
           )}
         </>
       )}
 
-      {(s.textbook.source === "sample" || s.deck.source === "sample") && <p className="px-0.5 text-[10.5px] leading-relaxed text-slate-500">{t.demoNote}</p>}
+      {(s.textbook.source === "sample" || s.deck.source === "sample") && <p className="ui-note px-0.5 text-[10.5px] leading-relaxed text-slate-500">{t.demoNote}</p>}
     </div>
   );
 }
@@ -96,18 +96,18 @@ function MaterialCard({
   const busy = meta.status === "uploading" || meta.status === "extracting" || meta.status === "indexing";
   const toneCls = tone === "rose" ? "from-rose-500/25 to-rose-600/10 text-rose-300 ring-rose-400/20" : "from-orange-500/25 to-orange-600/10 text-orange-300 ring-orange-400/20";
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-black/20 p-2.5">
+    <div className="ui-card rounded-xl border border-white/[0.06] bg-black/20 p-2.5">
       <div className="flex items-start gap-2.5">
         <div className={cn("relative flex h-10 w-9 shrink-0 flex-col items-center justify-center rounded-md bg-gradient-to-b ring-1", toneCls)}>
           {icon}
           <span className="mt-0.5 text-[8px] font-bold tracking-wide">{kind}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-medium text-slate-100" title={meta.fileName}>
+          <div className="ui-text truncate text-[12.5px] font-medium text-slate-100" title={meta.fileName}>
             {meta.fileName || t.noFile}
           </div>
-          <div className="text-[10.5px] text-slate-500">{role}</div>
-          <div className="mt-0.5 text-[11px] text-slate-400">{summary}</div>
+          <div className="ui-note text-[10.5px] text-slate-500">{role}</div>
+          <div className="ui-note mt-0.5 text-[11px] text-slate-400">{summary}</div>
         </div>
         <Tip content={replaceLabel}>
           <Button size="iconSm" variant="ghost" onClick={onReplace} disabled={busy} aria-label={replaceLabel}>
@@ -115,7 +115,7 @@ function MaterialCard({
           </Button>
         </Tip>
       </div>
-      <div className="mt-2 flex items-center gap-1.5 text-[10.5px]">
+      <div className="mt-2 flex items-center gap-1.5 text-[10.5px] ui-note">
         {meta.status === "ready" && (
           <>
             <CheckCircle2 className="h-3 w-3 text-emerald-400" />
