@@ -185,7 +185,7 @@ export function cleanActivity(raw: unknown, of: Pick<PlanActivity, "id" | "name"
       const emoji = str(v.emoji, 12);
       const query = str(v.query, 80);
       const image = /^https:\/\/upload\.wikimedia\.org\//.test(str(v.image, 600)) ? str(v.image, 600) : "";
-      const visual = emoji || query || image ? { ...(emoji ? { emoji } : {}), ...(query ? { query } : {}), ...(image ? { image, credit: str(v.credit, 200) } : {}) } : undefined;
+      const visual = emoji || query || image ? { ...(emoji ? { emoji } : {}), ...(query ? { query } : {}), ...(image ? { image, credit: str(v.credit, 200), ...texts(v, ["shows"]) } : {}) } : undefined;
       return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: own ? teach : dropLastPause(teach), ...(question ? { question } : {}), ...texts(x, ["goal", "look", "delivery", "transition"]), ...(visual ? { visual } : {}) };
     })
     .filter((p) => p.title && (own || spokenLines(p.teach).length))
@@ -341,6 +341,8 @@ function speechIssues(activities: Activity[]): Issue[] {
       if (next && (next.endsWith("?") || PRETENDS.test(next))) issues.push({ ...at, text: `${where}: ngay sau chỗ [question] cô ${next.endsWith("?") ? "lại hỏi thêm" : "nói như thể học sinh đã trả lời đúng"} (“${next}”). Nên giảng tiếp bằng một câu giải thích.` });
       const stock = talk.join(" ").match(STOCK);
       if (stock) issues.push({ ...at, text: `${where}: câu “${stock[0]}” nghe khuôn sáo, nên nói cụ thể hơn.` });
+      const picture = p.visual?.image ? null : talk.join(" ").match(/\b(?:in|at|see) (?:the|this|that) (?:picture|photo|image)\b|\b(?:this|that) (?:picture|photo)\b|(?:bức|tấm) (?:ảnh|hình|tranh)/i);
+      if (picture) issues.push({ ...at, text: `${where}: cô nói tới hình (“${picture[0]}”) nhưng slide không có hình.` });
       for (const l of [...lines, p.transition ?? ""]) {
         const key = bare(l);
         if (key.split(" ").length < 3) continue;

@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import type { Slide } from "@/lib/types";
+import { PICTURE, type Slide } from "@/lib/types";
 import { useLesson, useT } from "./lesson-context";
 import { useLipSync } from "./use-lipsync";
 import { NarratedText } from "./common";
@@ -320,7 +320,7 @@ export function Classroom3D() {
         const sinceHi = time - hiAt;
 
         // 1. Where on the board to point: the highlighted bullet, else the title after a slide change.
-        const rect = L.highlight !== null ? layout.bullets[L.highlight] : sinceSlide < PRESENT_S ? layout.title : null;
+        const rect = L.highlight === PICTURE ? layout.picture : L.highlight !== null ? layout.bullets[L.highlight] : sinceSlide < PRESENT_S ? layout.title : null;
         if (rect) {
           boardPoint(rect, aimGoal);
           aim.lerp(aimGoal, Math.min(1, dt * 6));
@@ -902,6 +902,7 @@ interface Rect {
 interface BoardLayout {
   title: Rect | null;
   bullets: Rect[];
+  picture?: Rect;
 }
 /** Seconds since the slide changed and since the highlighted bullet changed. */
 interface BoardAnim {
@@ -978,27 +979,28 @@ function pic(url: string | undefined): HTMLImageElement | null {
   return null;
 }
 
-/** Draws a picture filling the box (cropped to fit), with rounded corners and its credit. */
-function drawPic(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, credit?: string, alpha = 1) {
-  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
-  const sw = w / s;
-  const sh = h / s;
+/** Draws the whole picture as large as fits the box, with rounded corners and its credit below. Returns where it is. */
+function drawPic(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, credit?: string, alpha = 1, dark = false): Rect {
+  const room = credit ? 36 : 0;
+  const s = Math.min(w / img.naturalWidth, (h - room) / img.naturalHeight);
+  const r = { w: img.naturalWidth * s, h: img.naturalHeight * s, x: 0, y: 0 };
+  r.x = x + (w - r.w) / 2;
+  r.y = y + (h - room - r.h) / 2;
   c.save();
   c.globalAlpha = alpha;
-  c.beginPath();
-  c.roundRect(x, y, w, h, 28);
-  c.clip();
-  c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
   if (credit) {
-    c.fillStyle = "rgba(0,0,0,0.45)";
-    c.fillRect(x, y + h - 40, w, 40);
-    c.fillStyle = "rgba(255,255,255,0.9)";
+    c.fillStyle = dark ? "rgba(255,255,255,0.75)" : "#64748b";
     c.font = `22px ${SANS}`;
-    c.textBaseline = "middle";
-    c.fillText(credit.length > 70 ? `${credit.slice(0, 68)}…` : credit, x + 16, y + h - 20);
-    c.textBaseline = "top";
+    let text = credit;
+    while (text.length > 8 && c.measureText(text).width > w) text = `${text.slice(0, -5)}…`;
+    c.fillText(text, x + (w - c.measureText(text).width) / 2, r.y + r.h + 10);
   }
+  c.beginPath();
+  c.roundRect(r.x, r.y, r.w, r.h, 28);
+  c.clip();
+  c.drawImage(img, r.x, r.y, r.w, r.h);
   c.restore();
+  return r;
 }
 const CHALK = `"Chalkboard SE", "Segoe Print", "Comic Sans MS", "Bradley Hand", cursive, ${SANS}`;
 
@@ -1097,7 +1099,7 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
     const v = b.slide.visual;
     const img = pic(v?.image);
     const side = img || v?.emoji ? W * 0.4 : 0;
-    if (img) drawPic(c, img, W - side - 60, 140, side, H - 280, v?.credit, tP);
+    if (img) drawPic(c, img, W - side - 60, 140, side, H - 280, v?.credit, tP, true);
     else if (v?.emoji) {
       c.globalAlpha = tP;
       c.font = `260px ${EMOJI_FONT}`;
@@ -1139,8 +1141,19 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
   c.globalAlpha = 1;
   const v = b.slide.visual;
   const img = pic(v?.image);
-  const side = img ? W * 0.36 : 0;
-  if (img) drawPic(c, img, W - side - 60, 215, side, H - 275, v?.credit, tP);
+  const side = img ? W * 0.4 : 0;
+  if (img) {
+    layout.picture = drawPic(c, img, W - side - 60, 215, side, H - 275, v?.credit, tP);
+    if (b.highlight === PICTURE) {
+      // A frame closes around the picture being discussed.
+      const p = layout.picture;
+      c.strokeStyle = "#f2b705";
+      c.lineWidth = 12 * hiP;
+      c.beginPath();
+      c.roundRect(p.x - 6, p.y - 6, p.w + 12, p.h + 12, 32);
+      c.stroke();
+    }
+  }
   else if (v?.emoji) {
     c.globalAlpha = 0.95 * tP;
     c.font = `150px ${EMOJI_FONT}`;
@@ -1149,11 +1162,19 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
     c.globalAlpha = 1;
   }
   let y = 215;
-  c.font = `56px ${SANS}`;
+  // Smaller text when the points wouldn't fit, as beside a picture.
+  let size = 56;
+  const textW = W - 220 - (side ? side + 40 : 0);
+  const height = () => {
+    c.font = `${size}px ${SANS}`;
+    return b.slide!.bullets.reduce((sum, t) => sum + Math.min(3, wrap(c, t, textW).length) * size * 1.21 + size * 0.6, 0);
+  };
+  while (height() > H - y - 20 && size > 34) size -= 4;
+  const lineH = size * 1.21;
   b.slide.bullets.forEach((bullet, i) => {
-    const lines = wrap(c, bullet, W - 220 - (side ? side + 40 : 0)).slice(0, 3);
+    const lines = wrap(c, bullet, textW).slice(0, 3);
     const hi = b.highlight === i;
-    const h = lines.length * 68;
+    const h = lines.length * lineH;
     layout.bullets.push({ x: 135, y, w: Math.max(...lines.map((l) => c.measureText(l).width)), h });
     const p = easeOut((anim.reveal - bulletStart(i, false)) / 0.35);
     if (hi) {
@@ -1167,12 +1188,12 @@ function drawBoard(cv: HTMLCanvasElement, b: BoardInput, anim: BoardAnim): Board
     const dx = (1 - p) * 40;
     c.fillStyle = "#2f7a5b";
     c.beginPath();
-    c.arc(100 + dx, y + 24, hi ? 12 : 9, 0, Math.PI * 2);
+    c.arc(100 + dx, y + size * 0.43, hi ? 12 : 9, 0, Math.PI * 2);
     c.fill();
     c.fillStyle = "#1e293b";
-    lines.forEach((l, k) => c.fillText(l, 135 + dx, y + k * 68));
+    lines.forEach((l, k) => c.fillText(l, 135 + dx, y + k * lineH));
     c.globalAlpha = 1;
-    y += h + 34;
+    y += h + size * 0.6;
   });
   return layout;
 }

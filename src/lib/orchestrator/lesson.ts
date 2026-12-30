@@ -17,7 +17,7 @@ import { FallbackTeachingModel, GeminiTeachingModel } from "@/lib/ai/gemini";
 import type { AiStatus } from "@/lib/ai/protocol";
 import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
 import { extractPdfPages } from "@/lib/materials/pdf";
-import { parsePptx } from "@/lib/materials/pptx";
+import { closePictures, parsePptx } from "@/lib/materials/pptx";
 import { loadLesson, toPages, toSlides } from "@/lib/prep/lesson";
 import { BrowserSpeechBackend, loadVoices, SimulatedSpeechBackend } from "@/lib/speech/narrator";
 import { RecordedSpeechBackend, type Recording } from "@/lib/speech/recorded";
@@ -398,6 +398,7 @@ export class LessonOrchestrator {
       this.set({ deck: { ...this.state.deck, status: "extracting", progress: 0.3, detail: t.extractingSlides } });
       const slides = await parsePptx(data, (done, total) => this.set({ deck: { ...this.state.deck, progress: 0.3 + 0.6 * (done / total), detail: t.parsedSlide(done, total) } }));
       await sleep(250);
+      closePictures(this.state.deck.slides);
       this.set({ deck: { ...this.state.deck, status: "ready", progress: 1, slides, detail: t.deckSummary(slides.length, slides.filter((s) => s.notes).length) } });
       this.afterMaterialsChanged();
       return true;

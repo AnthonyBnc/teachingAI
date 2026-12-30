@@ -40,7 +40,8 @@ class GeminiTimeout extends Error {
     this.name = "GeminiTimeout";
   }
 }
-const MAX_BODY = 200_000; // bytes
+const MAX_BODY = 200_000; // bytes, without the picture
+const MAX_PICTURE = 900_000; // base64 characters
 
 /**
  * Thinking adds latency before the first word. Student answers use MINIMAL so the instructor can
@@ -85,6 +86,7 @@ function isValid(req: unknown): req is AiRequest {
     typeof r.slide.title === "string" &&
     Array.isArray(r.passages) &&
     Array.isArray(r.outline) &&
+    (r.picture === undefined || (r.picture?.mime === "image/jpeg" && typeof r.picture.data === "string" && r.picture.data.length <= MAX_PICTURE && /^[A-Za-z0-9+/]+={0,2}$/.test(r.picture.data))) &&
     (r.task !== "answer" || (typeof r.question === "string" && r.question.length <= 2000))
   );
 }
@@ -192,7 +194,7 @@ async function openStream(ai: GoogleGenAI, model: string, req: AiRequest, base: 
     if (level) config.thinkingConfig = { thinkingLevel: level };
     else config.maxOutputTokens = Math.max(base.maxOutputTokens ?? 0, UNCAPPED_THINKING_MAX_TOKENS);
     try {
-      const stream = await ai.models.generateContentStream({ model, contents: buildPrompt(req), config });
+      const stream = await ai.models.generateContentStream({ model, contents: req.picture ? [{ inlineData: { mimeType: req.picture.mime, data: req.picture.data } }, { text: buildPrompt(req) }] : buildPrompt(req), config });
       const iterator = stream[Symbol.asyncIterator]();
       const first = await iterator.next();
       clearTimeout(timer);
@@ -219,7 +221,7 @@ export async function POST(request: Request) {
   if (!ai) return Response.json({ error: "GEMINI_API_KEY is not set on the server." }, { status: 503 });
 
   const body = await request.text();
-  if (body.length > MAX_BODY) return Response.json({ error: "Request too large." }, { status: 413 });
+  if (body.length > MAX_BODY + MAX_PICTURE) return Response.json({ error: "Request too large." }, { status: 413 });
   let req: unknown;
   try {
     req = JSON.parse(body);
@@ -227,6 +229,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid JSON." }, { status: 400 });
   }
   if (!isValid(req)) return Response.json({ error: "Invalid request." }, { status: 400 });
+  if (body.length - (req.picture?.data.length ?? 0) > MAX_BODY) return Response.json({ error: "Request too large." }, { status: 413 });
 
   // Over the daily cap: refused before anything is spent.
   try {

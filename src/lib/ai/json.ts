@@ -1,12 +1,12 @@
 // Server only: asks Gemini for a JSON reply (thinking kept low, a fallback model if one fails).
-import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
+import { GoogleGenAI, MediaResolution, ThinkingLevel, type GenerateContentConfig, type Part } from "@google/genai";
 import { DEFAULT_MODEL } from "./default-model";
 import { checkBudget, record } from "./usage";
 
 const env = (name: string) => process.env[name]?.trim() || "";
 let client: GoogleGenAI | null = null;
 
-export async function askJson<T>(prompt: string, maxTokens: number, opts: { timeoutMs?: number; tag?: string; thinking?: ThinkingLevel[]; task?: string; /** Waits (ms) before asking again when Google is overloaded. */ retryMs?: number[] } = {}): Promise<T> {
+export async function askJson<T>(prompt: string | Part[], maxTokens: number, opts: { timeoutMs?: number; tag?: string; thinking?: ThinkingLevel[]; task?: string; /** Waits (ms) before asking again when Google is overloaded. */ retryMs?: number[] } = {}): Promise<T> {
   const apiKey = env("GEMINI_API_KEY");
   if (!apiKey) throw new Error("not configured");
   const task = opts.task ?? opts.tag ?? "ai";
@@ -24,6 +24,8 @@ export async function askJson<T>(prompt: string, maxTokens: number, opts: { time
       const level = levels[i];
       try {
         const config: GenerateContentConfig = { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.4, abortSignal: AbortSignal.timeout(opts.timeoutMs ?? 25_000) };
+        // Enough to tell what a small picture shows, at a fraction of the tokens.
+        if (typeof prompt !== "string") config.mediaResolution = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
         if (level) config.thinkingConfig = { thinkingLevel: level };
         const res = await client.models.generateContent({ model, contents: prompt, config });
         await record(model, task, res.usageMetadata);

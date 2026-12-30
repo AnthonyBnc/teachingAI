@@ -1,7 +1,7 @@
 // What the teacher wrote in "Soạn bài" for each slide of a deck: the lines the 3D teacher says
 // (used instead of an AI-written explanation) and a check question for the class. Kept in the
 // browser, keyed by the deck's file name, so the same .pptx opened in class picks them up.
-import type { CheckKey, Explanation, Segment } from "@/lib/types";
+import { PICTURE, type CheckKey, type Explanation, type Segment } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { inOrder, readCues } from "./cues";
 
@@ -13,6 +13,8 @@ export interface SlideEdit {
   key?: CheckKey;
   /** Seconds the class gets to think. */
   wait?: number;
+  /** Which of her lines are about the slide's picture. */
+  picture?: string[];
 }
 
 const key = (deck: string) => `lesson-edits:${deck}`;
@@ -29,7 +31,7 @@ export function loadEdits(deck: string): Record<number, SlideEdit> {
 export function saveEdit(deck: string, slide: number, edit: SlideEdit) {
   const all = loadEdits(deck);
   if (!edit.teach.trim() && !edit.question.trim()) delete all[slide];
-  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim(), ...(edit.key && { key: edit.key }), ...(edit.wait && { wait: edit.wait }) };
+  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim(), ...(edit.key && { key: edit.key }), ...(edit.wait && { wait: edit.wait }), ...(edit.picture?.length && { picture: edit.picture }) };
   try {
     localStorage.setItem(key(deck), JSON.stringify(all));
   } catch {
@@ -57,6 +59,7 @@ export function editedExplanation(deck: string, slide: number, settings: Explana
     kind: i === 0 ? "intro" : i === lines.length - 1 && lines.length > 2 ? "recap" : "concept",
     text,
     ...(pause ? { pause } : {}),
+    ...(edit.picture?.includes(text) ? { bulletIndex: PICTURE } : {}),
     sources: [{ kind: "slide", slide, part: "notes" }],
   }));
   // She asks the question at its cue, or last, then waits for the class.

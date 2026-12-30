@@ -7,10 +7,17 @@ export interface SlideVisual {
   emoji?: string;
   /** English keywords for a picture, written by the AI. */
   query?: string;
-  /** A picture's address (Wikimedia Commons), with its author and licence. */
+  /** A picture's address (Wikimedia Commons, or taken out of an uploaded PowerPoint), with its author and licence. */
   image?: string;
   credit?: string;
+  /** What Gemini saw in it. */
+  shows?: string;
+  /** Her lines about it, as they stand in the script: they go when the picture does. */
+  talk?: string[];
 }
+
+/** As a segment's bulletIndex: she is talking about the slide's picture. */
+export const PICTURE = -1;
 
 export interface Slide {
   index: number; // 0-based
@@ -63,7 +70,7 @@ export interface Segment {
   kind: SegmentKind;
   text: string;
   sources: SourceRef[];
-  /** Slide bullet this segment elaborates, used to highlight it on the slide. */
+  /** Slide bullet this segment elaborates (or PICTURE), used to highlight it on the slide. */
   bulletIndex?: number;
   /** Seconds of silence after it. */
   pause?: number;

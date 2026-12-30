@@ -12,7 +12,7 @@ import { readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type LessonTier } fr
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
 import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, toClassLesson, type PrepLesson } from "@/lib/prep/workflow";
-import { findImage, illustrate } from "@/lib/prep/images";
+import { illustrate, setPicture, type PictureAnswer, type PictureAsk } from "@/lib/prep/images";
 import { SMART_MATH_META, SMART_MATH_PLAN, SMART_MATH_SCRIPT } from "@/lib/prep/samples";
 import { speak, stopSpeaking } from "../practice/speech";
 import { ConfirmStep } from "./ConfirmStep";
@@ -34,6 +34,9 @@ async function askAi<T>(body: object, signal?: AbortSignal): Promise<T> {
   if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
   return j;
 }
+
+/** Gemini looks at the pictures found for the slides. */
+const look = (about: string, own: boolean, signal?: AbortSignal) => async (slides: PictureAsk[]) => (await askAi<{ slides: PictureAnswer[] }>({ task: "pictures", tier: "pro", about, own, slides }, signal)).slides;
 
 interface Props {
   /** Inside a "phiên soạn bài": the lesson it holds, opened at once. */
@@ -200,7 +203,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     }
     if (ctrl.signal.aborted) return;
     const { data } = made;
-    const activities = tier === "pro" ? (await illustrate(made.activities, ctrl.signal)).activities : made.activities;
+    const activities = tier === "pro" ? (await illustrate(made.activities, look(data.title, true, ctrl.signal), ctrl.signal)).activities : made.activities;
     if (ctrl.signal.aborted) return;
     if (!data.title) data.title = plan.split("\n").find((l) => l.trim())?.trim().slice(0, 80) || "Bài giảng";
     const notes: Issue[] = [...data.warnings.map((text): Issue => ({ level: "warn", text })), ...compareWithSource(plan, made)];
@@ -240,11 +243,13 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
       if (ctrl.signal.aborted) return;
       const { drafted } = written;
       // Upgraded plan: a picture on each slide, found from the AI's keywords.
-      const activities = l.tier === "pro" ? (await illustrate(written.activities, ctrl.signal)).activities : written.activities;
+      const drawn = l.tier === "pro" ? await illustrate(written.activities, look(data.title, false, ctrl.signal), ctrl.signal) : null;
+      const activities = drawn?.activities ?? written.activities;
       if (ctrl.signal.aborted) return;
       const next = addVersion(l, activities, "ai", "AI viết kịch bản");
       keep(next);
       if (drafted.length) setStatus(`AI bỏ sót ${drafted.join(", ")}; phần này đang là bản nháp từ kế hoạch, thầy cô sửa giúp.`);
+      else if (drawn?.found && !drawn.looked) setStatus("AI chưa xem được hình, nên đây là hình đầu tiên tìm thấy và cô chưa nói về hình. Thầy cô xem lại hình giúp, hoặc bấm “Đổi hình” để thử lại.");
       showScript(next);
       void review(next);
     } catch (e) {
@@ -283,14 +288,21 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
   const editActivity = (patch: Partial<Activity>) => update(acts.map((a, i) => (i === cur.a ? { ...a, ...patch } : a)));
   const editSlide = (patch: Partial<LessonSlide>) => editActivity({ parts: activity.parts.map((p, i) => (i === cur.p ? { ...p, ...patch } : p)) });
   const [finding, setFinding] = useState(false);
+  /** Pictures already shown for each set of keywords, so "Đổi hình" brings another. */
+  const triedPictures = useRef<Record<string, string[]>>({});
   /** Upgraded plan: looks for a picture for this slide from its keywords (or its title). */
   const findPicture = async () => {
     if (!slide) return;
     setFinding(true);
     try {
-      const hit = await findImage(slide.visual?.query || slide.title);
-      if (hit) editSlide({ visual: { ...(slide.visual ?? {}), ...hit } });
-      else setStatus("Chưa tìm được hình phù hợp; thử đổi từ khóa tiếng Anh.");
+      const tried = (triedPictures.current[slide.visual?.query || slide.title] ??= []);
+      if (slide.visual?.image) tried.push(slide.visual.image);
+      const { activities, looked } = await illustrate([{ ...activity, parts: [setPicture(slide, null)] }], look(lesson?.data.title ?? "", lesson?.source === "script"), undefined, tried);
+      const made = activities[0].parts[0];
+      if (made.visual?.image) {
+        editSlide(made);
+        setStatus(looked ? "" : "AI chưa xem được hình, nên cô chưa nói về hình này.");
+      } else setStatus(tried.length ? "Không còn hình nào hợp với từ khóa này; thử đổi từ khóa tiếng Anh." : "Chưa tìm được hình phù hợp; thử đổi từ khóa tiếng Anh.");
     } catch {
       setStatus("Không tìm được hình lúc này (kiểm tra kết nối mạng).");
     }
@@ -1006,10 +1018,10 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
                 <>
                   <input aria-label="Từ khóa tìm hình (tiếng Anh)" className="fx-field min-w-[12rem] flex-1" value={slide.visual?.query ?? ""} placeholder="Từ khóa tiếng Anh, vd. ducks on a pond" onChange={(e) => editSlide({ visual: { ...(slide.visual ?? {}), query: e.target.value.slice(0, 80) } })} />
                   <button type="button" className="fx-btn ghost !min-h-10" disabled={finding} onClick={() => void findPicture()}>
-                    {finding ? "Đang tìm…" : slide.visual?.image ? "Đổi hình" : "Tìm hình"}
+                    {finding ? "Đang xem hình…" : slide.visual?.image ? "Đổi hình" : "Tìm hình"}
                   </button>
                   {slide.visual?.image && (
-                    <button type="button" className="fx-btn ghost !min-h-10" onClick={() => editSlide({ visual: { ...(slide.visual ?? {}), image: undefined, credit: undefined } })}>
+                    <button type="button" className="fx-btn ghost !min-h-10" onClick={() => editSlide(setPicture(slide, null))}>
                       Bỏ hình
                     </button>
                   )}
@@ -1018,6 +1030,11 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
                 <span className="text-sm text-[var(--mut)]">Gói nâng cấp thêm ảnh minh họa thật cho từng slide.</span>
               )}
             </div>
+            {slide.visual?.image && slide.visual.shows && (
+              <p className="fx-muted text-sm">
+                <b>AI thấy trong hình:</b> {slide.visual.shows} {slide.visual.talk?.length ? "Lời cô nói về hình đã có trong lời giảng bên dưới; đổi hoặc bỏ hình thì câu đó cũng đổi theo." : ""}
+              </p>
+            )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <label className="fx-label mr-auto">Lời cô giảng, mỗi dòng một câu</label>
@@ -1120,10 +1137,10 @@ function SlidePreview({ slide, first }: { slide: LessonSlide; first: boolean }) 
 function Picture({ v, big = false }: { v?: LessonSlide["visual"]; big?: boolean }) {
   if (v?.image)
     return (
-      <figure className="relative h-full min-h-0 overflow-hidden rounded-xl bg-white/10">
+      <figure className="flex h-full min-h-0 flex-col items-center justify-center gap-1">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={v.image} alt={v.query ?? ""} className="h-full w-full object-cover" />
-        {v.credit && <figcaption className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-2 py-0.5 text-[10px] text-white">{v.credit}</figcaption>}
+        <img src={v.image} alt={v.query ?? ""} className="min-h-0 max-w-full rounded-xl object-contain" />
+        {v.credit && <figcaption className="max-w-full truncate text-[10px] opacity-70">{v.credit}</figcaption>}
       </figure>
     );
   if (v?.emoji && big) return <div className="text-center text-[clamp(3rem,8vw,6.5rem)] leading-none">{v.emoji}</div>;

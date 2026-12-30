@@ -11,7 +11,8 @@
 //
 // Citations are validated against the passages that were actually sent, so the model cannot
 // introduce a page reference that retrieval did not provide.
-import type { Difficulty, Language, SegmentKind, SourceRef } from "@/lib/types";
+import { PICTURE, type Difficulty, type Language, type SegmentKind, type SourceRef } from "@/lib/types";
+import type { PictureData } from "@/lib/materials/picture";
 import { uid } from "@/lib/utils";
 import type { ModelEvent } from "./model";
 
@@ -34,6 +35,8 @@ interface Common {
   outline: string[]; // slide titles in order
   slide: SlideBrief;
   passages: PassageRef[];
+  /** The picture on the current slide. */
+  picture?: PictureData;
 }
 
 export type AiRequest =
@@ -69,6 +72,7 @@ export class SegmentStreamParser {
   constructor(
     passages: PassageRef[],
     private slideCount: number,
+    private hasPicture = false,
   ) {
     for (const p of passages) if (!this.passagesByPage.has(p.page)) this.passagesByPage.set(p.page, p);
   }
@@ -140,6 +144,7 @@ export class SegmentStreamParser {
       if (key === "bullet") {
         const n = parseInt(value, 10);
         if (Number.isFinite(n) && n >= 1) bulletIndex = n - 1;
+        else if (this.hasPicture && value.toLowerCase() === "picture") bulletIndex = PICTURE;
       } else if (key === "sources" || key === "source") {
         sources = this.parseSources(value);
       }

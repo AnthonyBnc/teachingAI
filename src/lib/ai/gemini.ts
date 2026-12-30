@@ -2,6 +2,7 @@
 // each call sends the passages the retriever found, and citations in the reply are checked
 // against exactly those passages.
 import type { Slide } from "@/lib/types";
+import { pictureData } from "@/lib/materials/picture";
 import type { RetrievedPassage } from "@/lib/rag/retriever";
 import { gradeByKey } from "./check";
 import { keyFeedback } from "./model";
@@ -9,6 +10,16 @@ import type { FurtherContext, ModelEvent, QuestionContext, SlideContext, Teachin
 import { SegmentStreamParser, type AiRequest, type PassageRef, type SlideBrief } from "./protocol";
 
 const brief = (s: Slide): SlideBrief => ({ number: s.index + 1, title: s.title, bullets: s.bullets, notes: s.notes, isTitleSlide: s.isTitleSlide });
+
+/** The slide's picture, for Gemini to look at. Without it she simply doesn't mention it. */
+async function pictureOf(s: Slide) {
+  if (!s.visual?.image) return {};
+  try {
+    return { picture: await pictureData(s.visual.image) };
+  } catch {
+    return {};
+  }
+}
 
 /** Merges overlapping retrieved windows into one passage per page, best pages first. */
 export function toPassages(retrieved: RetrievedPassage[], max = 5): PassageRef[] {
@@ -43,7 +54,7 @@ export class GeminiTeachingModel implements TeachingModel {
         .catch(() => undefined);
       throw new Error(msg ?? `AI request failed (${res.status})`);
     }
-    const parser = new SegmentStreamParser(req.passages, slideCount);
+    const parser = new SegmentStreamParser(req.passages, slideCount, !!req.picture);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let spoke = false;
@@ -76,6 +87,7 @@ export class GeminiTeachingModel implements TeachingModel {
       slide: brief(ctx.slide),
       previousTitle: ctx.slides[ctx.slide.index - 1]?.title,
       passages: toPassages(ctx.retrieved),
+      ...(await pictureOf(ctx.slide)),
     };
     // Track the question segment so it can be registered as the slide's check question.
     let questionId: string | null = null;
@@ -110,6 +122,8 @@ export class GeminiTeachingModel implements TeachingModel {
       openCheckKey: check?.key && { options: check.key.options, answer: check.key.answer, hint: check.hinted ? undefined : check.key.hint },
       offerResume: ctx.offerResume,
       mode: ctx.mode,
+      // The study cat chats without a slide on show.
+      ...(ctx.mode === "chat" ? {} : await pictureOf(ctx.slide)),
     };
     yield* this.call(req, signal, ctx.slides.length);
   }
@@ -124,6 +138,7 @@ export class GeminiTeachingModel implements TeachingModel {
       slide: brief(ctx.slide),
       passages: toPassages([...ctx.retrieved, ...ctx.retriever.search(query, 6)], 4),
       alreadySaid: ctx.alreadySaid ?? "",
+      ...(await pictureOf(ctx.slide)),
     };
     yield* this.call(req, signal, ctx.slides?.length ?? ctx.slide.index + 1);
   }

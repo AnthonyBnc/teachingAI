@@ -93,6 +93,7 @@ export async function stubGemini(page: Page, opts: GeminiStubOptions = {}) {
         reply =
           `@@ intro | sources: slide ${n}\n[${body.language}] Now for slide ${n}, ${body.slide.title}.\n` +
           `@@ concept | bullet: 1 | sources: slide ${n}, page ${page}, page 99\nThe first point is explained on page ${page} of the textbook.\n` +
+          (body.picture ? `@@ concept | bullet: picture | sources: slide ${n}\nLook at the picture on the board.\n` : "") +
           `@@ question | sources: slide ${n}\nWhat is the main idea of slide ${n}?\n`;
       } else if (body.task === "answer") {
         reply =

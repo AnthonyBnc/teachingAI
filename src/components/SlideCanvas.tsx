@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Slide } from "@/lib/types";
+import { PICTURE, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const W = 960;
@@ -52,7 +52,7 @@ function TitleLayout({ slide, footer }: { slide: Slide; footer: string }) {
         <div className="absolute bottom-[90px] right-[60px] top-[90px] grid w-[400px] place-items-center">
           {slide.visual.image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="h-full w-full rounded-3xl object-cover shadow-2xl" />
+            <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="max-h-full max-w-full rounded-3xl object-contain shadow-2xl" />
           ) : (
             <span className="text-[200px] leading-none">{slide.visual.emoji}</span>
           )}
@@ -74,7 +74,11 @@ function TitleLayout({ slide, footer }: { slide: Slide; footer: string }) {
 }
 
 function ContentLayout({ slide, total, footer, highlight }: { slide: Slide; total: number; footer: string; highlight?: number | null }) {
-  const many = slide.bullets.length > 5;
+  // Beside a picture the points get a narrow column (about 390 x 310 px): the text size that fits it.
+  const fits = (size: number, gap: number) => slide.bullets.reduce((h, b) => h + Math.ceil((b.length * size * 0.52) / 390) * size * 1.375 + gap, 0) <= 320;
+  const beside = !!slide.visual?.image;
+  const many = slide.bullets.length > 5 || (beside && !fits(27, 22));
+  const tiny = beside && many && !fits(22, 12);
   return (
     <div className="relative h-full w-full bg-white">
       <div className="absolute left-0 top-0 h-full w-[14px]" style={{ background: "linear-gradient(180deg, #14553f, #1d6b4f)" }} />
@@ -84,22 +88,23 @@ function ContentLayout({ slide, total, footer, highlight }: { slide: Slide; tota
         <div className="mt-4 h-[4px] w-[72px] rounded-full bg-[#5fae3a]" />
       </div>
       {slide.visual?.image ? (
-        <figure className="absolute bottom-[80px] right-[56px] top-[160px] w-[360px] overflow-hidden rounded-2xl shadow-lg">
+        // The whole picture, never cropped: she may be talking about any part of it.
+        <figure className="absolute bottom-[80px] right-[56px] top-[160px] flex w-[380px] flex-col items-center justify-center gap-1.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="h-full w-full object-cover" />
-          {slide.visual.credit && <figcaption className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-2 py-1 text-[11px] text-white">{slide.visual.credit}</figcaption>}
+          <img src={slide.visual.image} alt={slide.visual.query ?? ""} className={cn("min-h-0 max-w-full rounded-2xl object-contain shadow-lg transition-shadow duration-500", highlight === PICTURE && "shadow-[0_0_0_8px_#f2b705]")} />
+          {slide.visual.credit && <figcaption className="max-w-full truncate text-[11px] text-slate-500">{slide.visual.credit}</figcaption>}
         </figure>
       ) : (
         slide.visual?.emoji && <span className="absolute bottom-[70px] right-[70px] text-[110px] leading-none">{slide.visual.emoji}</span>
       )}
-      <ul className={cn("absolute left-[68px] top-[170px]", slide.visual?.image ? "right-[450px]" : "right-[80px]", many ? "space-y-3" : "space-y-[22px]")}>
+      <ul className={cn("absolute left-[68px] top-[170px]", slide.visual?.image ? "right-[462px]" : "right-[80px]", many ? "space-y-3" : "space-y-[22px]")}>
         {slide.bullets.map((b, i) => (
           <li key={i} className="flex items-start gap-5">
             <span className="mt-[13px] h-[10px] w-[10px] shrink-0 rotate-45 bg-[#5fae3a]" />
             <span
               className={cn(
                 "rounded-md px-2 -mx-2 transition-all duration-500",
-                many ? "text-[22px]" : "text-[27px]",
+                tiny ? "text-[18px]" : many ? "text-[22px]" : "text-[27px]",
                 "leading-snug text-[#273b33]",
                 highlight === i && "bg-[#fff3c4] text-[#14231c] shadow-[0_0_0_4px_#fff3c4]",
               )}

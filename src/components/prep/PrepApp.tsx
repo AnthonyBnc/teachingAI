@@ -100,7 +100,7 @@ export function PptxEditor() {
             }}
           >
             <p className="font-bold">Thả file PowerPoint (.pptx) vào đây</p>
-            <p className="fx-muted text-sm">Lấy tiêu đề, gạch đầu dòng và ghi chú diễn giả của từng slide.</p>
+            <p className="fx-muted text-sm">Lấy tiêu đề, gạch đầu dòng, hình chính và ghi chú diễn giả của từng slide.</p>
             <span className="fx-btn">Chọn file</span>
             <input type="file" accept=".pptx" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
@@ -143,13 +143,17 @@ export function PptxEditor() {
             </ol>
 
             <div className="grid content-start gap-3.5">
-              <div className="aspect-[16/10] overflow-hidden rounded border-8 border-[#9a6a3c] bg-[var(--boardc)] p-[5%] text-white">
+              <div className="flex aspect-[16/10] gap-[4%] overflow-hidden rounded border-8 border-[#9a6a3c] bg-[var(--boardc)] p-[5%] text-white">
+                <div className="min-w-0 flex-1">
                 <div className="fx-display text-[clamp(1.2rem,2.2vw,2rem)] font-bold">{slide.title}</div>
                 <ul className="mt-3 list-disc space-y-1 pl-5 text-[clamp(.8rem,1.2vw,1.05rem)] text-white/90">
                   {slide.bullets.map((b, i) => (
                     <li key={i}>{b}</li>
                   ))}
                 </ul>
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {slide.visual?.image && <img src={slide.visual.image} alt={slide.visual.query ?? ""} className="min-h-0 w-[42%] self-center rounded-lg object-contain" />}
               </div>
               <div className="flex flex-wrap gap-2.5">
                 <button className="fx-btn" onClick={() => void tryIt()}>

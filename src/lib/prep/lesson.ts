@@ -98,7 +98,7 @@ export function saveLesson(lesson: GeneratedLesson) {
   localStorage.setItem(KEY(lesson.name), JSON.stringify(lesson));
   localStorage.setItem(LAST, lesson.name);
   clearEdits(lesson.name); // a shorter script must not leave lines behind
-  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), wait: s.question?.wait, key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint, why: s.question.why, followUp: s.question.followUp } : undefined }));
+  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), wait: s.question?.wait, picture: s.visual?.image ? s.visual.talk : undefined, key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint, why: s.question.why, followUp: s.question.followUp } : undefined }));
 }
 
 export function removeLesson(name: string) {
