@@ -345,7 +345,7 @@ export function SessionView({ id }: { id: string }) {
     {
       id: "script",
       label: "Kịch bản giảng cho cô giáo AI",
-      body: "AI viết lời giảng, slide và câu hỏi theo từng hoạt động; thầy cô sửa rồi duyệt.",
+      body: "AI viết lời giảng, slide và câu hỏi bằng tiếng Anh theo từng hoạt động; thầy cô sửa rồi duyệt.",
       Icon: ListChecks,
       color: "text-[#16a34a]",
       onClick: () => show("plan"),

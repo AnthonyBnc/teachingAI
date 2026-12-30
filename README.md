@@ -31,7 +31,7 @@ From the teacher's lesson plan (kế hoạch bài dạy) to a class, with the te
 
 1. **Plan**: a Word, PDF or text file, or pasted text (up to 60,000 characters).
 2. **Confirm the content**: the AI lists the objectives, activities and minutes it read, and what is missing. The teacher corrects and confirms.
-3. **Teaching script** (kịch bản dạy học): for each activity, the slides, what the teacher says, what the students do and the questions. Rules check objective coverage, timing and questions as it is edited, and the AI reviews facts and answers. With the advanced plan, the AI can also change one activity on request.
+3. **Teaching script** (kịch bản dạy học): for each activity, the slides, what the teacher says, what the students do and the questions. The AI writes it in English, also from a Vietnamese plan (a script the teacher brings keeps its language). Rules check objective coverage, timing and questions as it is edited, and the AI reviews facts and answers. With the advanced plan, the AI can also change one activity on request.
 4. **Approve, then teach**: the 3D teacher only teaches an approved script. Every save, AI change or restore is a new version.
 
 A teacher who already has a teaching script starts from it instead: the AI only divides it into activities and slides, keeping the teacher's words, and it goes straight to step 3. The page compares the result with the original and lists every line that was changed or left out (`src/lib/prep/import.ts`).

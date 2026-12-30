@@ -12,7 +12,8 @@ import { askJson } from "@/lib/ai/json";
 import { cleanImport, importedText } from "@/lib/prep/import";
 import { compareSource, pluginRules } from "@/lib/prep/plugin";
 import { MAX_SLIDES, type LessonTier } from "@/lib/prep/lesson";
-import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, FIELDS, MAX_PLAN, type Activity, type PlanData } from "@/lib/prep/script";
+import { looksVietnamese } from "@/lib/gemini-voice/voices";
+import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, FIELDS, MAX_PLAN, PACE, type Activity, type PlanData } from "@/lib/prep/script";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,11 +42,14 @@ const withPlugin = (rules: string, prompt: string) => (rules ? `${rules}\n\n${pr
 const TYPES = Object.entries(ACTIVITY_TYPES).map(([k, v]) => `${k} (${v})`).join(", ");
 const PART = `{"title":"...","bullets":["..."],"teach":["..."],"question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"..."},"visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
 const ACTIVITY = `{"id":"a1","name":"...","minutes":5,"objectiveIds":["m1"],"students":"...","expected":"...","resources":["..."],"parts":[${PART}]}`;
-const STYLE = `- Mỗi phần trong "parts" là một slide: "title" ngắn; "bullets" 2-5 ý ngắn (dưới 15 từ) chiếu lên bảng; "teach" là lời cô giảng, 3-6 câu ngắn dễ đọc to, giọng thân thiện, xưng "cô" gọi "các em", có ví dụ gần gũi.
+/** How a script is written. New scripts are in English (the class and its voices are); one the teacher has in Vietnamese stays so. */
+const style = (vi: boolean) => `- Mỗi phần trong "parts" là một slide: "title" ngắn; "bullets" 2-5 ý ngắn (dưới 15 từ) chiếu lên bảng; "teach" là lời cô giảng, 3-6 câu ngắn dễ đọc to, giọng thân thiện, ${vi ? 'xưng "cô" gọi "các em"' : 'xưng "I", gọi lớp là "class" hoặc "you"'}, có ví dụ gần gũi.
 - "visual": hình minh họa cho slide: "emoji" là 1-3 emoji đúng nội dung (vd. đếm 3 con vịt: "🦆🦆🦆"); "query" là 2-5 từ khóa tiếng Anh để tìm một bức ảnh hoặc tranh minh họa thật trên Wikimedia Commons (vật, con vật, hiện tượng; không chữ, không sơ đồ).
 - "question" (không bắt buộc; "hint" cũng vậy) là câu hỏi trắc nghiệm 4 lựa chọn; "answer" giống hệt một lựa chọn; "hint" gợi ý khi học sinh trả lời sai, không nói ra đáp án.
 - "students" là việc học sinh làm; "expected" là câu trả lời hoặc sản phẩm mong đợi; "objectiveIds" chỉ ghi mục tiêu mà hoạt động thật sự dạy.
-- Không bịa kiến thức ngoài kế hoạch; giữ đúng thuật ngữ, công thức, mục tiêu. Lời giảng phải vừa với số phút của hoạt động (khoảng 150 tiếng một phút, chừa thời gian cho học sinh).`;
+- Không bịa kiến thức ngoài kế hoạch; giữ đúng thuật ngữ, công thức, mục tiêu. Lời giảng phải vừa với số phút của hoạt động (khoảng ${PACE[vi ? "vi" : "en"]} ${vi ? "tiếng" : "từ"} một phút, chừa thời gian cho học sinh).`;
+const ENGLISH = `- NGÔN NGỮ: viết kịch bản bằng TIẾNG ANH, dù kế hoạch viết bằng tiếng Việt: "title", "bullets", "teach", "question" (câu hỏi, lựa chọn, đáp án, gợi ý), "students", "expected", "resources". Dùng tiếng Anh tự nhiên, câu ngắn, từ vựng vừa sức học sinh Việt Nam ở lớp này; thuật ngữ khó thì giải thích ngay bằng tiếng Anh đơn giản. Không chen tiếng Việt, trừ tên riêng. Quy tắc này thay cho mọi hướng dẫn khác về ngôn ngữ kịch bản. Riêng "name" của hoạt động giữ nguyên như trong DỮ LIỆU.`;
+const inVietnamese = (activities: Activity[]) => looksVietnamese(activities.flatMap((a) => a.parts.flatMap((p) => p.teach)).join(" "));
 
 type Given = { title: string; subject: string; grade: string };
 const about = (given: Given) => [given.title && `Tên bài: ${given.title}`, given.subject && `Môn: ${given.subject}`, given.grade && `Lớp: ${given.grade}`].filter(Boolean).join(". ");
@@ -110,37 +114,46 @@ ${quoted("KỊCH BẢN", text)}`),
   );
 }
 
-function script(plan: string, data: PlanData, tier: LessonTier, count: number) {
+async function script(plan: string, data: PlanData, tier: LessonTier, count: number) {
   const pro = tier === "pro";
-  return ask(
-    withPlugin(pluginRules("write-script"), `Bạn là giáo viên giỏi ở Việt Nam. Viết KỊCH BẢN DẠY HỌC chi tiết từ dữ liệu bài học đã được giáo viên xác nhận, để một cô giáo AI đứng lớp giảng trên slide. ${RULES}
+  const prompt = withPlugin(pluginRules("write-script"), `Bạn là giáo viên giỏi ở Việt Nam. Viết KỊCH BẢN DẠY HỌC chi tiết từ dữ liệu bài học đã được giáo viên xác nhận, để một cô giáo AI đứng lớp giảng trên slide. ${RULES}
 Yêu cầu:
+${ENGLISH}
 - Viết đủ mọi hoạt động trong DỮ LIỆU, đúng thứ tự, giữ nguyên "id" và "minutes".
 - Cả bài khoảng ${count} slide, chia theo thời lượng; mỗi hoạt động ít nhất một slide. Slide đầu tiên của bài là lời chào và giới thiệu bài.
 - ${pro ? "Hầu hết slide nội dung có câu hỏi, kèm gợi ý." : "Khoảng một nửa slide nội dung có câu hỏi; không cần \"hint\"."}
 - Mỗi mục tiêu phải được ít nhất một hoạt động dạy.
-${STYLE}
+${style(false)}
 Trả về JSON: {"activities":[${ACTIVITY}]}
 
 ${quoted("DỮ LIỆU", JSON.stringify(data))}
 
-${quoted("KẾ HOẠCH GỐC (để tra cứu)", plan)}`),
-    32_768,
-    (raw) => {
+${quoted("KẾ HOẠCH GỐC (để tra cứu)", plan)}`);
+  const write = (text: string) =>
+    ask(text, 32_768, (raw) => {
       try {
         return cleanScript(raw, data, count);
       } catch {
         throw new Unusable("no activities");
       }
-    },
-  );
+    });
+  const made = await write(prompt);
+  // A part the AI left out is a draft in the plan's own words: only what it wrote counts here.
+  if (!inVietnamese(made.activities.filter((a) => !made.drafted.includes(a.name)))) return made;
+  try {
+    return await write(`${prompt}\n\nLưu ý: lần trước lời giảng bị viết bằng tiếng Việt. Viết lại toàn bộ kịch bản bằng TIẾNG ANH.`);
+  } catch {
+    return made; // still a whole script; the page points out Vietnamese slides before they are read aloud
+  }
 }
 
 function revise(data: PlanData, activity: Activity, instruction: string) {
+  const vi = inVietnamese([activity]);
   return ask(
     withPlugin(pluginRules("write-script"), `Bạn giúp giáo viên sửa một hoạt động trong kịch bản dạy học. ${RULES}
 Sửa HOẠT ĐỘNG theo YÊU CẦU CỦA GIÁO VIÊN. Chỉ đổi phần được yêu cầu, phần còn lại giữ nguyên từng chữ. Không làm mất mục tiêu mà hoạt động đang dạy.
-${STYLE}
+- NGÔN NGỮ: hoạt động đang viết bằng ${vi ? "tiếng Việt" : "tiếng Anh"}; giữ ngôn ngữ đó cho mọi phần, trừ khi giáo viên yêu cầu đổi. "summary" luôn viết bằng tiếng Việt.
+${style(vi)}
 Trả về JSON: {"summary":"một câu ngắn nói đã đổi gì","activity":${ACTIVITY}}
 
 YÊU CẦU CỦA GIÁO VIÊN: ${instruction}
@@ -161,6 +174,7 @@ function check(data: PlanData, activities: Activity[]) {
   return ask(
     withPlugin(pluginRules("write-script"), `Bạn là tổ trưởng chuyên môn, duyệt kịch bản dạy học trước khi lên lớp. ${RULES}
 Tìm lỗi thật sự cần sửa: kiến thức sai hoặc trái với kế hoạch; đáp án sai hoặc có hai đáp án đúng; mục tiêu ghi là có dạy nhưng nội dung không dạy; ngôn ngữ không hợp lứa tuổi; học sinh không có việc để làm.
+Kịch bản được viết bằng tiếng Anh theo chủ ý, dù kế hoạch là tiếng Việt: không coi việc khác ngôn ngữ là lỗi, nhưng có nêu lỗi tiếng Anh làm học sinh hiểu sai.
 Không nêu lời khen, không nêu góp ý về văn phong. Không có lỗi thì trả danh sách rỗng.
 "level" là "error" cho lỗi kiến thức hoặc đáp án, còn lại là "warn". "text" là một câu tiếng Việt nói rõ lỗi ở đâu và nên sửa thế nào.
 Chỉ rõ chỗ cần sửa: "slide" là số thứ tự slide trong "parts" của hoạt động, tính từ 1 (null nếu lỗi của cả hoạt động); "field" là một trong: ${FIELDS.join(", ")}.

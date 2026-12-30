@@ -5,6 +5,7 @@
 //   POST /api/ai  -> streamed text in the segment format described in src/lib/ai/protocol.ts
 import { BudgetExceeded, checkBudget, record } from "@/lib/ai/usage";
 import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
+import { DEFAULT_MODEL } from "@/lib/ai/default-model";
 import { buildPrompt, SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import type { AiRequest, AiStatus } from "@/lib/ai/protocol";
 
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 // Settings are read per request (not at import) so they can be changed by tests and are
 // always what the environment says.
 const env = (name: string) => process.env[name]?.trim() || "";
-const mainModel = () => env("GEMINI_MODEL") || "gemini-3.8-flash";
+const mainModel = () => env("GEMINI_MODEL") || DEFAULT_MODEL;
 /** Optional second model, tried when the main one is overloaded, failing or too slow. */
 const fallbackModel = () => env("GEMINI_FALLBACK_MODEL");
 

@@ -3,6 +3,7 @@
 //   Activity  one activity of the teaching script (kịch bản dạy học), written from that data
 // The script the teacher approves is the only source for the slides and the 3D teacher's class.
 // Everything the AI returns goes through the clean* functions here, on the server.
+import { looksVietnamese } from "@/lib/gemini-voice/voices";
 import { guessEmoji } from "./images";
 import type { LessonQuestion, LessonSlide } from "./lesson";
 
@@ -229,9 +230,12 @@ export function cleanIssues(raw: unknown, activities: Activity[]): Issue[] {
 
 // ---------------------------------------------------------------- quality checks without AI
 
-/** Spoken Vietnamese syllables a minute, at a classroom pace. */
-const PACE = 150;
-export const speechMinutes = (a: Activity) => a.parts.reduce((n, p) => n + [...p.teach, p.question?.prompt ?? ""].join(" ").split(/\s+/).filter(Boolean).length, 0) / PACE;
+/** Spoken Vietnamese syllables and English words a minute, at a classroom pace. */
+export const PACE = { vi: 150, en: 120 };
+export const speechMinutes = (a: Activity) => {
+  const said = a.parts.flatMap((p) => [...p.teach, p.question?.prompt ?? ""]).join(" ");
+  return said.split(/\s+/).filter(Boolean).length / PACE[looksVietnamese(said) ? "vi" : "en"];
+};
 export const totalMinutes = (list: { minutes: number | null }[]) => list.reduce((n, a) => n + (a.minutes ?? 0), 0);
 
 /**

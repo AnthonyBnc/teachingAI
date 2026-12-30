@@ -8,6 +8,8 @@ import { addVersion, approve, confirmData, latest, newLesson, setReview, toClass
 const none = { title: "", subject: "", grade: "" };
 const part = (title: string, extra = {}) => ({ title, bullets: ["Ý"], teach: ["Cô giảng."], ...extra });
 
+const english = { teach: ["Hello class, today we learn about plants."] };
+
 const CV5512 = `KẾ HOẠCH BÀI DẠY
 Môn học: Khoa học – Lớp: 5
 Bài 3: Vòng tuần hoàn của nước
@@ -187,10 +189,31 @@ test("analyze: a reply that can't be used is asked for once more; the plan can't
 });
 
 test("script: the plan's slide limit holds on the server", async () => {
-  gemini(JSON.stringify({ activities: [{ id: "a1", parts: [part("x")] }, { id: "a2", parts: [part("y")] }] }));
+  gemini(JSON.stringify({ activities: [{ id: "a1", parts: [part("x", english)] }, { id: "a2", parts: [part("y", english)] }] }));
   const r = await post({ task: "script", tier: "standard", plan: SAMPLE_PLAN, data, count: 99 });
   expect(r.body.activities).toHaveLength(2);
+  expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain("khoảng 8 slide");
+  expect(prompts[0]).toContain("viết kịch bản bằng TIẾNG ANH");
+  expect(prompts[0]).not.toContain('gọi "các em"');
+});
+
+test("script: written in Vietnamese by mistake, it is asked for again; what came first is kept if that fails", async () => {
+  const reply = (extra?: object) => JSON.stringify({ activities: [{ id: "a1", parts: [part("x", extra)] }, { id: "a2", parts: [part("y", extra)] }] });
+  const body = { task: "script", tier: "standard", plan: SAMPLE_PLAN, data, count: 4 };
+  gemini(reply(), reply(english));
+  expect((await post(body)).body.activities[0].parts[0].teach).toEqual(english.teach);
+  expect(prompts).toHaveLength(2);
+  gemini(reply(), "", "");
+  expect((await post(body)).body.activities[0].parts[0].teach).toEqual(["Cô giảng."]);
+});
+
+test("revise keeps the activity's own language", async () => {
+  for (const [extra, said] of [[{}, "tiếng Việt"], [english, "tiếng Anh"]] as const) {
+    gemini(JSON.stringify({ summary: "Xong", activity: { parts: [part("x", extra)] } }));
+    await post({ task: "revise", tier: "pro", data, instruction: "ngắn lại", activity: { ...act("a2"), parts: [part("x", extra)] } });
+    expect(prompts[0]).toContain(`hoạt động đang viết bằng ${said}`);
+  }
 });
 
 test("import: the script goes in as material, and comes back as activities", async () => {

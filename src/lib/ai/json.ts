@@ -1,5 +1,6 @@
 // Server only: asks Gemini for a JSON reply (thinking kept low, a fallback model if one fails).
 import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
+import { DEFAULT_MODEL } from "./default-model";
 import { checkBudget, record } from "./usage";
 
 const env = (name: string) => process.env[name]?.trim() || "";
@@ -12,7 +13,7 @@ export async function askJson<T>(prompt: string, maxTokens: number, opts: { time
   // Over the daily cap: refused before anything is spent.
   await checkBudget(task);
   client ??= new GoogleGenAI({ apiKey });
-  const models = [env("GEMINI_MODEL") || "gemini-2.5-flash", env("GEMINI_FALLBACK_MODEL")].filter(Boolean);
+  const models = [env("GEMINI_MODEL") || DEFAULT_MODEL, env("GEMINI_FALLBACK_MODEL")].filter(Boolean);
   let last: unknown;
   for (const model of [...new Set(models)]) {
     // Thinking tokens count against the output limit, so keep them low; models that reject a
