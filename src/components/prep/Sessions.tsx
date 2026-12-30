@@ -231,7 +231,7 @@ function questionsOf(lesson: PrepLesson): PracticeQuestion[] {
       prompt: p.question!.prompt,
       options: p.question!.options.length >= 2 ? p.question!.options : undefined,
       answer: p.question!.answer,
-      explain: p.question!.hint ?? p.teach.slice(-1)[0] ?? "",
+      explain: p.question!.why ?? p.question!.hint ?? p.teach.slice(-1)[0] ?? "",
     }));
 }
 

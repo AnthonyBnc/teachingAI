@@ -100,7 +100,7 @@ export class QuestionHandler {
           return;
         }
         if (ev.type === "assessment") verdict = ev.verdict;
-        if (ev.type === "check" && chat) asked = { text: ev.text, reference: ev.reference };
+        if (ev.type === "check" && (chat || openCheck?.key?.followUp === ev.text)) asked = { text: ev.text, reference: ev.reference };
         if (ev.type === "segment") segments.push({ ...ev.segment });
         if (ev.type === "delta") {
           const sg = segments.find((s) => s.id === ev.segmentId);

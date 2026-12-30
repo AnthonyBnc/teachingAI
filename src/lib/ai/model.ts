@@ -106,8 +106,13 @@ export async function* keyFeedback(ctx: QuestionContext, verdict: Verdict, signa
     return;
   }
   const lead = verdict === "good" ? P.answerGood : verdict === "partial" ? P.answerPartial : P.answerMiss;
-  const segments = [seg("recap", `${lead} ${P.correctAnswer(answerLabel(key!))}`, src)];
-  if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));
+  const segments = [seg("recap", [lead, P.correctAnswer(answerLabel(key!)), key!.why && ensurePeriod(key!.why)].filter(Boolean).join(" "), src)];
+  const next = verdict === "good" ? key!.followUp?.trim() : "";
+  if (next) {
+    // It stays open for the students to answer; that reply is judged by the teaching model.
+    segments.push(seg("question", next, src));
+    yield { type: "check", text: next };
+  } else if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));
   yield* streamPlan(segments, signal, 16);
 }
 

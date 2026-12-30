@@ -14,7 +14,7 @@ const data = {
 };
 const activity = (id: string, name: string, minutes: number, parts: object[]) => ({ id, name, type: "knowledge", minutes, objectiveIds: ["m1"], students: "Trả lời", expected: "Oxi", resources: [], parts });
 const written = [
-  activity("a1", "Khởi động", 5, [{ title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Chào các em."], question: { prompt: "Quang hợp thải ra khí gì?", options: ["Nitơ", "Oxi", "Hiđro", "Heli"], answer: "Oxi", hint: "Đó là khí chúng ta hít vào để thở." } }]),
+  activity("a1", "Khởi động", 5, [{ title: "Quang hợp", bullets: ["Khái niệm"], teach: ["Chào các em."], question: { prompt: "Quang hợp thải ra khí gì?", options: ["Nitơ", "Oxi", "Hiđro", "Heli"], answer: "Oxi", hint: "Đó là khí chúng ta hít vào để thở.", why: "Nước bị tách ra nên khí này thoát ra ngoài.", followUp: "Ban đêm cây có thải khí đó không?" }, transition: "Giờ mình ôn lại nhé." }]),
   activity("a2", "Củng cố", 40, [{ title: "Củng cố", bullets: ["Tóm tắt"], teach: ["Chúng ta đã học xong."] }]),
 ];
 
@@ -98,8 +98,16 @@ test("a lesson from a plan: the boxes keep what is typed, and the class asks, hi
   await lesson(page, "askQuestion", "Em chọn B ạ");
   await until(page, `s.feed.filter((f) => f.kind === "answer").length === 2 && !s.answering`);
   s = await state(page);
-  expect(s.feed.filter((f) => f.kind === "answer").at(-1)!.text).toContain("Đúng rồi");
-  expect(s.openCheck).toBeNull();
+  const praise = s.feed.filter((f) => f.kind === "answer").at(-1)!.text;
+  expect(praise).toContain("Đúng rồi");
+  expect(praise).toContain("Nước bị tách ra");
+  // The follow-up question stays open for an answer.
+  expect(praise).toContain("Ban đêm cây có thải khí đó không?");
+  expect(s.openCheck?.text).toBe("Ban đêm cây có thải khí đó không?");
+  // The next slide opens with the line that leads to it.
+  await lesson(page, "resume");
+  await until(page, `s.slideIndex === 1 && s.explanations[1]?.complete`);
+  expect((await state(page)).explanations[1].segments[0].text).toBe("Giờ mình ôn lại nhé.");
 });
 
 test("a basic-plan lesson: students answer the teacher's question, but can't interrupt with their own", async ({ page }) => {
@@ -154,6 +162,7 @@ test("the confirmed content is what the script is written from; edits, AI change
   await page.getByRole("button", { name: "Khôi phục" }).last().click();
   await expect(page.getByText("Các phiên bản (4)")).toBeVisible();
   await expect(teach).toHaveValue("Chào các em.");
+  await expect(page.getByLabel("Câu chuyển ý, cô nói khi slide sau hiện ra")).toHaveValue("Giờ mình ôn lại nhé.");
   await expect(page.getByRole("button", { name: "Duyệt kịch bản" })).toBeEnabled();
 
   // The lesson is still in its session after a reload ("Đã tạo"), and goes with the session.

@@ -1,7 +1,7 @@
 // A lesson being prepared: the plan, what was read from it, and every version of its teaching
 // script. Versions are never changed: an edit, an AI change or a restore adds a new one, and the
 // class teaches the approved one. The functions return a new lesson and don't store it.
-import type { GeneratedLesson, LessonTier } from "./lesson";
+import type { GeneratedLesson, LessonQuestion, LessonTier } from "./lesson";
 import { slug } from "./lesson";
 import { SCHEMA, type Activity, type Issue, type PlanData } from "./script";
 
@@ -100,8 +100,15 @@ export function toClassLesson(l: PrepLesson): GeneratedLesson | null {
     objectives: l.data.objectives.map((o) => o.text),
     tier: l.tier,
     plan: l.plan,
-    // Hints after a wrong answer are part of the Pro plan.
-    slides: v.activities.flatMap((a) => a.parts.map((p) => (p.question && !pro ? { ...p, question: { prompt: p.question.prompt, options: p.question.options, answer: p.question.answer } } : p))),
+    // The line that leads to a slide is said as it appears, after the class has answered the last question.
+    // Hints after a wrong answer and follow-up questions are part of the Pro plan.
+    slides: v.activities
+      .flatMap((a) => a.parts)
+      .map((p, i, all) => {
+        const lead = all[i - 1]?.transition?.trim();
+        const { hint, followUp, ...question } = p.question ?? {};
+        return { ...p, teach: lead ? [lead, ...p.teach] : p.teach, ...(p.question && !pro ? { question: question as LessonQuestion } : {}) };
+      }),
     createdAt: v.at,
     prepId: l.id,
     by: v.by === "draft" ? "draft" : "ai",

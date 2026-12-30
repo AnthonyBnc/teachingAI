@@ -2,13 +2,15 @@ import { expect, test } from "@playwright/test";
 import { POST } from "@/app/api/lesson/route";
 import { cleanImport, compareWithSource, draftImport, SAMPLE_SCRIPT } from "@/lib/prep/import";
 import { SAMPLE_PLAN } from "@/lib/prep/lesson";
-import { checkScript, cleanPlanData, cleanScript, draftPlanData, draftScript, type Activity } from "@/lib/prep/script";
+import { checkScript, cleanPlanData, cleanScript, draftPlanData, draftScript, pacing, type Activity } from "@/lib/prep/script";
 import { addVersion, approve, confirmData, latest, newLesson, setReview, toClassLesson } from "@/lib/prep/workflow";
 
 const none = { title: "", subject: "", grade: "" };
 const part = (title: string, extra = {}) => ({ title, bullets: ["Ý"], teach: ["Cô giảng."], ...extra });
 
-const english = { teach: ["Hello class, today we learn about plants."] };
+/** `n` English sentences, all different and long enough to pass for teaching. */
+const talk = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `Look at plant number ${from + i} and think about how it gets its food.`);
+const english = { teach: talk(24) };
 
 const CV5512 = `KẾ HOẠCH BÀI DẠY
 Môn học: Khoa học – Lớp: 5
@@ -74,12 +76,51 @@ const act = (id: string, patch: Partial<Activity> = {}): Activity => ({ id, name
 
 test("the rule checks find uncovered objectives, timing and broken slides", () => {
   const q = { prompt: "Khí gì?", options: ["Nitơ", "Oxi"], answer: "Oxi" };
-  expect(checkScript(data, [act("a1", { objectiveIds: ["m1", "m2"], parts: [part("x", { question: q })] }), act("a2", { objectiveIds: ["m2"] })])).toEqual([]);
+  expect(checkScript(data, [act("a1", { objectiveIds: ["m1", "m2"], parts: [part("x", { question: q, teach: talk(18) })] }), act("a2", { objectiveIds: ["m2"], parts: [part("y", { teach: talk(24, 50) })] })])).toEqual([]);
   const text = (list: Activity[]) => checkScript(data, list).map((i) => `${i.level} ${i.text}`).join("\n");
   expect(text([act("a1", { objectiveIds: ["m1"] }), act("a2", { minutes: 20 })])).toMatch(/Vai trò[\s\S]*25 phút, tiết học là 15 phút[\s\S]*chưa có câu hỏi/);
   expect(text([act("a1", { objectiveIds: ["m1"] }), act("a2")])).toContain("chưa gắn với mục tiêu nào"); // as the plugin's check_script.py
   expect(text([act("a1", { minutes: 1, parts: [part("x", { teach: [Array(400).fill("từ").join(" ")] })] })])).toContain("dài hơn 1 phút");
   expect(text([act("a1", { parts: [part("x", { teach: [], question: { ...q, answer: "Heli" } })] })])).toMatch(/error .*chưa có lời giảng\.\nerror .*không trùng/);
+});
+
+test("the rule checks point out a teacher who sounds like a machine, but not in the teacher's own script", () => {
+  const bullets = ["Sunlight gives the plant energy", "Roots absorb water from soil"];
+  const read = part("x", { bullets, teach: ["Sunlight gives the plant energy.", "Roots absorb water from soil."], transition: "Now let's look at the leaves." });
+  const chat = part("y", { teach: ["What do leaves need?", "Exactly! They need light.", "Great job today, class!", "Now let's look at the leaves."] });
+  const list = [act("a1", { parts: [read, chat] })];
+  const found = checkScript(data, list).filter((i) => i.field === "teach");
+  expect(found.map((i) => [i.part, i.text])).toEqual([
+    [undefined, expect.stringContaining("quá ngắn")],
+    [0, expect.stringContaining("đọc lại các ý trên bảng")],
+    [1, expect.stringContaining("học sinh đã trả lời")],
+    [1, expect.stringContaining("Great job today")],
+    [1, expect.stringContaining("đã nói ở chỗ khác")],
+  ]);
+  const same = ["one", "two", "three"].map((n) => part(n, { teach: [`Let's look at the ${n} point.`] }));
+  expect(checkScript(data, [act("a1", { parts: same })]).map((i) => i.text).join()).toContain("3 slide mở đầu giống nhau");
+  expect(checkScript(data, list, true).filter((i) => i.field === "teach")).toEqual([]);
+});
+
+test("slides the AI gives in two pieces of one activity are all kept", () => {
+  const { activities } = cleanScript({ activities: [{ id: "a1", parts: [part("x")] }, { id: "a2", parts: [part("Nước")] }, { id: "a2", parts: [part("Khí CO2")] }] }, data, 6);
+  expect(activities[1].parts.map((p) => p.title)).toEqual(["Nước", "Khí CO2"]);
+});
+
+test("slides and words are shared out by how long each activity talks", () => {
+  const plan = pacing(draftPlanData(SAMPLE_PLAN, none), 8);
+  expect(plan.reduce((n, p) => n + p.slides, 0)).toBe(8);
+  expect(plan.map((p) => p.slides)).toEqual([1, 2, 2, 2, 1]);
+  expect(plan[1].words).toBe(480); // 40% of 10 minutes at 120 words a minute
+  expect(pacing(data, 1).map((p) => p.slides)).toEqual([1, 1]); // never fewer than one each
+});
+
+test("a slide's transition opens the next slide in class; follow-up questions are for Pro", () => {
+  const parts = [part("Một", { transition: "Now, the water.", question: { prompt: "?", options: ["A", "B"], answer: "A", hint: "h", why: "w", followUp: "f" } }), part("Hai", { transition: "Cuối." })];
+  const slides = (tier: "standard" | "pro") => toClassLesson(approve(addVersion(newLesson("kế hoạch", tier, data, "ai"), [act("a1", { parts })], "ai", "AI")))!.slides;
+  expect(slides("pro").map((s) => s.teach)).toEqual([["Cô giảng."], ["Now, the water.", "Cô giảng."]]);
+  expect(slides("pro")[0].question).toMatchObject({ hint: "h", why: "w", followUp: "f" });
+  expect(slides("standard")[0].question).toEqual({ prompt: "?", options: ["A", "B"], answer: "A", why: "w" });
 });
 
 test("issues say where to go: the slide and box, and the activity closest to an objective", () => {
@@ -193,7 +234,8 @@ test("script: the plan's slide limit holds on the server", async () => {
   const r = await post({ task: "script", tier: "standard", plan: SAMPLE_PLAN, data, count: 99 });
   expect(r.body.activities).toHaveLength(2);
   expect(prompts).toHaveLength(1);
-  expect(prompts[0]).toContain("khoảng 8 slide");
+  expect(prompts[0]).toContain("Đúng 8 slide");
+  expect(prompts[0]).toContain('a2: 6 slide, mỗi slide "teach" có 7-9 câu, khoảng 80 từ');
   expect(prompts[0]).toContain("viết kịch bản bằng TIẾNG ANH");
   expect(prompts[0]).not.toContain('gọi "các em"');
 });
@@ -206,6 +248,33 @@ test("script: written in Vietnamese by mistake, it is asked for again; what came
   expect(prompts).toHaveLength(2);
   gemini(reply(), "", "");
   expect((await post(body)).body.activities[0].parts[0].teach).toEqual(["Cô giảng."]);
+});
+
+test("script: one that is far too short is asked for again, and the longer one is kept", async () => {
+  const reply = (teach: string[]) => JSON.stringify({ activities: [{ id: "a1", parts: [part("x", { teach })] }, { id: "a2", parts: [part("y", { teach })] }] });
+  const body = { task: "script", tier: "standard", plan: SAMPLE_PLAN, data, count: 2 };
+  gemini(reply(talk(1)), reply(talk(24)));
+  expect((await post(body)).body.activities[0].parts[0].teach).toHaveLength(24);
+  expect(prompts[1]).toContain("lời giảng quá ngắn");
+  gemini(reply(talk(2)), reply(talk(1)));
+  expect((await post(body)).body.activities[0].parts[0].teach).toHaveLength(2);
+});
+
+test("an overloaded Gemini is asked again; a used-up quota is not, and says so", async () => {
+  const answer = [JSON.stringify({ issues: [] })];
+  const busy = (status: number, times: number) => {
+    gemini(...answer);
+    const ok = globalThis.fetch;
+    let n = 0;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => (n++ < times ? Response.json({ error: { code: status, message: "busy" } }, { status }) : ok(...a))) as typeof fetch;
+    return () => n;
+  };
+  busy(503, 1);
+  expect(await post({ task: "check", data, activities: [act("a1")] })).toEqual({ status: 200, body: { issues: [] } });
+  const calls = busy(429, 9);
+  const r = await post({ task: "check", data, activities: [act("a1")] });
+  expect(r.body.error).toContain("hết lượt gọi");
+  expect(calls()).toBe(1);
 });
 
 test("revise keeps the activity's own language", async () => {

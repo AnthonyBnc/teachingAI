@@ -13,17 +13,19 @@ import { cleanImport, importedText } from "@/lib/prep/import";
 import { compareSource, pluginRules } from "@/lib/prep/plugin";
 import { MAX_SLIDES, type LessonTier } from "@/lib/prep/lesson";
 import { looksVietnamese } from "@/lib/gemini-voice/voices";
-import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, FIELDS, MAX_PLAN, PACE, type Activity, type PlanData } from "@/lib/prep/script";
+import { ACTIVITY_TYPES, cleanActivity, cleanIssues, cleanPlanData, cleanScript, FIELDS, MAX_PLAN, pacing, type Activity, type PlanData } from "@/lib/prep/script";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Writing a whole script can take a couple of minutes. */
+export const maxDuration = 300;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const bad = (error: string, status = 400) => Response.json({ error }, { status });
 
 /** Asks, and checks the reply; a reply that can't be used is asked for once more. */
-async function ask<T>(prompt: string, maxTokens: number, use: (raw: unknown) => T, timeoutMs = 90_000): Promise<T> {
-  const opts = { timeoutMs, tag: "api/lesson", task: "lesson", thinking: [ThinkingLevel.LOW, ThinkingLevel.MINIMAL] };
+async function ask<T>(prompt: string, maxTokens: number, use: (raw: unknown) => T, timeoutMs = 90_000, thinking = [ThinkingLevel.LOW, ThinkingLevel.MINIMAL]): Promise<T> {
+  const opts = { timeoutMs, tag: "api/lesson", task: "lesson", thinking, retryMs: [2000, 6000] };
   try {
     return use(await askJson<unknown>(prompt, maxTokens, opts));
   } catch (e) {
@@ -41,14 +43,34 @@ const withPlugin = (rules: string, prompt: string) => (rules ? `${rules}\n\n${pr
 
 const TYPES = Object.entries(ACTIVITY_TYPES).map(([k, v]) => `${k} (${v})`).join(", ");
 const PART = `{"title":"...","bullets":["..."],"teach":["..."],"question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"..."},"visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
-const ACTIVITY = `{"id":"a1","name":"...","minutes":5,"objectiveIds":["m1"],"students":"...","expected":"...","resources":["..."],"parts":[${PART}]}`;
+/** A slide of a script the AI writes: also what it is for, where to look, how to say it and what comes next. */
+const FULL_PART = `{"title":"...","goal":"...","bullets":["..."],"look":"...","teach":["..."],"delivery":"...","question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"...","why":"...","followUp":"..."},"transition":"...","visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
+const ACTIVITY = `{"id":"a1","name":"...","minutes":5,"objectiveIds":["m1"],"students":"...","expected":"...","resources":["..."],"parts":[${FULL_PART}]}`;
+/** How the teacher sounds and teaches (the product's requirement for the AI teacher). */
+const TEACHER = `TEACHER (how she teaches and speaks, in whatever language the script is in):
+- She is an experienced schoolteacher standing in front of real students: warm, confident, approachable, interested in the subject but never gushing. The script is what she SAYS, so write speech. In English ALWAYS use contractions (let's, it's, don't, you'll, that's; never "let us", "it is not", "do not"), short direct sentences of varied length, natural transitions. It should sound like someone working out how to explain a thing clearly, not reading a polished text.
+- The slide is a visual aid, not her script. NEVER say the bullets as sentences. For each idea: say it plainly, explain WHY or HOW, then make it real with a concrete example from the students' daily life (home, food, sport, weather, their school). Add what the board does not say. Break hard ideas into steps; do not linger on easy ones.
+- Fit the approach to the slide; do not run the same template on each one. Across the lesson: start from something students already know or have seen, deal with at least one common misconception ("You might think..., but..."), and sum up the key point before moving on.
+- Open each slide differently: a question to wonder about, a small scene, a surprise, a contrast with the last idea. Never open with "Let's look at the ... on the board".
+- In the middle of the explanation, when it helps, point students to what IS on the board (a word, a number, the equation, one of the points). The picture is chosen later, so never describe it or say what it shows.
+- Asking: a question students should answer goes ONLY in "question"; she says it last, then stops and waits. In "teach" she may at most wonder aloud, and never answers for the students, never invents their replies, never says "Exactly!" or "That's right" as if someone had answered.
+- Avoid: "Welcome to today's lesson", "Let's dive in", "Great question", "That's wonderful", "Great job today", empty praise, the same opening on two slides, saying something twice, essay words ("essential", "vital", "furthermore", "in conclusion").
+- Every sentence must do a job: a reason, a step, an example, a contrast, a pointer to the board. No filler and no admiring the subject ("It's a beautiful cycle", "Nature is amazing", "It's a hero"), no string of tiny "It's a..." sentences. Reach the length with a fuller explanation and a worked-out example, not with more remarks.
+- Vary how you bring in examples and questions: not "Think of..." or "You might think..." on every slide.
+- "teach" does not end by announcing the next slide: "transition" does that.
+Example of the difference, from a lesson on another subject (copy the manner, never the words or the example), for the point "Friction slows things down":
+  Weak: "Friction is a force that slows down moving objects."
+  Good: "Slide a book across your desk. Go on, give it a push. It doesn't keep going, does it? It slows down and stops, and nobody touched it. So something did. That something is friction: the book and the desk are rubbing against each other, and the rubbing takes the speed away. On ice there's hardly any rubbing. That's why you slip, and it's why a hockey puck goes so far."`;
 /** How a script is written. New scripts are in English (the class and its voices are); one the teacher has in Vietnamese stays so. */
-const style = (vi: boolean) => `- Mỗi phần trong "parts" là một slide: "title" ngắn; "bullets" 2-5 ý ngắn (dưới 15 từ) chiếu lên bảng; "teach" là lời cô giảng, 3-6 câu ngắn dễ đọc to, giọng thân thiện, ${vi ? 'xưng "cô" gọi "các em"' : 'xưng "I", gọi lớp là "class" hoặc "you"'}, có ví dụ gần gũi.
+const style = (vi: boolean, tier: LessonTier) => `- Mỗi phần trong "parts" là một slide: "title" ngắn; "bullets" 2-5 ý ngắn (dưới 15 từ) chiếu lên bảng; "teach" là toàn bộ lời cô giảng, mỗi phần tử một câu ngắn dễ đọc to, ${vi ? 'xưng "cô" gọi "các em"' : 'xưng "I", gọi lớp là "class" hoặc "you"'}.
+- "goal": một câu, học sinh hiểu được gì sau slide này. "look": chỉ học sinh nhìn vào đâu trên bảng (chỉ nói về chữ, số, công thức có trong "bullets"); lời giảng cũng phải nhắc tới chỗ đó.
+- "delivery": ghi chú ngắn về cách nói: chỗ dừng, từ cần nhấn, nhanh hay chậm. Không đọc lên, không viết ghi chú này trong "teach".
+- "transition": MỘT câu cô nói khi chuyển sang slide sau, nối ý vừa học với ý sắp học; câu này được đọc ngay khi slide sau hiện ra, nên slide sau không mở đầu bằng câu chuyển ý khác. Slide cuối cùng của bài thì để "".
 - "visual": hình minh họa cho slide: "emoji" là 1-3 emoji đúng nội dung (vd. đếm 3 con vịt: "🦆🦆🦆"); "query" là 2-5 từ khóa tiếng Anh để tìm một bức ảnh hoặc tranh minh họa thật trên Wikimedia Commons (vật, con vật, hiện tượng; không chữ, không sơ đồ).
-- "question" (không bắt buộc; "hint" cũng vậy) là câu hỏi trắc nghiệm 4 lựa chọn; "answer" giống hệt một lựa chọn; "hint" gợi ý khi học sinh trả lời sai, không nói ra đáp án.
+- "question" (không bắt buộc) là câu hỏi trắc nghiệm 4 lựa chọn, bắt học sinh suy nghĩ chứ không chỉ nhắc lại câu vừa nghe; "answer" giống hệt một lựa chọn; lựa chọn sai là lỗi học sinh hay mắc; "why" là 1-2 câu cô giải thích vì sao đáp án đúng.${tier === "pro" ? ' "hint" gợi ý khi học sinh trả lời sai, không nói ra đáp án. "followUp" là một câu hỏi ngắn để đào sâu, hỏi khi học sinh đã trả lời đúng (có thể bỏ trống).' : ' Không cần "hint" và "followUp".'}
 - "students" là việc học sinh làm; "expected" là câu trả lời hoặc sản phẩm mong đợi; "objectiveIds" chỉ ghi mục tiêu mà hoạt động thật sự dạy.
-- Không bịa kiến thức ngoài kế hoạch; giữ đúng thuật ngữ, công thức, mục tiêu. Lời giảng phải vừa với số phút của hoạt động (khoảng ${PACE[vi ? "vi" : "en"]} ${vi ? "tiếng" : "từ"} một phút, chừa thời gian cho học sinh).`;
-const ENGLISH = `- NGÔN NGỮ: viết kịch bản bằng TIẾNG ANH, dù kế hoạch viết bằng tiếng Việt: "title", "bullets", "teach", "question" (câu hỏi, lựa chọn, đáp án, gợi ý), "students", "expected", "resources". Dùng tiếng Anh tự nhiên, câu ngắn, từ vựng vừa sức học sinh Việt Nam ở lớp này; thuật ngữ khó thì giải thích ngay bằng tiếng Anh đơn giản. Không chen tiếng Việt, trừ tên riêng. Quy tắc này thay cho mọi hướng dẫn khác về ngôn ngữ kịch bản. Riêng "name" của hoạt động giữ nguyên như trong DỮ LIỆU.`;
+- Không bịa kiến thức, số liệu, trích dẫn ngoài kế hoạch; ví dụ đời thường và kiến thức phổ thông chắc chắn đúng thì được. Giữ đúng thuật ngữ, công thức, mục tiêu.`;
+const ENGLISH = `- NGÔN NGỮ: viết kịch bản bằng TIẾNG ANH, dù kế hoạch viết bằng tiếng Việt: "title", "bullets", "teach", "goal", "look", "delivery", "transition", mọi phần trong "question", "students", "expected", "resources". Dùng tiếng Anh tự nhiên, câu ngắn, từ vựng vừa sức học sinh Việt Nam ở lớp này; thuật ngữ khó thì giải thích ngay bằng tiếng Anh đơn giản. Không chen tiếng Việt, trừ tên riêng. Quy tắc này thay cho mọi hướng dẫn khác về ngôn ngữ kịch bản. Riêng "name" của hoạt động giữ nguyên như trong DỮ LIỆU.`;
 const inVietnamese = (activities: Activity[]) => looksVietnamese(activities.flatMap((a) => a.parts.flatMap((p) => p.teach)).join(" "));
 
 type Given = { title: string; subject: string; grade: string };
@@ -116,14 +138,23 @@ ${quoted("KỊCH BẢN", text)}`),
 
 async function script(plan: string, data: PlanData, tier: LessonTier, count: number) {
   const pro = tier === "pro";
+  const plans = pacing(data, count);
+  const slides = plans.reduce((n, p) => n + p.slides, 0);
+  // Each activity's slides and words are worked out here: left to itself the AI writes far too little.
+  const shares = plans.map((p) => `${p.id}: ${p.slides} slide, mỗi slide "teach" có ${Math.round(p.words / p.slides / 12)}-${Math.round(p.words / p.slides / 9)} câu, khoảng ${Math.round(p.words / p.slides)} từ`).join("; ");
   const prompt = withPlugin(pluginRules("write-script"), `Bạn là giáo viên giỏi ở Việt Nam. Viết KỊCH BẢN DẠY HỌC chi tiết từ dữ liệu bài học đã được giáo viên xác nhận, để một cô giáo AI đứng lớp giảng trên slide. ${RULES}
 Yêu cầu:
 ${ENGLISH}
 - Viết đủ mọi hoạt động trong DỮ LIỆU, đúng thứ tự, giữ nguyên "id" và "minutes".
-- Cả bài khoảng ${count} slide, chia theo thời lượng; mỗi hoạt động ít nhất một slide. Slide đầu tiên của bài là lời chào và giới thiệu bài.
-- ${pro ? "Hầu hết slide nội dung có câu hỏi, kèm gợi ý." : "Khoảng một nửa slide nội dung có câu hỏi; không cần \"hint\"."}
+- Đúng ${slides} slide, với độ dài lời giảng ("teach") như sau: ${shares}. Đây là mức cô nói trong lớp thật, phần thời gian còn lại dành cho học sinh; đạt đủ bằng một ví dụ kể cho trọn và giải thích từng bước, không độn câu, không lặp ý.
+- Slide đầu tiên: cô chào lớp thật ngắn rồi vào bài bằng một điều quen thuộc hoặc gây tò mò.
+- ${pro ? "Mọi slide nội dung đều có \"question\" kèm gợi ý, kể cả slide ôn tập; chỉ slide mở đầu được bỏ." : "Khoảng một nửa slide nội dung có câu hỏi."}
 - Mỗi mục tiêu phải được ít nhất một hoạt động dạy.
-${style(false)}
+${style(false, tier)}
+
+${TEACHER}
+
+Trước khi trả lời, tự rà lại: đủ mọi mục tiêu; đủ số slide và số từ; không đọc lại bảng; ví dụ dễ hiểu, đúng lứa tuổi; chuyển ý tự nhiên; đọc to lên nghe như người thật đang nói.
 Trả về JSON: {"activities":[${ACTIVITY}]}
 
 ${quoted("DỮ LIỆU", JSON.stringify(data))}
@@ -136,14 +167,24 @@ ${quoted("KẾ HOẠCH GỐC (để tra cứu)", plan)}`);
       } catch {
         throw new Unusable("no activities");
       }
-    });
+    }, 150_000);
+  const started = Date.now();
   const made = await write(prompt);
   // A part the AI left out is a draft in the plan's own words: only what it wrote counts here.
-  if (!inVietnamese(made.activities.filter((a) => !made.drafted.includes(a.name)))) return made;
+  const own = (m: typeof made) => m.activities.filter((a) => !m.drafted.includes(a.name));
+  const said = (m: typeof made) => own(m).flatMap((a) => a.parts.flatMap((p) => p.teach)).join(" ").split(/\s+/).length;
+  const vi = inVietnamese(own(made));
+  const wanted = plans.filter((p) => own(made).some((a) => a.id === p.id)).reduce((n, p) => n + p.words, 0);
+  const short = said(made) < wanted * 0.7;
+  // A second try has to fit in the time a request may take (maxDuration).
+  if ((!vi && !short) || Date.now() - started > 110_000) return made;
+  const wrong = [vi && "lời giảng bị viết bằng tiếng Việt, phải viết bằng TIẾNG ANH", short && `lời giảng quá ngắn (cả bài chỉ ${said(made)} từ, cần khoảng ${wanted} từ), phải giải thích kỹ hơn và thêm ví dụ`].filter(Boolean).join("; ");
   try {
-    return await write(`${prompt}\n\nLưu ý: lần trước lời giảng bị viết bằng tiếng Việt. Viết lại toàn bộ kịch bản bằng TIẾNG ANH.`);
+    const again = await write(`${prompt}\n\nLưu ý: lần trước ${wrong}. Viết lại toàn bộ kịch bản.`);
+    // Better only if it is in English, or was asked for its length and has more to say.
+    return inVietnamese(own(again)) || (!vi && said(again) <= said(made)) ? made : again;
   } catch {
-    return made; // still a whole script; the page points out Vietnamese slides before they are read aloud
+    return made; // still a whole script; the page's checks point out what is wrong with it
   }
 }
 
@@ -153,7 +194,10 @@ function revise(data: PlanData, activity: Activity, instruction: string) {
     withPlugin(pluginRules("write-script"), `Bạn giúp giáo viên sửa một hoạt động trong kịch bản dạy học. ${RULES}
 Sửa HOẠT ĐỘNG theo YÊU CẦU CỦA GIÁO VIÊN. Chỉ đổi phần được yêu cầu, phần còn lại giữ nguyên từng chữ. Không làm mất mục tiêu mà hoạt động đang dạy.
 - NGÔN NGỮ: hoạt động đang viết bằng ${vi ? "tiếng Việt" : "tiếng Anh"}; giữ ngôn ngữ đó cho mọi phần, trừ khi giáo viên yêu cầu đổi. "summary" luôn viết bằng tiếng Việt.
-${style(vi)}
+${style(vi, "pro")}
+
+${TEACHER}
+
 Trả về JSON: {"summary":"một câu ngắn nói đã đổi gì","activity":${ACTIVITY}}
 
 YÊU CẦU CỦA GIÁO VIÊN: ${instruction}
@@ -170,25 +214,39 @@ ${quoted("DỮ LIỆU BÀI HỌC", JSON.stringify(data))}`),
   );
 }
 
-function check(data: PlanData, activities: Activity[]) {
+function check(data: PlanData, activities: Activity[], own: boolean) {
   return ask(
     withPlugin(pluginRules("write-script"), `Bạn là tổ trưởng chuyên môn, duyệt kịch bản dạy học trước khi lên lớp. ${RULES}
-Tìm lỗi thật sự cần sửa: kiến thức sai hoặc trái với kế hoạch; đáp án sai hoặc có hai đáp án đúng; mục tiêu ghi là có dạy nhưng nội dung không dạy; ngôn ngữ không hợp lứa tuổi; học sinh không có việc để làm.
+Đọc lần lượt từng slide, soát từng câu trong "teach", "why" và từng đáp án. Tìm lỗi thật sự cần sửa: kiến thức sai, nói quá hoặc giải thích lệch (cả trong ví dụ và phép so sánh), hoặc trái với kế hoạch; đáp án sai hoặc có hai đáp án đúng; mục tiêu ghi là có dạy nhưng nội dung không dạy; ngôn ngữ không hợp lứa tuổi; học sinh không có việc để làm.
 Kịch bản được viết bằng tiếng Anh theo chủ ý, dù kế hoạch là tiếng Việt: không coi việc khác ngôn ngữ là lỗi, nhưng có nêu lỗi tiếng Anh làm học sinh hiểu sai.
-Không nêu lời khen, không nêu góp ý về văn phong. Không có lỗi thì trả danh sách rỗng.
+${own ? "Đây là kịch bản của chính giáo viên: không góp ý về văn phong." : `Xét cả cách giảng, và chỉ nêu khi chỉ ra được chỗ cụ thể: cô chỉ đọc lại ý trên bảng, không giải thích hay cho ví dụ; giải thích quá sơ sài cho ý khó; ví dụ khó hiểu hoặc không liên quan; nói như văn viết hoặc khuôn sáo; lặp ý; nói thay học sinh; tả hình ảnh không có trong dữ liệu; "transition" gượng hoặc không khớp slide sau.`}
+Không nêu lời khen. Sắp lỗi kiến thức và đáp án lên trước, tối đa 10 lỗi. Không có lỗi thì trả danh sách rỗng.
 "level" là "error" cho lỗi kiến thức hoặc đáp án, còn lại là "warn". "text" là một câu tiếng Việt nói rõ lỗi ở đâu và nên sửa thế nào.
 Chỉ rõ chỗ cần sửa: "slide" là số thứ tự slide trong "parts" của hoạt động, tính từ 1 (null nếu lỗi của cả hoạt động); "field" là một trong: ${FIELDS.join(", ")}.
-Trả về JSON: {"issues":[{"level":"error","activityId":"a1","slide":1,"field":"answer","text":"..."}]}
+Trước hết ghi "notes": với MỖI slide, một câu nhận xét về kiến thức, đáp án (tự làm lại câu hỏi) và cách giảng; rồi mới rút ra "issues" từ các nhận xét đó.
+Trả về JSON: {"notes":["a1/1: ..."],"issues":[{"level":"error","activityId":"a1","slide":1,"field":"answer","text":"..."}]}
 
 ${quoted("DỮ LIỆU BÀI HỌC", JSON.stringify(data))}
 
 ${quoted("KỊCH BẢN", JSON.stringify(activities))}`),
-    8_192,
+    16_384, // thinking counts too
     (raw) => {
       if (!Array.isArray((raw as { issues?: unknown })?.issues)) throw new Unusable("no issues list");
       return cleanIssues(raw, activities);
     },
+    90_000,
+    [ThinkingLevel.MEDIUM, ThinkingLevel.LOW], // finding a wrong fact takes more thought than writing
   );
+}
+
+/** Gemini's usual refusals in words a teacher can act on. */
+function reason(e: unknown): string {
+  const msg = String((e as Error)?.message ?? e);
+  const status = (e as { status?: number })?.status;
+  if (status === 429) return "đã hết lượt gọi Gemini của khóa này, thử lại sau hoặc bật thanh toán cho khóa";
+  if (status === 503) return "máy chủ Gemini đang quá tải, thầy cô thử lại sau ít phút";
+  if (/abort|timeout/i.test(msg)) return "Gemini trả lời quá chậm, thầy cô thử lại sau ít phút";
+  return msg.slice(0, 200);
 }
 
 /** The teacher's own text is passed on whole; too much of it is refused, never cut. */
@@ -222,10 +280,10 @@ export async function POST(req: Request) {
     if (body.task === "check") {
       const activities = Array.isArray(body.activities) ? (body.activities as Activity[]).filter((a) => a?.id) : [];
       if (!activities.length || !fits(activities)) return bad("activities required");
-      return Response.json({ issues: await check(data, activities) });
+      return Response.json({ issues: await check(data, activities, body.own === true) });
     }
     return bad("unknown task");
   } catch (e) {
-    return bad(String((e as Error)?.message ?? e).slice(0, 200), e instanceof BudgetExceeded ? 429 : 503);
+    return bad(reason(e), e instanceof BudgetExceeded ? 429 : 503);
   }
 }

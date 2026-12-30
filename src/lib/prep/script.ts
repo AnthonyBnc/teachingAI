@@ -4,6 +4,7 @@
 // The script the teacher approves is the only source for the slides and the 3D teacher's class.
 // Everything the AI returns goes through the clean* functions here, on the server.
 import { looksVietnamese } from "@/lib/gemini-voice/voices";
+import { splitSentences } from "@/lib/utils";
 import { guessEmoji } from "./images";
 import type { LessonQuestion, LessonSlide } from "./lesson";
 
@@ -68,7 +69,7 @@ export interface Activity {
 }
 
 /** The boxes of the script editor an issue can point at. */
-export const FIELDS = ["minutes", "objectives", "students", "expected", "title", "bullets", "teach", "question", "options", "answer", "hint"] as const;
+export const FIELDS = ["minutes", "objectives", "students", "expected", "title", "bullets", "teach", "transition", "goal", "look", "delivery", "question", "options", "answer", "hint", "why", "followUp"] as const;
 export type Field = (typeof FIELDS)[number];
 
 export interface Issue {
@@ -150,6 +151,10 @@ export function cleanPlanData(raw: unknown): PlanData {
   };
 }
 
+/** The optional short texts that are there. */
+const texts = <K extends string>(raw: Raw, keys: readonly K[]): Partial<Record<K, string>> =>
+  Object.fromEntries(keys.map((k) => [k, str(raw[k], 300)]).filter(([, v]) => v)) as Partial<Record<K, string>>;
+
 /** `own`: the teacher's own question, kept without its answer when that is missing or unclear. */
 function cleanQuestion(raw: unknown, own: boolean): LessonQuestion | undefined {
   const q = obj(raw);
@@ -159,8 +164,7 @@ function cleanQuestion(raw: unknown, own: boolean): LessonQuestion | undefined {
   if (own && options.length && !options.includes(answer)) answer = options["ABCD".indexOf(answer.replace(/[.)\s]/g, "").toUpperCase() || "?")] ?? "";
   if (own && prompt && !answer) return { prompt, options, answer };
   if (!prompt || !answer || (options.length && !options.includes(answer))) return undefined;
-  const hint = str(q.hint, 300);
-  return { prompt, options, answer, ...(hint ? { hint } : {}) };
+  return { prompt, options, answer, ...texts(q, ["hint", "why", "followUp"]) };
 }
 
 /** One activity as the AI wrote it, tied to the one it was written from; null if there is nothing to teach. */
@@ -175,7 +179,7 @@ export function cleanActivity(raw: unknown, of: Pick<PlanActivity, "id" | "name"
       const query = str(v.query, 80);
       const image = /^https:\/\/upload\.wikimedia\.org\//.test(str(v.image, 600)) ? str(v.image, 600) : "";
       const visual = emoji || query || image ? { ...(emoji ? { emoji } : {}), ...(query ? { query } : {}), ...(image ? { image, credit: str(v.credit, 200) } : {}) } : undefined;
-      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 40, 800), ...(question ? { question } : {}), ...(visual ? { visual } : {}) };
+      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 40, 800), ...(question ? { question } : {}), ...texts(x, ["goal", "look", "delivery", "transition"]), ...(visual ? { visual } : {}) };
     })
     .filter((p) => p.title && (own || p.teach.length))
     .slice(0, 16);
@@ -203,7 +207,9 @@ export function cleanScript(raw: unknown, data: PlanData, count: number): { acti
   const drafts = draftScript(data, count);
   const drafted: string[] = [];
   const activities = data.activities.map((a, i) => {
-    const made = cleanActivity(given.find((g) => obj(g).id === a.id), a, data.objectives);
+    // The AI sometimes gives an activity's slides in two pieces under the same id: both belong.
+    const pieces = given.map(obj).filter((g) => g.id === a.id);
+    const made = cleanActivity(pieces.length ? { ...pieces[0], parts: pieces.flatMap((g) => arr(g.parts)) } : null, a, data.objectives);
     if (!made) drafted.push(a.name);
     // The plan's own time is kept; the AI only fills in what is missing.
     return made ? { ...made, minutes: a.minutes ?? made.minutes } : drafts[i];
@@ -236,6 +242,24 @@ export const speechMinutes = (a: Activity) => {
   const said = a.parts.flatMap((p) => [...p.teach, p.question?.prompt ?? ""]).join(" ");
   return said.split(/\s+/).filter(Boolean).length / PACE[looksVietnamese(said) ? "vi" : "en"];
 };
+
+/** How much of an activity is the teacher talking; the rest is for the students and their answers. */
+const TALK: Record<ActivityType, number> = { warm_up: 0.3, knowledge: 0.4, practice: 0.3, apply: 0.3, wrap_up: 0.25 };
+/** Longest talk on one slide, in minutes: more needs another slide. */
+const SLIDE_TALK = 2;
+export const talkMinutes = (a: Pick<PlanActivity, "type" | "minutes">, slides: number) => Math.min((a.minutes ?? slides * 3) * TALK[a.type], slides * SLIDE_TALK);
+
+/** `count` slides shared out by how long each activity talks, and the English words to say in each. */
+export function pacing(data: PlanData, count: number): { id: string; slides: number; words: number }[] {
+  const slides = data.activities.map(() => 1);
+  const load = (i: number) => ((data.activities[i].minutes ?? 5) * TALK[data.activities[i].type]) / slides[i];
+  for (let n = slides.length; n < count; n++) slides[slides.reduce((best, _, i) => (load(i) > load(best) ? i : best), 0)] += 1;
+  return data.activities.map((a, i) => ({ id: a.id, slides: slides[i], words: Math.round((talkMinutes(a, slides[i]) * PACE.en) / 10) * 10 }));
+}
+
+/** Far less to say than the activity's time calls for. */
+const tooShort = (a: Activity) => !!a.minutes && speechMinutes(a) < talkMinutes(a, a.parts.length) * 0.6;
+
 export const totalMinutes = (list: { minutes: number | null }[]) => list.reduce((n, a) => n + (a.minutes ?? 0), 0);
 
 /**
@@ -258,7 +282,7 @@ export function closestActivity(objective: string, activities: Activity[]): Acti
 }
 
 /** Objectives, timing and questions, checked by rule each time the script changes. */
-export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
+export function checkScript(data: PlanData, activities: Activity[], own = false): Issue[] {
   const issues: Issue[] = [];
   for (const o of data.objectives) if (!activities.some((a) => a.objectiveIds.includes(o.id))) issues.push({ level: "warn", activityId: closestActivity(o.text, activities)?.id, field: "objectives", objectiveId: o.id, text: `Chưa hoạt động nào được gắn với mục tiêu: ${o.text}` });
   const total = totalMinutes(activities);
@@ -278,7 +302,45 @@ export function checkScript(data: PlanData, activities: Activity[]): Issue[] {
       else if (q.options.length && !q.options.includes(q.answer)) issues.push({ level: "error", ...at, part: i, field: "answer", text: `${where}: đáp án không trùng với lựa chọn nào.` });
     });
   }
+  // How a teacher who brought their own script talks is up to them.
+  if (!own) issues.push(...speechIssues(activities));
   if (activities.length && !activities.some((a) => a.parts.some((p) => p.question?.prompt.trim()))) issues.push({ level: "warn", field: "question", text: "Cả bài chưa có câu hỏi nào cho học sinh." });
+  return issues;
+}
+
+const bare = (s: string) => (s.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+const STOCK = /that'?s wonderful|(?:excellent|great|good) question|welcome to today'?s|(?:great|good) (?:job|work) today|let'?s dive in|unlock the secrets?|in conclusion|without further ado/i;
+const PRETENDS = /^(?:yes[,!.]|exactly|correct\b|that'?s right|you'?re right|(?:great|good|excellent) (?:answer|job|idea)|đúng rồi|chính xác)/i;
+
+/** Things that make the teacher sound like a machine: too little said, slides read out, stock phrases, made-up replies. */
+function speechIssues(activities: Activity[]): Issue[] {
+  const issues: Issue[] = [];
+  const said = new Map<string, number>();
+  for (const a of activities) {
+    if (tooShort(a) && a.parts.some((p) => p.teach.some((t) => t.trim())))
+      issues.push({ level: "warn", activityId: a.id, field: "teach", text: `${a.name}: lời giảng quá ngắn (khoảng ${Math.max(1, Math.round(speechMinutes(a) * 60))} giây trong ${a.minutes} phút); nên khoảng ${Math.max(1, Math.round(talkMinutes(a, a.parts.length)))} phút, thêm giải thích và ví dụ.` });
+    a.parts.forEach((p, part) => {
+      const at = { level: "warn" as const, activityId: a.id, part, field: "teach" as const };
+      const where = `${a.name}, slide ${part + 1}`;
+      const lines = p.teach.flatMap((t) => splitSentences(t));
+      const spoken = ` ${bare(p.teach.join(" "))} `;
+      const points = p.bullets.map(bare).filter((b) => b.split(" ").length >= 4);
+      if (points.length >= 2 && points.filter((b) => spoken.includes(` ${b} `)).length > points.length / 2) issues.push({ ...at, text: `${where}: cô đang đọc lại các ý trên bảng thay vì giải thích.` });
+      const pretend = lines.find((l, i) => i > 0 && lines[i - 1].trim().endsWith("?") && PRETENDS.test(l.trim()));
+      if (pretend) issues.push({ ...at, text: `${where}: cô nói như thể học sinh đã trả lời (“${pretend.trim()}”). Nên chuyển câu hỏi xuống ô câu hỏi để cô dừng lại chờ.` });
+      const stock = p.teach.join(" ").match(STOCK);
+      if (stock) issues.push({ ...at, text: `${where}: câu “${stock[0]}” nghe khuôn sáo, nên nói cụ thể hơn.` });
+      for (const l of [...lines, p.transition ?? ""]) {
+        const key = bare(l);
+        if (key.split(" ").length < 3) continue;
+        said.set(key, (said.get(key) ?? 0) + 1);
+        if (said.get(key) === 2) issues.push({ ...at, field: l === p.transition ? "transition" : "teach", text: `${where}: câu “${l.trim()}” đã nói ở chỗ khác trong bài.` });
+      }
+    });
+  }
+  const openings = activities.flatMap((a) => a.parts.map((p, part) => ({ activityId: a.id, part, start: bare(p.teach[0] ?? "").split(" ").slice(0, 4).join(" ") }))).filter((o) => o.start.includes(" "));
+  const same = openings.map((o) => ({ ...o, n: openings.filter((x) => x.start === o.start).length })).filter((o) => o.n >= 3)[2];
+  if (same) issues.push({ level: "warn", activityId: same.activityId, part: same.part, field: "teach", text: `${same.n} slide mở đầu giống nhau (“${same.start}…”), nên đổi cách vào bài.` });
   return issues;
 }
 

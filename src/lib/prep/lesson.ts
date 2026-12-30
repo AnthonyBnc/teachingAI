@@ -16,6 +16,10 @@ export interface LessonQuestion {
   answer: string;
   /** What the teacher says when the answer is wrong (Pro). */
   hint?: string;
+  /** Why the answer is right: said when it is given. */
+  why?: string;
+  /** Asked after a right answer (Pro). */
+  followUp?: string;
 }
 
 export interface LessonSlide {
@@ -24,6 +28,14 @@ export interface LessonSlide {
   /** What the teacher says, one sentence per item. */
   teach: string[];
   question?: LessonQuestion;
+  /** What students should understand from this slide (for the teacher). */
+  goal?: string;
+  /** What on the board to draw the students' attention to (for the teacher). */
+  look?: string;
+  /** Pauses, emphasis and pace (for the teacher). */
+  delivery?: string;
+  /** Leads to the next slide: said as that slide appears. */
+  transition?: string;
   visual?: import("@/lib/types").SlideVisual;
 }
 
@@ -83,7 +95,7 @@ export function saveLesson(lesson: GeneratedLesson) {
   localStorage.setItem(KEY(lesson.name), JSON.stringify(lesson));
   localStorage.setItem(LAST, lesson.name);
   clearEdits(lesson.name); // a shorter script must not leave lines behind
-  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint } : undefined }));
+  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint, why: s.question.why, followUp: s.question.followUp } : undefined }));
 }
 
 export function removeLesson(name: string) {

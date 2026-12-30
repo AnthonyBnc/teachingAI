@@ -107,7 +107,7 @@ export class GeminiTeachingModel implements TeachingModel {
       question: ctx.question,
       history: ctx.history ?? [],
       openCheck: check?.text,
-      openCheckKey: check?.key && { ...check.key, hint: check.hinted ? undefined : check.key.hint },
+      openCheckKey: check?.key && { options: check.key.options, answer: check.key.answer, hint: check.hinted ? undefined : check.key.hint },
       offerResume: ctx.offerResume,
       mode: ctx.mode,
     };

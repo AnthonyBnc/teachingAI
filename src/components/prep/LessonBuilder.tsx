@@ -22,6 +22,7 @@ type Step = "plan" | "importing" | "analyzing" | "confirm" | "writing" | "script
 /** Tidied when a box loses focus, not while typing: trimming then would eat each new space or line. */
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 const why = (e: unknown) => ((e as Error).message === "not configured" ? "AI chưa được kết nối (thiếu GEMINI_API_KEY)" : `AI chưa làm được (${(e as Error).message})`);
+const NOTES = [["goal", "Học sinh cần hiểu"], ["look", "Chỉ học sinh nhìn vào"], ["delivery", "Cách nói: chỗ dừng, nhấn, nhanh chậm"]] as const;
 const STATES = { analysis_review: "Chờ xác nhận nội dung", script_review: "Chờ duyệt kịch bản", script_approved: "Đã duyệt" };
 const BY = { ai: "AI", draft: "Bản nháp", teacher: "Thầy cô" };
 const when = (t: number) => new Date(t).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -88,7 +89,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     if (!goal) return;
     const find = (name?: string) => (name ? editor.current?.querySelector<HTMLElement>(`[data-field="${name}"]`) : null);
     // The basic plan has fewer boxes: the question stands in for its answer, then the slide's words or the whole activity.
-    const el = find(goal.objectiveId && `objective-${goal.objectiveId}`) ?? find(goal.field) ?? (["options", "answer", "hint"].includes(goal.field ?? "") ? find("question") : null) ?? find(goal.part === undefined ? "activity" : "teach");
+    const el = find(goal.objectiveId && `objective-${goal.objectiveId}`) ?? find(goal.field) ?? (["options", "answer", "hint", "why", "followUp"].includes(goal.field ?? "") ? find("question") : null) ?? find(goal.part === undefined ? "activity" : "teach");
     if (!el) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
@@ -216,7 +217,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     if (!v) return;
     setChecking(true);
     try {
-      const { issues } = await askAi<{ issues: Issue[] }>({ task: "check", data: l.data, activities: v.activities });
+      const { issues } = await askAi<{ issues: Issue[] }>({ task: "check", data: l.data, activities: v.activities, own: l.source === "script" });
       // The teacher may have moved on: only that version of that lesson gets the result.
       const now = open.current?.id === l.id ? open.current : null;
       if (now) keep(setReview(now, v.n, issues));
@@ -363,7 +364,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     setStatus(`Đã khôi phục phiên bản ${n}.`);
   };
 
-  const issues = useMemo(() => (lesson ? checkScript(lesson.data, acts) : []), [lesson, acts]);
+  const issues = useMemo(() => (lesson ? checkScript(lesson.data, acts, lesson.source === "script") : []), [lesson, acts]);
   const blocked = issues.some((i) => i.level === "error");
   const version = lesson ? latest(lesson) : undefined;
   const approved = !!lesson && saved && lesson.approved === version?.n;
@@ -416,8 +417,12 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
         ...a.parts.flatMap((s, i) => [
           `### Slide ${k + 1}.${i + 1}: ${s.title}`,
           s.bullets.map((b) => `- ${b}`).join("\n"),
+          s.goal ? `**Mục tiêu của slide:** ${s.goal}` : "",
+          s.look ? `**Chỉ trên bảng:** ${s.look}` : "",
           s.teach.length ? `**Lời giảng:**\n${s.teach.join(" ")}` : "",
-          s.question ? `**Câu hỏi:** ${s.question.prompt}\n${s.question.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("\n")}\n**Đáp án:** ${s.question.answer}${s.question.hint ? `\n**Gợi ý khi sai:** ${s.question.hint}` : ""}` : "",
+          s.delivery ? `**Cách nói:** ${s.delivery}` : "",
+          s.question ? `**Câu hỏi:** ${s.question.prompt}\n${s.question.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("\n")}\n**Đáp án:** ${s.question.answer}${s.question.hint ? `\n**Gợi ý khi sai:** ${s.question.hint}` : ""}${s.question.why ? `\n**Vì sao đúng:** ${s.question.why}` : ""}${s.question.followUp ? `\n**Hỏi thêm khi đúng:** ${s.question.followUp}` : ""}` : "",
+          s.transition ? `**Chuyển ý:** ${s.transition}` : "",
         ]),
       ]),
     ]
@@ -708,7 +713,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
         {steps}
         <div className="flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-[var(--navy)] bg-white p-8 text-lg">
           <Loader2 className="h-6 w-6 animate-spin" />
-          <span className="flex-1">{step === "importing" ? "AI đang chia kịch bản của thầy cô thành hoạt động và slide… Kịch bản dài có thể mất vài phút." : step === "analyzing" ? "AI đang đọc mục tiêu, hoạt động và thời lượng trong kế hoạch…" : "AI đang viết kịch bản cho từng hoạt động: slide, lời giảng, câu hỏi…"}</span>
+          <span className="flex-1">{step === "importing" ? "AI đang chia kịch bản của thầy cô thành hoạt động và slide… Kịch bản dài có thể mất vài phút." : step === "analyzing" ? "AI đang đọc mục tiêu, hoạt động và thời lượng trong kế hoạch…" : "AI đang viết kịch bản cho từng hoạt động: slide, lời giảng, câu hỏi… Có thể mất 1–3 phút."}</span>
           <button className="fx-btn ghost" onClick={cancel}>
             Hủy
           </button>
@@ -815,7 +820,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
             ))}
           </ul>
         )}
-        <p className="fx-muted mt-2">{version?.review ? "AI đã kiểm tra kiến thức và đáp án của phiên bản này; thầy cô vẫn là người quyết định cuối cùng." : "Kiến thức và đáp án của phiên bản này chưa được AI kiểm tra."}</p>
+        <p className="fx-muted mt-2">{version?.review ? "AI đã kiểm tra kiến thức, đáp án và cách giảng của phiên bản này; thầy cô vẫn là người quyết định cuối cùng." : "Kiến thức và đáp án của phiên bản này chưa được AI kiểm tra."}</p>
       </div>
 
       {approved && <VoiceOver key={lesson.id} lessonId={lesson.id} title={lesson.data.title} slides={toClassLesson(lesson)!.slides} />}
@@ -897,7 +902,30 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
                 ))}
               </ul>
               {slide.question.hint && <p className="fx-muted mt-1">Gợi ý khi sai: {slide.question.hint}</p>}
+              {slide.question.why && <p className="fx-muted mt-1">Vì sao đúng: {slide.question.why}</p>}
+              {slide.question.followUp && <p className="fx-muted mt-1">Hỏi thêm khi đúng: {slide.question.followUp}</p>}
             </div>
+          )}
+          {(pro || NOTES.some(([k]) => slide[k])) && (
+            <fieldset disabled={revising} className="grid gap-2.5 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
+              <p className="font-bold">
+                Ghi chú cho slide này <span className="fx-muted font-normal">— cô không đọc lên</span>
+              </p>
+              {NOTES.map(([k, label]) =>
+                pro ? (
+                  <label key={k} className="grid gap-1">
+                    <span className="fx-label">{label}</span>
+                    <textarea rows={2} maxLength={300} data-field={k} className="fx-field w-full resize-y leading-normal" value={slide[k] ?? ""} onChange={(e) => editSlide({ [k]: e.target.value })} />
+                  </label>
+                ) : (
+                  slide[k] && (
+                    <p key={k} data-field={k}>
+                      {label}: {slide[k]}
+                    </p>
+                  )
+                ),
+              )}
+            </fieldset>
           )}
           <fieldset data-field="activity" disabled={revising} className="grid gap-2.5 rounded-[10px] border-2 border-[var(--rule)] bg-white p-4 text-sm">
             <p className="font-bold">Hoạt động: {activity.name}</p>
@@ -984,6 +1012,14 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
           </div>
           <label className="fx-label mt-2">Lời cô giảng, mỗi dòng một câu</label>
           <textarea rows={pro ? 7 : 9} data-field="teach" className="fx-field w-full resize-y leading-normal" value={slide.teach.join("\n")} onChange={(e) => editSlide({ teach: e.target.value.split("\n") })} onBlur={() => editSlide({ teach: lines(slide.teach.join("\n")) })} />
+          {!(cur.a === acts.length - 1 && cur.p === activity.parts.length - 1) && (
+            <>
+              <label className="fx-label mt-2" htmlFor="transition">
+                Câu chuyển ý, cô nói khi slide sau hiện ra
+              </label>
+              <input id="transition" data-field="transition" maxLength={300} className="fx-field w-full" value={slide.transition ?? ""} onChange={(e) => editSlide({ transition: e.target.value })} />
+            </>
+          )}
           <label className="fx-label mt-2">Câu hỏi kiểm tra</label>
           <input
             data-field="question"
@@ -1000,6 +1036,10 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
               <input data-field="answer" className="fx-field w-full" value={slide.question.answer} onChange={(e) => editSlide({ question: { ...slide.question!, answer: e.target.value } })} />
               <label className="fx-label mt-2">Gợi ý khi học sinh trả lời sai</label>
               <input data-field="hint" className="fx-field w-full" value={slide.question.hint ?? ""} onChange={(e) => editSlide({ question: { ...slide.question!, hint: e.target.value } })} />
+              <label className="fx-label mt-2">Vì sao đáp án đúng, cô nói khi chữa câu hỏi</label>
+              <input data-field="why" maxLength={300} className="fx-field w-full" value={slide.question.why ?? ""} onChange={(e) => editSlide({ question: { ...slide.question!, why: e.target.value } })} />
+              <label className="fx-label mt-2">Hỏi thêm khi học sinh trả lời đúng</label>
+              <input data-field="followUp" maxLength={300} className="fx-field w-full" value={slide.question.followUp ?? ""} onChange={(e) => editSlide({ question: { ...slide.question!, followUp: e.target.value } })} />
             </>
           )}
           <div className="mt-2 flex items-center gap-3">

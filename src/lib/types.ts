@@ -74,6 +74,10 @@ export interface CheckKey {
   answer: string;
   /** Said after a first wrong answer, before the student tries again. */
   hint?: string;
+  /** Why the answer is right, said when it is given. */
+  why?: string;
+  /** Asked after a right answer, to take the students further. */
+  followUp?: string;
 }
 
 export interface CheckQuestion {

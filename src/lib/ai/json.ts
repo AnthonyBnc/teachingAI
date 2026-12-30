@@ -6,7 +6,7 @@ import { checkBudget, record } from "./usage";
 const env = (name: string) => process.env[name]?.trim() || "";
 let client: GoogleGenAI | null = null;
 
-export async function askJson<T>(prompt: string, maxTokens: number, opts: { timeoutMs?: number; tag?: string; thinking?: ThinkingLevel[]; task?: string } = {}): Promise<T> {
+export async function askJson<T>(prompt: string, maxTokens: number, opts: { timeoutMs?: number; tag?: string; thinking?: ThinkingLevel[]; task?: string; /** Waits (ms) before asking again when Google is overloaded. */ retryMs?: number[] } = {}): Promise<T> {
   const apiKey = env("GEMINI_API_KEY");
   if (!apiKey) throw new Error("not configured");
   const task = opts.task ?? opts.tag ?? "ai";
@@ -18,7 +18,10 @@ export async function askJson<T>(prompt: string, maxTokens: number, opts: { time
   for (const model of [...new Set(models)]) {
     // Thinking tokens count against the output limit, so keep them low; models that reject a
     // level get the next one, then no setting at all.
-    for (const level of [...(opts.thinking ?? [ThinkingLevel.MINIMAL, ThinkingLevel.LOW]), null]) {
+    const waits = [...(opts.retryMs ?? [1200])];
+    const levels = [...(opts.thinking ?? [ThinkingLevel.MINIMAL, ThinkingLevel.LOW]), null];
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
       try {
         const config: GenerateContentConfig = { responseMimeType: "application/json", maxOutputTokens: maxTokens, temperature: 0.4, abortSignal: AbortSignal.timeout(opts.timeoutMs ?? 25_000) };
         if (level) config.thinkingConfig = { thinkingLevel: level };
@@ -31,7 +34,11 @@ export async function askJson<T>(prompt: string, maxTokens: number, opts: { time
         last = e;
         const msg = String((e as Error)?.message ?? e);
         console.warn(`[${opts.tag ?? "ai"}] ${model}${level ? ` (thinking ${level})` : ""}: ${msg.slice(0, 200)}`);
-        if (!/thinking/i.test(msg)) break; // only a rejected thinking level is worth retrying here
+        const wait = [500, 502, 503, 504].includes((e as { status?: number })?.status ?? 0) ? waits.shift() : undefined;
+        if (wait !== undefined) {
+          await new Promise((r) => setTimeout(r, wait));
+          i -= 1; // the same request again
+        } else if (!/thinking/i.test(msg)) break; // otherwise only a rejected thinking level is worth another try
       }
     }
   }
