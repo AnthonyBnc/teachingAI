@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react";
 import { compareWithSource, draftImport, SAMPLE_SCRIPT, type ImportedScript } from "@/lib/prep/import";
-import { questionText, readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type LessonTier } from "@/lib/prep/lesson";
+import { narration } from "@/lib/prep/voiceover";
+import { readPlanFile, SAMPLE_PLAN, slug, type LessonSlide, type LessonTier } from "@/lib/prep/lesson";
 import { ACTIVITY_TYPES, checkScript, draftPlanData, draftScript, MAX_PLAN, totalMinutes, type Activity, type Issue, type PlanData } from "@/lib/prep/script";
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
 import { addVersion, approve, confirmData, fromDocument, latest, newLesson, reanalyzed, setReview, toClassLesson, type PrepLesson } from "@/lib/prep/workflow";
@@ -295,6 +296,14 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     }
     setFinding(false);
   };
+  /** Puts a cue on its own line, under the line the caret is on. There is only one place for the question. */
+  const addCue = (cue: "[pause]" | "[question]") => {
+    const box = editor.current?.querySelector<HTMLTextAreaElement>('[data-field="teach"]');
+    if (!box || !slide) return;
+    const at = document.activeElement === box ? box.value.slice(0, box.selectionStart).split("\n").length : slide.teach.length;
+    const teach = [...slide.teach.slice(0, at), cue, ...slide.teach.slice(at)];
+    editSlide({ teach: cue === "[question]" ? teach.filter((l, i) => i === at || l.trim() !== cue) : teach });
+  };
   const addSlide = () => {
     const parts = [...activity.parts];
     parts.splice(cur.p + 1, 0, { title: "Slide mới", bullets: [], teach: [] });
@@ -396,7 +405,7 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
     }
     if (!slide) return;
     setPlaying(true);
-    await speak([...slide.teach, questionText(slide.question)].filter(Boolean).join(" "), "browser");
+    await speak(narration(slide), "browser");
     setPlaying(false);
   };
 
@@ -1010,8 +1019,20 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
               )}
             </div>
           </div>
-          <label className="fx-label mt-2">Lời cô giảng, mỗi dòng một câu</label>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label className="fx-label mr-auto">Lời cô giảng, mỗi dòng một câu</label>
+            {/* The caret stays in the box: the cue goes under the line it is on. */}
+            <button type="button" className="text-sm font-semibold text-[var(--tl)] underline underline-offset-2" onMouseDown={(e) => e.preventDefault()} onClick={() => addCue("[pause]")}>
+              + Chỗ dừng
+            </button>
+            {slide.question && (
+              <button type="button" className="text-sm font-semibold text-[var(--tl)] underline underline-offset-2" onMouseDown={(e) => e.preventDefault()} onClick={() => addCue("[question]")}>
+                + Hỏi ở đây
+              </button>
+            )}
+          </div>
           <textarea rows={pro ? 7 : 9} data-field="teach" className="fx-field w-full resize-y leading-normal" value={slide.teach.join("\n")} onChange={(e) => editSlide({ teach: e.target.value.split("\n") })} onBlur={() => editSlide({ teach: lines(slide.teach.join("\n")) })} />
+          <p className="fx-muted text-sm">[pause] hoặc [pause 3]: cô dừng lại (số giây). [question]: cô hỏi câu hỏi ở chỗ này rồi giảng tiếp; không có thì cô hỏi cuối slide.</p>
           {!(cur.a === acts.length - 1 && cur.p === activity.parts.length - 1) && (
             <>
               <label className="fx-label mt-2" htmlFor="transition">
@@ -1028,6 +1049,12 @@ export function LessonBuilder({ lessonId, defaults, onLesson, embedded = false }
             placeholder="Để trống nếu slide này không hỏi"
             onChange={(e) => editSlide({ question: e.target.value ? { options: [], answer: "", ...slide.question, prompt: e.target.value } : undefined })}
           />
+          {slide.question && (
+            <label className="mt-1 flex items-center gap-2 text-sm">
+              <span className="fx-label">Thời gian suy nghĩ (giây)</span>
+              <input data-field="wait" type="number" min={3} max={60} className="fx-field !min-h-9 w-24" value={slide.question.wait ?? ""} placeholder="tự động" onChange={(e) => editSlide({ question: { ...slide.question!, wait: Number(e.target.value) > 0 ? Math.min(60, Math.round(Number(e.target.value))) : undefined } })} />
+            </label>
+          )}
           {pro && slide.question && (
             <>
               <label className="fx-label mt-2">Các lựa chọn, mỗi dòng một lựa chọn (để trống: câu trả lời ngắn)</label>

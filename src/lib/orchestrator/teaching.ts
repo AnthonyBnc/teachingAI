@@ -2,9 +2,9 @@
 // check question -> wait for students -> decide on a recap -> advance. Also the coordinator's
 // on-demand narrations for the current slide (repeat, explain further).
 import type { Explanation, PrepStep, Segment } from "@/lib/types";
-import { uid } from "@/lib/utils";
+import { ensurePeriod, uid } from "@/lib/utils";
 import type { ModelEvent } from "@/lib/ai/model";
-import { LANGUAGE_LABELS, PHRASES } from "@/lib/ai/phrases";
+import { LANGUAGE_LABELS, PHRASES, vary } from "@/lib/ai/phrases";
 import type { LessonCore } from "./core";
 import type { ExplanationPrefetcher } from "./prefetch";
 import { Cancelled } from "./state";
@@ -158,21 +158,49 @@ export class TeachingLoop {
     this.prefetch.start(i + 1);
     core.set({ activity: core.activityForPhase() });
     const narrated = ex.segments.filter((s) => s.kind !== "further");
-    const r = await core.speak(narrated, "lesson");
-    if (r === "cancelled" || token !== core.runId) throw new Cancelled();
-    await core.checkpoint(token);
+    const say = async (segments: Segment[]) => {
+      if (!segments.length) return;
+      const r = await core.speak(segments, "lesson");
+      if (r === "cancelled" || token !== core.runId) throw new Cancelled();
+      await core.checkpoint(token);
+    };
+    // The question may come in the middle: she waits there, then goes on with the rest.
+    const asked = ex.checkQuestion ? narrated.findIndex((s) => s.kind === "question") + 1 : 0;
+    // Taught again: the question is asked again too.
+    narrated.forEach((s) => core.postedChecks.delete(s.id));
+    await say(asked ? narrated.slice(0, asked) : narrated);
 
     // 5. Wait for student participation after a check question
     if (ex.checkQuestion) {
-      const total = core.state.settings.waitSeconds * 1000;
+      const total = (ex.checkQuestion.wait ?? core.state.settings.waitSeconds) * 1000;
       core.set({ phase: "wait", activity: core.t.waitingResponses, waitCountdown: total / 1000, waitTotal: total / 1000 });
-      await core.wait(total, token, (rem) => core.set({ waitCountdown: Math.max(0, rem / 1000) }));
+      // Answered: no need to wait any longer. A hint or a follow-up question gets its own time.
+      const open = () => core.state.openCheck && `${core.state.openCheck.text}|${core.state.openCheck.hinted}`;
+      let now = open();
+      await core.wait(now ? total : 0, token, (rem) => {
+        const is = open();
+        const left = !is ? 0 : is !== now ? total : rem;
+        now = is;
+        core.set({ waitCountdown: Math.max(0, left / 1000) });
+        return left;
+      });
       core.set({ waitCountdown: null });
+      // Nobody (or nobody right) answered the teacher's own question: she tells them before going on.
+      const key = core.state.openCheck?.key;
+      core.set({ openCheck: null });
+      if (key) {
+        core.set({ phase: "narrate", activity: core.t.givingFeedback });
+        await say([{ id: uid("seg"), kind: "recap", text: [vary(P.noAnswer), P.correctAnswer(answerLabel(key)), key.why && ensurePeriod(key.why)].filter(Boolean).join(" "), sources: [{ kind: "slide", slide: i, part: "content" }] }]);
+      }
+      const rest = asked ? narrated.slice(asked) : [];
+      if (rest.length) {
+        core.set({ phase: "narrate" });
+        core.set({ activity: core.activityForPhase() });
+        await say(rest);
+      }
     }
 
     // 6. Decide whether more explanation is needed
-    // A hint was given but nobody tried again: the recap tells them the answer.
-    const unanswered = core.state.openCheck?.hinted ? core.state.openCheck.key : undefined;
     core.set({ phase: "decide", openCheck: null });
     core.set({ activity: core.activityForPhase() });
     await core.wait(500, token);
@@ -187,7 +215,7 @@ export class TeachingLoop {
       const rec: Segment = {
         id: uid("seg"),
         kind: "recap",
-        text: `${P.recap(slide.title.replace(/[?.!]$/, ""))} ${slide.bullets.map((b) => b.replace(/[.]$/, "")).join("; ")}.${unanswered ? ` ${P.correctAnswer(answerLabel(unanswered))}` : ""}`,
+        text: `${P.recap(slide.title.replace(/[?.!]$/, ""))} ${slide.bullets.map((b) => b.replace(/[.]$/, "")).join("; ")}.`,
         sources: [{ kind: "slide", slide: i, part: "content" }],
       };
       core.set({ explanations: { ...core.state.explanations, [i]: { ...core.state.explanations[i], segments: [...core.state.explanations[i].segments, rec] } } });

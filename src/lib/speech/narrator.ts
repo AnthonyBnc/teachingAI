@@ -116,6 +116,8 @@ interface Job {
   id: number;
   tag: string;
   segments: string[];
+  /** Silence after each segment, in ms at normal speed. */
+  pauses: number[];
   seg: number;
   char: number;
   state: JobState;
@@ -134,6 +136,8 @@ export interface NarrationProgress {
   depth: number;
   /** A buffered backend is fetching the audio of the current sentence. */
   loading: boolean;
+  /** A pause between two segments: nothing is being said. */
+  holding: boolean;
 }
 
 const CHARS_PER_SECOND = 14; // used to estimate position when a voice reports no word boundaries
@@ -158,6 +162,8 @@ export class Narrator {
   private stack: Job[] = [];
   private nextId = 1;
   private utter: { job: Job; start: number; end: number; handle: UtteranceHandle; startedAt: number; boundary: number | null; loading: boolean } | null = null;
+  /** The pause going on after a segment. */
+  private hold: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<(p: NarrationProgress | null) => void>();
   private opts: SpeakOptions = { rate: 1, volume: 0.8, voice: null, lang: "en" };
 
@@ -196,12 +202,12 @@ export class Narrator {
   private emit() {
     const top = this.top;
     const loading = !!this.utter && this.utter.job === top && this.utter.loading;
-    const p = top ? { jobId: top.id, tag: top.tag, seg: top.seg, char: top.char, state: top.state, depth: this.stack.length - 1, loading } : null;
+    const p = top ? { jobId: top.id, tag: top.tag, seg: top.seg, char: top.char, state: top.state, depth: this.stack.length - 1, loading, holding: this.hold !== null } : null;
     this.listeners.forEach((l) => l(p));
   }
 
   /** Starts a new narration on top of any current one. The current one is suspended at its exact position. */
-  play(segments: string[], tag: string, autoplay = true, open = false): { id: number; done: Promise<JobResult> } {
+  play(segments: string[], tag: string, autoplay = true, open = false, pauses: number[] = []): { id: number; done: Promise<JobResult> } {
     if (this.top?.state === "playing") {
       this.halt();
       this.top.state = "suspended";
@@ -210,7 +216,7 @@ export class Narrator {
     }
     let resolve!: (r: JobResult) => void;
     const done = new Promise<JobResult>((r) => (resolve = r));
-    const job: Job = { id: this.nextId++, tag, segments, seg: 0, char: 0, state: autoplay ? "playing" : "paused", open, resolve };
+    const job: Job = { id: this.nextId++, tag, segments, pauses, seg: 0, char: 0, state: autoplay ? "playing" : "paused", open, resolve };
     this.stack.push(job);
     if (autoplay) this.startUtterance();
     this.emit();
@@ -223,7 +229,7 @@ export class Narrator {
    */
   update(jobId: number) {
     const top = this.top;
-    if (top?.id === jobId && top.state === "playing" && !this.utter) this.startUtterance();
+    if (top?.id === jobId && top.state === "playing" && !this.utter && !this.hold) this.startUtterance();
   }
 
   /** Marks a streaming job as fully written, so it finishes once everything has been spoken. */
@@ -323,6 +329,8 @@ export class Narrator {
 
   /** Stops audio and records the exact position reached in the current job. */
   private halt() {
+    if (this.hold) clearTimeout(this.hold);
+    this.hold = null;
     const u = this.utter;
     if (!u) return;
     this.utter = null;
@@ -381,6 +389,16 @@ export class Narrator {
         if (this.utter !== u) return;
         this.utter = null;
         job.char = end;
+        const pause = end >= text.trimEnd().length ? (job.pauses[job.seg] ?? 0) : 0;
+        if (pause) {
+          // The position stays at the end of this segment; pausing the lesson here ends the silence.
+          this.hold = setTimeout(() => {
+            this.hold = null;
+            this.startUtterance();
+          }, pause / this.opts.rate);
+          this.emit();
+          return;
+        }
         if (job.char >= text.trimEnd().length && (job.seg < job.segments.length - 1 || !job.open)) {
           job.seg++;
           job.char = 0;

@@ -5,6 +5,7 @@
 // (Pro) uses it instead of the AI-written explanation.
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { spokenLines } from "@/lib/prep/cues";
 import { parsePptx } from "@/lib/materials/pptx";
 import { loadEdits, saveEdit, splitLines, type SlideEdit } from "@/lib/prep/edits";
 import type { Slide } from "@/lib/types";
@@ -73,7 +74,7 @@ export function PptxEditor() {
       stopSpeaking();
       return setPlaying(false);
     }
-    const lines = splitLines(draft.teach);
+    const lines = spokenLines(splitLines(draft.teach));
     const text = lines.length ? lines.join(" ") : [slide?.title, ...(slide?.bullets ?? [])].filter(Boolean).join(". ");
     setPlaying(true);
     await speak(text, "browser");

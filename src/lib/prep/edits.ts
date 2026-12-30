@@ -3,6 +3,7 @@
 // browser, keyed by the deck's file name, so the same .pptx opened in class picks them up.
 import type { CheckKey, Explanation, Segment } from "@/lib/types";
 import { uid } from "@/lib/utils";
+import { inOrder, readCues } from "./cues";
 
 export interface SlideEdit {
   /** One sentence per line. */
@@ -10,6 +11,8 @@ export interface SlideEdit {
   question: string;
   /** The question's answer and hint, when the lesson was built from a plan. */
   key?: CheckKey;
+  /** Seconds the class gets to think. */
+  wait?: number;
 }
 
 const key = (deck: string) => `lesson-edits:${deck}`;
@@ -26,7 +29,7 @@ export function loadEdits(deck: string): Record<number, SlideEdit> {
 export function saveEdit(deck: string, slide: number, edit: SlideEdit) {
   const all = loadEdits(deck);
   if (!edit.teach.trim() && !edit.question.trim()) delete all[slide];
-  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim(), ...(edit.key && { key: edit.key }) };
+  else all[slide] = { teach: edit.teach.trim(), question: edit.question.trim(), ...(edit.key && { key: edit.key }), ...(edit.wait && { wait: edit.wait }) };
   try {
     localStorage.setItem(key(deck), JSON.stringify(all));
   } catch {
@@ -47,16 +50,17 @@ export const splitLines = (text: string) =>
 /** The teacher's script for a slide as a ready explanation, or null if they wrote none. */
 export function editedExplanation(deck: string, slide: number, settings: Explanation["settings"]): Explanation | null {
   const edit = loadEdits(deck)[slide];
-  const lines = edit ? splitLines(edit.teach) : [];
+  const { said: lines, askAfter } = readCues(edit ? splitLines(edit.teach) : []);
   if (!lines.length) return null;
-  const segments: Segment[] = lines.map((text, i) => ({
+  const said: Segment[] = lines.map(({ text, pause }, i) => ({
     id: `edit-${slide}-${i}`,
     kind: i === 0 ? "intro" : i === lines.length - 1 && lines.length > 2 ? "recap" : "concept",
     text,
+    ...(pause ? { pause } : {}),
     sources: [{ kind: "slide", slide, part: "notes" }],
   }));
-  // She asks the question last, then waits for the class.
-  if (edit.question) segments.push({ id: uid("seg"), kind: "question", text: edit.question, sources: [{ kind: "slide", slide, part: "notes" }] });
+  // She asks the question at its cue, or last, then waits for the class.
+  const segments = inOrder(said, askAfter, edit.question ? { id: uid("seg"), kind: "question", text: edit.question, sources: [{ kind: "slide", slide, part: "notes" }] } : null);
   return {
     slide,
     segments,
@@ -65,6 +69,6 @@ export function editedExplanation(deck: string, slide: number, settings: Explana
     generatedAt: Date.now(),
     by: { label: "Thầy cô soạn", simulated: false },
     settings,
-    ...(edit.question ? { checkQuestion: { text: edit.question, key: edit.key } } : {}),
+    ...(edit.question ? { checkQuestion: { text: edit.question, key: edit.key, wait: edit.wait } } : {}),
   };
 }

@@ -6,6 +6,7 @@
 import { looksVietnamese } from "@/lib/gemini-voice/voices";
 import { splitSentences } from "@/lib/utils";
 import { guessEmoji } from "./images";
+import { dropLastPause, readCues, spokenLines } from "./cues";
 import type { LessonQuestion, LessonSlide } from "./lesson";
 
 export const SCHEMA = 1;
@@ -164,7 +165,8 @@ function cleanQuestion(raw: unknown, own: boolean): LessonQuestion | undefined {
   if (own && options.length && !options.includes(answer)) answer = options["ABCD".indexOf(answer.replace(/[.)\s]/g, "").toUpperCase() || "?")] ?? "";
   if (own && prompt && !answer) return { prompt, options, answer };
   if (!prompt || !answer || (options.length && !options.includes(answer))) return undefined;
-  return { prompt, options, answer, ...texts(q, ["hint", "why", "followUp"]) };
+  const wait = Math.round(Number(q.wait));
+  return { prompt, options, answer, ...texts(q, ["hint", "why", "followUp"]), ...(wait > 0 ? { wait: Math.min(60, Math.max(3, wait)) } : {}) };
 }
 
 /** One activity as the AI wrote it, tied to the one it was written from; null if there is nothing to teach. */
@@ -174,14 +176,19 @@ export function cleanActivity(raw: unknown, of: Pick<PlanActivity, "id" | "name"
     .map((p): LessonSlide => {
       const x = obj(p);
       const question = cleanQuestion(x.question, own);
+      // What the AI wrote to be said once the question is answered follows it, at its cue.
+      const after = list(x.after, 40, 800);
+      const before = list(x.teach, 40, 800);
+      const cued = !question || !after.length || readCues(before).askAfter !== null;
+      const teach = [...before, ...(cued ? [] : ["[question]"]), ...after];
       const v = obj(x.visual);
       const emoji = str(v.emoji, 12);
       const query = str(v.query, 80);
       const image = /^https:\/\/upload\.wikimedia\.org\//.test(str(v.image, 600)) ? str(v.image, 600) : "";
       const visual = emoji || query || image ? { ...(emoji ? { emoji } : {}), ...(query ? { query } : {}), ...(image ? { image, credit: str(v.credit, 200) } : {}) } : undefined;
-      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: list(x.teach, 40, 800), ...(question ? { question } : {}), ...texts(x, ["goal", "look", "delivery", "transition"]), ...(visual ? { visual } : {}) };
+      return { title: str(x.title, 90), bullets: list(x.bullets, 6, 140), teach: own ? teach : dropLastPause(teach), ...(question ? { question } : {}), ...texts(x, ["goal", "look", "delivery", "transition"]), ...(visual ? { visual } : {}) };
     })
-    .filter((p) => p.title && (own || p.teach.length))
+    .filter((p) => p.title && (own || spokenLines(p.teach).length))
     .slice(0, 16);
   if (!parts.length) return null;
   const known = new Set(objectives.map((x) => x.id));
@@ -239,7 +246,7 @@ export function cleanIssues(raw: unknown, activities: Activity[]): Issue[] {
 /** Spoken Vietnamese syllables and English words a minute, at a classroom pace. */
 export const PACE = { vi: 150, en: 120 };
 export const speechMinutes = (a: Activity) => {
-  const said = a.parts.flatMap((p) => [...p.teach, p.question?.prompt ?? ""]).join(" ");
+  const said = a.parts.flatMap((p) => [...spokenLines(p.teach), p.question?.prompt ?? ""]).join(" ");
   return said.split(/\s+/).filter(Boolean).length / PACE[looksVietnamese(said) ? "vi" : "en"];
 };
 
@@ -295,7 +302,7 @@ export function checkScript(data: PlanData, activities: Activity[], own = false)
     if (!a.parts.length) issues.push({ level: "error", ...at, text: `${a.name}: chưa có slide nào.` });
     a.parts.forEach((p, i) => {
       const where = `${a.name}, slide ${i + 1}`;
-      if (!p.teach.some((t) => t.trim())) issues.push({ level: "error", ...at, part: i, field: "teach", text: `${where}: chưa có lời giảng.` });
+      if (!spokenLines(p.teach).length) issues.push({ level: "error", ...at, part: i, field: "teach", text: `${where}: chưa có lời giảng.` });
       const q = p.question;
       if (!q?.prompt.trim()) return;
       if (!q.answer.trim()) issues.push({ level: "warn", ...at, part: i, field: "answer", text: `${where}: câu hỏi chưa có đáp án, nên cô không chấm được chắc chắn.` });
@@ -322,13 +329,17 @@ function speechIssues(activities: Activity[]): Issue[] {
     a.parts.forEach((p, part) => {
       const at = { level: "warn" as const, activityId: a.id, part, field: "teach" as const };
       const where = `${a.name}, slide ${part + 1}`;
-      const lines = p.teach.flatMap((t) => splitSentences(t));
-      const spoken = ` ${bare(p.teach.join(" "))} `;
+      const talk = spokenLines(p.teach);
+      const lines = talk.flatMap((t) => splitSentences(t));
+      const spoken = ` ${bare(talk.join(" "))} `;
       const points = p.bullets.map(bare).filter((b) => b.split(" ").length >= 4);
       if (points.length >= 2 && points.filter((b) => spoken.includes(` ${b} `)).length > points.length / 2) issues.push({ ...at, text: `${where}: cô đang đọc lại các ý trên bảng thay vì giải thích.` });
       const pretend = lines.find((l, i) => i > 0 && lines[i - 1].trim().endsWith("?") && PRETENDS.test(l.trim()));
       if (pretend) issues.push({ ...at, text: `${where}: cô nói như thể học sinh đã trả lời (“${pretend.trim()}”). Nên chuyển câu hỏi xuống ô câu hỏi để cô dừng lại chờ.` });
-      const stock = p.teach.join(" ").match(STOCK);
+      const { askAfter } = readCues(p.teach);
+      const next = askAfter === null || !p.question?.prompt.trim() ? "" : splitSentences(talk[askAfter] ?? "")[0]?.trim();
+      if (next && (next.endsWith("?") || PRETENDS.test(next))) issues.push({ ...at, text: `${where}: ngay sau chỗ [question] cô ${next.endsWith("?") ? "lại hỏi thêm" : "nói như thể học sinh đã trả lời đúng"} (“${next}”). Nên giảng tiếp bằng một câu giải thích.` });
+      const stock = talk.join(" ").match(STOCK);
       if (stock) issues.push({ ...at, text: `${where}: câu “${stock[0]}” nghe khuôn sáo, nên nói cụ thể hơn.` });
       for (const l of [...lines, p.transition ?? ""]) {
         const key = bare(l);
@@ -338,7 +349,7 @@ function speechIssues(activities: Activity[]): Issue[] {
       }
     });
   }
-  const openings = activities.flatMap((a) => a.parts.map((p, part) => ({ activityId: a.id, part, start: bare(p.teach[0] ?? "").split(" ").slice(0, 4).join(" ") }))).filter((o) => o.start.includes(" "));
+  const openings = activities.flatMap((a) => a.parts.map((p, part) => ({ activityId: a.id, part, start: bare(spokenLines(p.teach)[0] ?? "").split(" ").slice(0, 4).join(" ") }))).filter((o) => o.start.includes(" "));
   const same = openings.map((o) => ({ ...o, n: openings.filter((x) => x.start === o.start).length })).filter((o) => o.n >= 3)[2];
   if (same) issues.push({ level: "warn", activityId: same.activityId, part: same.part, field: "teach", text: `${same.n} slide mở đầu giống nhau (“${same.start}…”), nên đổi cách vào bài.` });
   return issues;

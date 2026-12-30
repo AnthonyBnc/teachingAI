@@ -31,9 +31,12 @@ type Dict = {
   notCovered: string;
   notCoveredSlide: (title: string) => string;
   resumeOffer: string;
-  answerGood: string;
+  /** Said in turn, so the same words don't come back each time (see vary). */
+  answerGood: string[];
   answerPartial: string;
-  answerMiss: string;
+  answerMiss: string[];
+  /** Nobody answered the teacher's own question. */
+  noAnswer: string[];
   answerNoRef: string;
   /** Check questions the teacher wrote: the hint after a wrong answer, then the right answer. */
   hint: (h: string) => string;
@@ -111,9 +114,10 @@ const en: Dict = {
   notCovered: "That goes beyond what our textbook and slides cover, so I can't give you a sourced answer. It's a good one to look up or discuss with your coordinator.",
   notCoveredSlide: (t) => `What I can say is how it relates to our current slide, ${t}.`,
   resumeOffer: "Shall we continue with the lesson?",
-  answerGood: "That's right. Well done.",
+  answerGood: ["That's right. Well done.", "Yes, you've got it.", "Correct.", "Right, that's the one.", "Yes, good thinking."],
   answerPartial: "You're on the right track. Let me complete the picture.",
-  answerMiss: "Not quite. Let's look at it again.",
+  answerMiss: ["Not quite. Let's look at it again.", "Close, but not that one.", "Hmm, not this time.", "I can see why you'd say that, but no."],
+  noAnswer: ["Let's work it out together.", "That one takes some thought.", "OK, here it is."],
   answerNoRef: "Thanks for your answer.",
   hint: (h) => `Here's a hint: ${h}`,
   tryAgain: "Have another try.",
@@ -179,9 +183,10 @@ const es: Dict = {
   notCovered: "Eso va más allá de lo que cubren el libro y las diapositivas, así que no puedo darte una respuesta con fuentes.",
   notCoveredSlide: (t) => `Lo que sí puedo decir es cómo se relaciona con la diapositiva actual, ${t}.`,
   resumeOffer: "¿Continuamos con la lección?",
-  answerGood: "Correcto. ¡Muy bien!",
+  answerGood: ["Correcto. ¡Muy bien!", "Sí, eso es.", "Exacto.", "Bien pensado."],
   answerPartial: "Vas por buen camino. Completemos la idea.",
-  answerMiss: "No exactamente. Veámoslo de nuevo.",
+  answerMiss: ["No exactamente. Veámoslo de nuevo.", "Casi, pero no es esa.", "Esta vez no."],
+  noAnswer: ["Vamos a verlo juntos.", "Esta hay que pensarla."],
   answerNoRef: "Gracias por tu respuesta.",
   hint: (h) => `Una pista: ${h}`,
   tryAgain: "Inténtalo otra vez.",
@@ -239,9 +244,10 @@ const fr: Dict = {
   notCovered: "Cela dépasse ce que couvrent le manuel et les diapositives, je ne peux donc pas donner de réponse sourcée.",
   notCoveredSlide: (t) => `Je peux toutefois expliquer le lien avec la diapositive actuelle, ${t}.`,
   resumeOffer: "On reprend la leçon ?",
-  answerGood: "C'est exact. Bravo !",
+  answerGood: ["C'est exact. Bravo !", "Oui, c'est ça.", "Exactement.", "Bien raisonné."],
   answerPartial: "Vous êtes sur la bonne voie. Complétons l'idée.",
-  answerMiss: "Pas tout à fait. Revoyons cela.",
+  answerMiss: ["Pas tout à fait. Revoyons cela.", "Presque, mais ce n'est pas ça.", "Pas cette fois."],
+  noAnswer: ["Regardons cela ensemble.", "Celle-ci demande un peu de réflexion."],
   answerNoRef: "Merci pour votre réponse.",
   hint: (h) => `Un indice : ${h}`,
   tryAgain: "Essaie encore une fois.",
@@ -298,9 +304,10 @@ const vi: Dict = {
   notCovered: "Câu hỏi này vượt ra ngoài nội dung sách giáo khoa và slide của chúng ta, nên cô không thể trả lời có căn cứ được. Em có thể tìm hiểu thêm hoặc trao đổi với thầy cô phụ trách nhé.",
   notCoveredSlide: (t) => `Điều cô có thể nói là nó liên quan thế nào đến slide hiện tại, ${t}.`,
   resumeOffer: "Chúng ta tiếp tục bài học nhé?",
-  answerGood: "Đúng rồi. Em làm tốt lắm!",
+  answerGood: ["Đúng rồi. Em làm tốt lắm!", "Chính xác.", "Đúng vậy, em nghĩ kỹ đấy.", "Ừ, đúng đáp án này."],
   answerPartial: "Em đang đi đúng hướng. Cô bổ sung thêm cho đầy đủ nhé.",
-  answerMiss: "Chưa đúng lắm. Chúng ta cùng xem lại nhé.",
+  answerMiss: ["Chưa đúng lắm. Chúng ta cùng xem lại nhé.", "Gần đúng rồi, nhưng chưa phải.", "Lần này chưa đúng em ạ."],
+  noAnswer: ["Chúng ta cùng xem đáp án nhé.", "Câu này cần nghĩ một chút."],
   answerNoRef: "Cảm ơn câu trả lời của em.",
   hint: (h) => `Cô gợi ý nhé: ${h}`,
   tryAgain: "Em thử trả lời lại nhé.",
@@ -346,3 +353,12 @@ export const LANGUAGE_LABELS: Record<Language, { label: string; bcp47: string }>
   es: { label: "Español", bcp47: "es" },
   fr: { label: "Français", bcp47: "fr" },
 };
+
+const turns = new WeakMap<string[], number>();
+/** The next wording in turn, starting with the first. */
+export function vary(words: string | string[]): string {
+  if (typeof words === "string") return words;
+  const n = turns.get(words) ?? 0;
+  turns.set(words, n + 1);
+  return words[n % words.length];
+}

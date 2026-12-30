@@ -65,6 +65,8 @@ export interface Segment {
   sources: SourceRef[];
   /** Slide bullet this segment elaborates, used to highlight it on the slide. */
   bulletIndex?: number;
+  /** Seconds of silence after it. */
+  pause?: number;
 }
 
 /** The teacher's own answer to a check question written in "Soạn bài". */
@@ -84,6 +86,8 @@ export interface CheckQuestion {
   text: string;
   reference?: { sentence: string; page: number; heading: string };
   key?: CheckKey;
+  /** Seconds the class gets to think (else the lesson's own waiting time). */
+  wait?: number;
 }
 
 export interface Explanation {

@@ -105,7 +105,7 @@ export class LessonCore {
     }
     const segmentIds = this.jobSegments.get(p.jobId) ?? [];
     const texts = this.jobTexts.get(p.jobId) ?? [];
-    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds, loading: p.loading } });
+    this.set({ narration: { tag: p.tag, state: p.state, seg: p.seg, char: p.char, depth: p.depth, texts, segmentIds, loading: p.loading, holding: p.holding } });
 
     // Post the instructor's check question to the interaction feed as it is spoken.
     if (p.tag === "lesson" && p.state === "playing") {
@@ -123,13 +123,13 @@ export class LessonCore {
     this.jobSegments.set(jobId, ids);
     this.jobTexts.set(jobId, texts);
     // Re-emit so the view picks up the ids registered after play() started.
-    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0, loading: this.narrator.loading });
+    this.onNarration({ jobId, tag, seg: 0, char: 0, state: this.narrator.activeState ?? "playing", depth: 0, loading: this.narrator.loading, holding: false });
   }
 
   /** Narrates finished segments; resolves when they have been spoken or the narration was cancelled. */
   speak(segments: Segment[], tag: string) {
     const texts = segments.map((s) => s.text);
-    const job = this.narrator.play(texts, tag, !this.state.paused || tag === "answer");
+    const job = this.narrator.play(texts, tag, !this.state.paused || tag === "answer", false, segments.map((s) => (s.pause ?? 0) * 1000));
     this.register(
       job.id,
       tag,
@@ -200,15 +200,15 @@ export class LessonCore {
     }
   }
 
-  /** A sleep that freezes while the lesson is not runnable. */
-  async wait(ms: number, token: number, onTick?: (remaining: number) => void) {
+  /** A sleep that freezes while the lesson is not runnable. `onTick` may return a new remaining time. */
+  async wait(ms: number, token: number, onTick?: (remaining: number) => number | void) {
     let remaining = ms;
     while (remaining > 0) {
       await this.checkpoint(token);
       const typing = performance.now() < this.typingUntil;
       await sleep(100);
       if (!typing || !onTick) remaining -= 100;
-      onTick?.(remaining);
+      remaining = onTick?.(remaining) ?? remaining;
     }
     await this.checkpoint(token);
   }

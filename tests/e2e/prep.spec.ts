@@ -28,14 +28,14 @@ async function newSession(page: Page) {
 }
 
 /** Stubs the AI and walks to the written script. */
-async function toScript(page: Page, pro: boolean) {
+async function toScript(page: Page, pro: boolean, script = written) {
   const asked: { task: string; data?: typeof data }[] = [];
   await page.route("**/api/lesson", (r) => {
     const body = r.request().postDataJSON();
     asked.push(body);
     const replies: Record<string, object> = {
       analyze: { data },
-      script: { activities: written, drafted: [] },
+      script: { activities: script, drafted: [] },
       check: { issues: [{ level: "warn", activityId: "a2", text: "Phần củng cố hơi dài." }] },
       revise: { summary: "Rút gọn lời giảng", activity: { ...body.activity, parts: [{ title: "Củng cố nhanh", bullets: ["Tóm tắt"], teach: ["Ngắn gọn."] }] } },
     };
@@ -130,6 +130,42 @@ test("a basic-plan lesson: students answer the teacher's question, but can't int
   await until(page, `s.feed.some((f) => f.kind === "answer") && !s.answering`);
   const s = await state(page);
   expect(s.feed.find((f) => f.kind === "answer")!.text).toContain("Đáp án đúng là B. Oxi");
+  expect(s.openCheck).toBeNull();
+});
+
+test("a question in the middle of a slide: she waits its time, tells the answer if nobody does, then goes on", async ({ page }) => {
+  const [first, last] = structuredClone(written) as any[];
+  first.parts[0].teach = ["Chào các em.", "Cây cũng thở. [pause 2]", "[question]", "Bong bóng trên lá rong là khí đó."];
+  first.parts[0].question.wait = 3;
+  await toScript(page, true, [first, last]);
+  await confirmContent(page);
+  // The button puts a cue on a line of its own, and the question has only one place.
+  const teach = page.locator('[data-field="teach"]');
+  await expect(teach).toHaveValue(/thở\. \[pause 2\]\n\[question\]\nBong/);
+  await teach.click();
+  await page.keyboard.press("Control+Home");
+  await page.getByRole("button", { name: "+ Chỗ dừng" }).click();
+  await expect(teach).toHaveValue(/^Chào các em\.\n\[pause\]\nCây/);
+  await page.getByRole("button", { name: "+ Hỏi ở đây" }).click();
+  expect((await teach.inputValue()).match(/\[question\]/g)).toHaveLength(1);
+  await teach.fill("Chào các em.\nCây cũng thở. [pause 2]\n[question]\nBong bóng trên lá rong là khí đó.");
+  await expect(page.locator('[data-field="wait"]')).toHaveValue("3");
+
+  await approveAndTeach(page);
+  await page.waitForFunction(() => (window as any).__lesson?.ready, null, { timeout: 60_000 });
+  await lesson(page, "setVoice", "__simulated__");
+  await lesson(page, "setRate", 2);
+  await lesson(page, "setCenterTab", "slides");
+  await lesson(page, "startLesson");
+  await until(page, `s.narration.holding && s.narration.seg === 1`);
+  await until(page, `s.phase === "wait"`);
+  let s = await state(page);
+  expect(s.waitTotal).toBe(3);
+  expect(s.explanations[0].segments.map((x: { text: string }) => x.text).join(" ")).not.toContain("[");
+  await until(page, `s.narration.texts.some((t) => t.includes("Đáp án đúng là B. Oxi"))`);
+  await until(page, `s.narration.texts[0] === "Bong bóng trên lá rong là khí đó."`);
+  s = await state(page);
+  expect(s.slideIndex).toBe(0);
   expect(s.openCheck).toBeNull();
 });
 

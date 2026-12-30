@@ -16,7 +16,7 @@ export function useLipSync(): LipSync {
     const push = () => {
       const s = orch.getState();
       const n = s.narration;
-      lip.update(n.texts[n.seg] ?? "", n.char, n.state === "playing" && !n.loading, s.settings.rate);
+      lip.update(n.texts[n.seg] ?? "", n.char, n.state === "playing" && !n.loading && !n.holding, s.settings.rate);
     };
     push();
     // The real voice's loudness, when the narrator plays audio in this window (not on the projector).

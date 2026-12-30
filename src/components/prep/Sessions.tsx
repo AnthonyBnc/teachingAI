@@ -32,6 +32,7 @@ import { adoptLessons, GRADES, loadSession, newSession, removeSession, saveSessi
 import { browserStore as store, publishToClass } from "@/lib/prep/store";
 import { latest, type PrepLesson } from "@/lib/prep/workflow";
 import { LessonBuilder } from "./LessonBuilder";
+import { spokenLines } from "@/lib/prep/cues";
 import { PptxEditor } from "./PrepApp";
 
 const when = (t: number) => new Date(t).toLocaleDateString("vi-VN");
@@ -231,7 +232,7 @@ function questionsOf(lesson: PrepLesson): PracticeQuestion[] {
       prompt: p.question!.prompt,
       options: p.question!.options.length >= 2 ? p.question!.options : undefined,
       answer: p.question!.answer,
-      explain: p.question!.why ?? p.question!.hint ?? p.teach.slice(-1)[0] ?? "",
+      explain: p.question!.why ?? p.question!.hint ?? spokenLines(p.teach).at(-1) ?? "",
     }));
 }
 

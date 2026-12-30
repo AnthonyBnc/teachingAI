@@ -8,7 +8,7 @@ import type { CheckQuestion, Difficulty, Language, Segment, Slide, SourceRef } f
 import { ensurePeriod, lowerFirst, uid } from "@/lib/utils";
 import { isSupported, tokenize, type RetrievedPassage, type Retriever, type ScoredSentence } from "@/lib/rag/retriever";
 import { answerLabel, gradeByKey } from "./check";
-import { PHRASES } from "./phrases";
+import { PHRASES, vary } from "./phrases";
 
 export type ModelEvent =
   | { type: "segment"; segment: Segment } // segment metadata, text arrives via deltas
@@ -102,10 +102,10 @@ export async function* keyFeedback(ctx: QuestionContext, verdict: Verdict, signa
   const src = [slideRef(ctx.slide.index)];
   const hint = key!.hint?.trim();
   if (verdict !== "good" && hint && !hinted) {
-    yield* streamPlan([seg("recap", `${P.answerMiss} ${P.hint(ensurePeriod(hint))} ${P.tryAgain}`, src)], signal, 16);
+    yield* streamPlan([seg("recap", `${vary(P.answerMiss)} ${P.hint(ensurePeriod(hint))} ${P.tryAgain}`, src)], signal, 16);
     return;
   }
-  const lead = verdict === "good" ? P.answerGood : verdict === "partial" ? P.answerPartial : P.answerMiss;
+  const lead = vary(verdict === "good" ? P.answerGood : verdict === "partial" ? P.answerPartial : P.answerMiss);
   const segments = [seg("recap", [lead, P.correctAnswer(answerLabel(key!)), key!.why && ensurePeriod(key!.why)].filter(Boolean).join(" "), src)];
   const next = verdict === "good" ? key!.followUp?.trim() : "";
   if (next) {
@@ -580,7 +580,7 @@ export class SimulatedTeachingModel implements TeachingModel {
         const ratio = hit / Math.max(1, Math.min(studentTerms.size, 4));
         const level = ratio >= 0.75 ? "good" : ratio >= 0.25 ? "partial" : "miss";
         yield { type: "assessment", verdict: level };
-        const verdict = level === "good" ? W.answerGood : level === "partial" ? W.answerPartial : W.answerMiss;
+        const verdict = vary(level === "good" ? W.answerGood : level === "partial" ? W.answerPartial : W.answerMiss);
         const src: SourceRef = { kind: "textbook", page: ref.page, heading: ref.heading, snippet: ref.sentence, score: ratio };
         segments.push(seg("recap", `${verdict} ${P.textbookSays(ref.page)} ${quote(ref.sentence)}`, [src]));
         if (ctx.offerResume) segments.push(seg("closing", P.resumeOffer, []));

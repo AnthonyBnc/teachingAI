@@ -10,6 +10,7 @@ import { ThinkingLevel } from "@google/genai";
 import { BudgetExceeded } from "@/lib/ai/usage";
 import { askJson } from "@/lib/ai/json";
 import { cleanImport, importedText } from "@/lib/prep/import";
+import { spokenLines } from "@/lib/prep/cues";
 import { compareSource, pluginRules } from "@/lib/prep/plugin";
 import { MAX_SLIDES, type LessonTier } from "@/lib/prep/lesson";
 import { looksVietnamese } from "@/lib/gemini-voice/voices";
@@ -44,7 +45,7 @@ const withPlugin = (rules: string, prompt: string) => (rules ? `${rules}\n\n${pr
 const TYPES = Object.entries(ACTIVITY_TYPES).map(([k, v]) => `${k} (${v})`).join(", ");
 const PART = `{"title":"...","bullets":["..."],"teach":["..."],"question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"..."},"visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
 /** A slide of a script the AI writes: also what it is for, where to look, how to say it and what comes next. */
-const FULL_PART = `{"title":"...","goal":"...","bullets":["..."],"look":"...","teach":["..."],"delivery":"...","question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"...","why":"...","followUp":"..."},"transition":"...","visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
+const FULL_PART = `{"title":"...","goal":"...","bullets":["..."],"look":"...","teach":["..."],"delivery":"...","question":{"prompt":"...","options":["...","...","...","..."],"answer":"...","hint":"...","why":"...","followUp":"...","wait":10},"after":["..."],"transition":"...","visual":{"emoji":"🦆","query":"ducks on a pond"}}`;
 const ACTIVITY = `{"id":"a1","name":"...","minutes":5,"objectiveIds":["m1"],"students":"...","expected":"...","resources":["..."],"parts":[${FULL_PART}]}`;
 /** How the teacher sounds and teaches (the product's requirement for the AI teacher). */
 const TEACHER = `TEACHER (how she teaches and speaks, in whatever language the script is in):
@@ -65,6 +66,10 @@ Example of the difference, from a lesson on another subject (copy the manner, ne
 const style = (vi: boolean, tier: LessonTier) => `- Mỗi phần trong "parts" là một slide: "title" ngắn; "bullets" 2-5 ý ngắn (dưới 15 từ) chiếu lên bảng; "teach" là toàn bộ lời cô giảng, mỗi phần tử một câu ngắn dễ đọc to, ${vi ? 'xưng "cô" gọi "các em"' : 'xưng "I", gọi lớp là "class" hoặc "you"'}.
 - "goal": một câu, học sinh hiểu được gì sau slide này. "look": chỉ học sinh nhìn vào đâu trên bảng (chỉ nói về chữ, số, công thức có trong "bullets"); lời giảng cũng phải nhắc tới chỗ đó.
 - "delivery": ghi chú ngắn về cách nói: chỗ dừng, từ cần nhấn, nhanh hay chậm. Không đọc lên, không viết ghi chú này trong "teach".
+- Dấu hiệu trong "teach", mỗi dấu là một phần tử riêng, không được đọc lên: "[pause]" là dừng ngắn, "[pause 3]" là dừng 3 giây. Mỗi slide có 1-2 chỗ ở GIỮA lời giảng: sau điều bất ngờ hoặc khi học sinh cần nhìn bảng. Không đặt ở cuối slide.
+- "after": lời cô nói SAU khi học sinh trả lời "question" và cô đã chữa bài. Ở 2-3 slide của cả bài, chọn chỗ học sinh có thể đoán trước, hãy hỏi trước rồi mới giải thích: "teach" chỉ nêu tình huống (3-6 câu, chưa nói ra đáp án), "question" hỏi, "after" giải thích kỹ (phần lớn lời giảng). "after" bắt đầu bằng câu kể, không hỏi thêm, không khen, không nhắc lại đáp án. Ví dụ: "teach":["Push a heavy box across the carpet, and it barely moves."], "after":["Two rough surfaces catch on each other, a bit like two brushes pressed together."]. Các slide khác để "after" là [] và vẫn có "question", cô hỏi câu đó ở cuối. Số câu, số từ yêu cầu tính cả "teach" và "after".
+- App tự đọc "question" và tự chờ: không chép câu hỏi đó vào "teach" hay "after", không viết "Think about it" hay "Wait 10 seconds". Nếu kịch bản đưa vào đã có phần tử "[question]" trong "teach" thì giữ nguyên chỗ của nó.
+- "wait" trong "question": số giây cho học sinh suy nghĩ, 6-8 với câu dễ, 10-15 với câu cần suy luận, 20-30 với câu cần tính.
 - "transition": MỘT câu cô nói khi chuyển sang slide sau, nối ý vừa học với ý sắp học; câu này được đọc ngay khi slide sau hiện ra, nên slide sau không mở đầu bằng câu chuyển ý khác. Slide cuối cùng của bài thì để "".
 - "visual": hình minh họa cho slide: "emoji" là 1-3 emoji đúng nội dung (vd. đếm 3 con vịt: "🦆🦆🦆"); "query" là 2-5 từ khóa tiếng Anh để tìm một bức ảnh hoặc tranh minh họa thật trên Wikimedia Commons (vật, con vật, hiện tượng; không chữ, không sơ đồ).
 - "question" (không bắt buộc) là câu hỏi trắc nghiệm 4 lựa chọn, bắt học sinh suy nghĩ chứ không chỉ nhắc lại câu vừa nghe; "answer" giống hệt một lựa chọn; lựa chọn sai là lỗi học sinh hay mắc; "why" là 1-2 câu cô giải thích vì sao đáp án đúng.${tier === "pro" ? ' "hint" gợi ý khi học sinh trả lời sai, không nói ra đáp án. "followUp" là một câu hỏi ngắn để đào sâu, hỏi khi học sinh đã trả lời đúng (có thể bỏ trống).' : ' Không cần "hint" và "followUp".'}
@@ -154,7 +159,7 @@ ${style(false, tier)}
 
 ${TEACHER}
 
-Trước khi trả lời, tự rà lại: đủ mọi mục tiêu; đủ số slide và số từ; không đọc lại bảng; ví dụ dễ hiểu, đúng lứa tuổi; chuyển ý tự nhiên; đọc to lên nghe như người thật đang nói.
+Trước khi trả lời, tự rà lại: đủ mọi mục tiêu; đủ số slide và số từ; mỗi slide có "[pause]" ở giữa "teach"; 2-3 slide có "after"; ${pro ? "mọi slide trừ slide mở đầu đều có \"question\"; " : ""} không đọc lại bảng; ví dụ dễ hiểu, đúng lứa tuổi; chuyển ý tự nhiên; đọc to lên nghe như người thật đang nói.
 Trả về JSON: {"activities":[${ACTIVITY}]}
 
 ${quoted("DỮ LIỆU", JSON.stringify(data))}
@@ -172,7 +177,7 @@ ${quoted("KẾ HOẠCH GỐC (để tra cứu)", plan)}`);
   const made = await write(prompt);
   // A part the AI left out is a draft in the plan's own words: only what it wrote counts here.
   const own = (m: typeof made) => m.activities.filter((a) => !m.drafted.includes(a.name));
-  const said = (m: typeof made) => own(m).flatMap((a) => a.parts.flatMap((p) => p.teach)).join(" ").split(/\s+/).length;
+  const said = (m: typeof made) => own(m).flatMap((a) => a.parts.flatMap((p) => spokenLines(p.teach))).join(" ").split(/\s+/).length;
   const vi = inVietnamese(own(made));
   const wanted = plans.filter((p) => own(made).some((a) => a.id === p.id)).reduce((n, p) => n + p.words, 0);
   const short = said(made) < wanted * 0.7;
@@ -223,6 +228,7 @@ ${own ? "Đây là kịch bản của chính giáo viên: không góp ý về v�
 Không nêu lời khen. Sắp lỗi kiến thức và đáp án lên trước, tối đa 10 lỗi. Không có lỗi thì trả danh sách rỗng.
 "level" là "error" cho lỗi kiến thức hoặc đáp án, còn lại là "warn". "text" là một câu tiếng Việt nói rõ lỗi ở đâu và nên sửa thế nào.
 Chỉ rõ chỗ cần sửa: "slide" là số thứ tự slide trong "parts" của hoạt động, tính từ 1 (null nếu lỗi của cả hoạt động); "field" là một trong: ${FIELDS.join(", ")}.
+Trong "teach", "[pause]", "[pause 3]" và "[question]" là dấu hiệu cho chỗ dừng và chỗ hỏi, không được đọc lên: không coi là lỗi. Nêu lỗi nếu câu trước "[question]" đã nói luôn đáp án, hoặc câu ngay sau giả định học sinh đã trả lời đúng.
 Trước hết ghi "notes": với MỖI slide, một câu nhận xét về kiến thức, đáp án (tự làm lại câu hỏi) và cách giảng; rồi mới rút ra "issues" từ các nhận xét đó.
 Trả về JSON: {"notes":["a1/1: ..."],"issues":[{"level":"error","activityId":"a1","slide":1,"field":"answer","text":"..."}]}
 

@@ -4,6 +4,7 @@
 import JSZip from "jszip";
 import type { Slide, TextbookPage } from "@/lib/types";
 import { clearEdits, saveEdit } from "./edits";
+import { spokenLines } from "./cues";
 
 export type LessonTier = "standard" | "pro";
 /** Most slides the AI is asked for. */
@@ -20,12 +21,14 @@ export interface LessonQuestion {
   why?: string;
   /** Asked after a right answer (Pro). */
   followUp?: string;
+  /** Seconds the class gets to think. */
+  wait?: number;
 }
 
 export interface LessonSlide {
   title: string;
   bullets: string[];
-  /** What the teacher says, one sentence per item. */
+  /** What the teacher says, one sentence per item, with her cues ([pause], [question]: see cues.ts). */
   teach: string[];
   question?: LessonQuestion;
   /** What students should understand from this slide (for the teacher). */
@@ -95,7 +98,7 @@ export function saveLesson(lesson: GeneratedLesson) {
   localStorage.setItem(KEY(lesson.name), JSON.stringify(lesson));
   localStorage.setItem(LAST, lesson.name);
   clearEdits(lesson.name); // a shorter script must not leave lines behind
-  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint, why: s.question.why, followUp: s.question.followUp } : undefined }));
+  lesson.slides.forEach((s, i) => saveEdit(lesson.name, i, { teach: s.teach.join("\n"), question: questionText(s.question), wait: s.question?.wait, key: s.question?.answer.trim() ? { options: s.question.options, answer: s.question.answer, hint: s.question.hint, why: s.question.why, followUp: s.question.followUp } : undefined }));
 }
 
 export function removeLesson(name: string) {
@@ -111,7 +114,7 @@ export function questionText(q?: LessonQuestion) {
 
 /** The slides the class shows. */
 export function toSlides(lesson: GeneratedLesson): Slide[] {
-  return lesson.slides.map((s, i) => ({ index: i, title: s.title, bullets: s.bullets, notes: s.teach.join(" "), isTitleSlide: i === 0, ...(s.visual ? { visual: s.visual } : {}) }));
+  return lesson.slides.map((s, i) => ({ index: i, title: s.title, bullets: s.bullets, notes: spokenLines(s.teach).join(" "), isTitleSlide: i === 0, ...(s.visual ? { visual: s.visual } : {}) }));
 }
 
 /** The lesson plan (and the script) as "pages" the class searches when a student asks something. */
@@ -129,7 +132,7 @@ export function toPages(lesson: GeneratedLesson): TextbookPage[] {
   if (buf) pages.push({ page: pages.length + 1, heading: buf.split("\n")[0].slice(0, 80), text: buf });
   // The class shows the first page's heading as the material's title.
   if (pages[0]) pages[0] = { ...pages[0], heading: lesson.title };
-  lesson.slides.forEach((s) => pages.push({ page: pages.length + 1, heading: s.title, text: [s.title, ...s.bullets, ...s.teach].join("\n") }));
+  lesson.slides.forEach((s) => pages.push({ page: pages.length + 1, heading: s.title, text: [s.title, ...s.bullets, ...spokenLines(s.teach)].join("\n") }));
   return pages;
 }
 

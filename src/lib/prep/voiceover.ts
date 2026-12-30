@@ -4,6 +4,7 @@
 // click or tab do nothing, and a slide whose words didn't change keep its audio.
 import { backoff, pollJob, sleep, type ApiError, type PollOptions } from "@/lib/ttsforfree/poll";
 import { isStoredId, removeStored } from "@/lib/gemini-voice/client";
+import { inOrder, readCues } from "./cues";
 import type { LessonSlide } from "./lesson";
 import { questionText } from "./lesson";
 
@@ -31,12 +32,15 @@ export interface LessonAudio {
 }
 export const NO_AUDIO: LessonAudio = { voice: "", voiceName: "", lang: "", clips: [] };
 
-/** What the teacher says on a slide, as the class reads it out: her lines, then the question. */
-export const narration = (s: LessonSlide) =>
-  [...s.teach, questionText(s.question)]
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join(" ");
+/** What the teacher says on a slide, as the class reads it out: her lines, and the question in its place. */
+export const narration = (s: LessonSlide) => {
+  const { said, askAfter } = readCues(s.teach);
+  return inOrder(
+    said.map((l) => l.text),
+    askAfter,
+    questionText(s.question).trim() || null,
+  ).join(" ");
+};
 
 export const findClip = (a: LessonAudio, text: string, voice = a.voice) => a.clips.find((c) => c.text === text && c.voice === voice);
 

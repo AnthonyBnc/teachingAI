@@ -23,6 +23,8 @@ export interface NarrationView {
   segmentIds: string[];
   /** The recording of the current slide is still loading. */
   loading?: boolean;
+  /** She is pausing between two sentences. */
+  holding?: boolean;
 }
 
 export type AiEngine = "gemini" | "simulated";
